@@ -1,0 +1,2016 @@
+import { BOSS_CATALOG } from '../data/bosses';
+import {
+  BOSS_CARD_CATALOG,
+  PLAYER_CARD_CATALOG,
+  PLAYER_DECK_BY_STAGE,
+} from '../data/cards';
+import { STAGE_SPEC_DECISIONS, SYNERGY_DEFS } from '../data/learning';
+import {
+  BattleActionTag,
+  BoardUnit,
+  CardDef,
+  CardInstance,
+  CombatEvent,
+  CombatPreview,
+  GAME_CONFIG,
+  GameState,
+  StageNumber,
+} from '../types/game';
+
+function createRng(seed: number): () => number {
+  let t = seed >>> 0;
+  return () => {
+    t += 0x6d2b79f5;
+    let r = Math.imul(t ^ (t >>> 15), 1 | t);
+    r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function shuffle<T>(items: T[], rng: () => number): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function makeCardInstance(
+  catalog: Record<string, CardDef>,
+  templateId: string,
+  idNum: number
+): CardInstance {
+  const def = catalog[templateId];
+  if (!def) {
+    throw new Error(`Unknown card templateId: ${templateId}`);
+  }
+  return { ...def, instanceId: `card_${idNum}` };
+}
+
+function addTag(tags: BattleActionTag[], tag: BattleActionTag): BattleActionTag[] {
+  return tags.includes(tag) ? tags : [...tags, tag];
+}
+
+function liveUnits(units: BoardUnit[]): BoardUnit[] {
+  return units.filter((u) => !u.isDying);
+}
+
+export function hasBoardTemplate(units: BoardUnit[], templateId: string): boolean {
+  return units.some((u) => !u.isDying && u.templateId === templateId);
+}
+
+export function isSynergyActive(units: BoardUnit[], synergyId: string): boolean {
+  const def = SYNERGY_DEFS.find((s) => s.id === synergyId);
+  if (!def) return false;
+  return def.requiredTemplates.every((tpl) => hasBoardTemplate(units, tpl));
+}
+
+export function getEffectiveCardCost(state: GameState, card: CardInstance): number {
+  let cost = card.cost;
+  if (state.activeSpec?.effects.turnManaDiscount) {
+    cost -= state.activeSpec.effects.turnManaDiscount;
+  }
+  // Combo 1: Nginx LB + Stateless Web -> Auto-Scaling cost -2
+  if (
+    card.templateId === 'auto_scaling' &&
+    isSynergyActive(state.board, 'syn_stateless_autoscale')
+  ) {
+    cost -= 2;
+  }
+  return Math.max(0, cost);
+}
+
+function getEffectiveMaxManaCap(state: GameState): number {
+  return state.activeSpec?.effects.maxManaCapOverride ?? GAME_CONFIG.MAX_MANA;
+}
+
+function drawCards(
+  deck: CardInstance[],
+  hand: CardInstance[],
+  count: number
+): { deck: CardInstance[]; hand: CardInstance[]; fatigueDraws: number } {
+  const nextDeck = [...deck];
+  const nextHand = [...hand];
+  let fatigueDraws = 0;
+  for (let i = 0; i < count; i++) {
+    if (nextDeck.length === 0) {
+      fatigueDraws++;
+      continue;
+    }
+    const card = nextDeck.shift()!;
+    if (nextHand.length < GAME_CONFIG.MAX_HAND_SIZE) {
+      nextHand.push(card);
+    }
+  }
+  return { deck: nextDeck, hand: nextHand, fatigueDraws };
+}
+
+function applyFatigue(
+  currentHp: number,
+  currentFatigueCount: number,
+  fatigueDraws: number,
+  target: 'PLAYER_SLA' | 'BOSS',
+  events: CombatEvent[],
+  phase: GameState['phase'],
+  nextIdRef: { value: number }
+): { hp: number; fatigueCount: number; totalDamage: number } {
+  let hp = currentHp;
+  let fatigueCount = currentFatigueCount;
+  let totalDamage = 0;
+  for (let i = 0; i < fatigueDraws; i++) {
+    fatigueCount += 1;
+    const dmg = fatigueCount * GAME_CONFIG.FATIGUE_STEP_DAMAGE;
+    totalDamage += dmg;
+    hp = Math.max(0, hp - dmg);
+    events.push({
+      id: `evt_${nextIdRef.value++}`,
+      phase,
+      type: 'FATIGUE_DAMAGE',
+      targetId: target,
+      value: dmg,
+      text:
+        target === 'PLAYER_SLA'
+          ? `牌庫耗盡！-${dmg} SLA`
+          : `敵牌庫耗盡！-${dmg} HP`,
+    });
+    events.push({
+      id: `evt_${nextIdRef.value++}`,
+      phase,
+      type: 'SCREEN_SHAKE',
+      targetId: target,
+    });
+  }
+  return { hp, fatigueCount, totalDamage };
+}
+
+function cardToUnit(
+  card: CardInstance,
+  owner: 'PLAYER' | 'BOSS',
+  state?: GameState
+): BoardUnit {
+  const eff = owner === 'PLAYER' ? state?.activeSpec?.effects : undefined;
+  const enemyEff = owner === 'BOSS' ? state?.activeSpec?.effects : undefined;
+
+  const atkDelta = (eff?.playerAtkDelta ?? 0) + (enemyEff?.enemyAtkDelta ?? 0);
+  const defDelta = eff?.playerDefDelta ?? 0;
+
+  const finalAtk = Math.max(1, card.atk + atkDelta);
+  const finalDef = Math.max(1, card.def + defDelta);
+
+  const hasKeywordShield = card.keyword === 'Shield';
+  const grantShield = Boolean(eff?.grantShieldOnDeploy);
+  const maxShield =
+    hasKeywordShield || grantShield ? (eff?.doubleCacheShield ? 2 : 1) : 0;
+
+  return {
+    instanceId: card.instanceId,
+    templateId: card.templateId,
+    name: card.name,
+    owner,
+    cost: card.cost,
+    baseAtk: finalAtk,
+    baseDef: finalDef,
+    atk: finalAtk,
+    def: finalDef,
+    maxDef: finalDef,
+    keyword: card.keyword,
+    shortHint: card.shortHint,
+    shield: maxShield,
+    maxShield,
+    rebornUsed: false,
+    hotfixed: false,
+    canAttack: false,
+    attacksLeft: 0,
+    silencedTurns: 0,
+    hasAutoScaling: Boolean(card.hasAutoScaling),
+    isDying: false,
+  };
+}
+
+interface SingleHitCalc {
+  damageTaken: number;
+  afterDef: number;
+  dies: boolean;
+  reborns: boolean;
+  shieldBreaks: boolean;
+  blocked: boolean;
+}
+
+function computeSingleHit(unit: BoardUnit, rawDamage: number): SingleHitCalc {
+  if (rawDamage <= 0) {
+    return {
+      damageTaken: 0,
+      afterDef: unit.def,
+      dies: false,
+      reborns: false,
+      shieldBreaks: false,
+      blocked: false,
+    };
+  }
+  if (unit.shield > 0) {
+    return {
+      damageTaken: 0,
+      afterDef: unit.def,
+      dies: false,
+      reborns: false,
+      shieldBreaks: true,
+      blocked: false,
+    };
+  }
+  let dmg = rawDamage;
+  let blocked = false;
+  if (unit.keyword === 'Block' && dmg > GAME_CONFIG.BLOCK_DAMAGE_CAP) {
+    dmg = GAME_CONFIG.BLOCK_DAMAGE_CAP;
+    blocked = true;
+  }
+  const rawAfter = unit.def - dmg;
+  if (rawAfter <= 0) {
+    if (unit.keyword === 'Reborn' && !unit.rebornUsed) {
+      return {
+        damageTaken: dmg,
+        afterDef: 1,
+        dies: false,
+        reborns: true,
+        shieldBreaks: false,
+        blocked,
+      };
+    }
+    return {
+      damageTaken: dmg,
+      afterDef: 0,
+      dies: true,
+      reborns: false,
+      shieldBreaks: false,
+      blocked,
+    };
+  }
+  return {
+    damageTaken: dmg,
+    afterDef: rawAfter,
+    dies: false,
+    reborns: false,
+    shieldBreaks: false,
+    blocked,
+  };
+}
+
+/**
+ * Delayed death removal: marks lethal hits as `isDying: true` and `def: 0`
+ * so the UI can play the 280ms shatter/fade animation before purgeDeadUnits() splices them out!
+ */
+function applyHitCalc(
+  unit: BoardUnit,
+  calc: SingleHitCalc,
+  events: CombatEvent[],
+  tags: BattleActionTag[],
+  phase: GameState['phase'],
+  nextIdRef: { value: number }
+): { unit: BoardUnit; rebornTriggered: boolean; tags: BattleActionTag[] } {
+  let nextTags = tags;
+  if (calc.shieldBreaks) {
+    events.push({
+      id: `evt_${nextIdRef.value++}`,
+      phase,
+      type: 'CACHE_HIT',
+      targetId: unit.instanceId,
+      text: 'Cache Hit!',
+    });
+    events.push({
+      id: `evt_${nextIdRef.value++}`,
+      phase,
+      type: 'SHIELD_SHATTER',
+      targetId: unit.instanceId,
+    });
+    if (unit.owner === 'PLAYER') {
+      nextTags = addTag(nextTags, 'SHIELD_CACHE_HIT');
+    }
+    return {
+      unit: { ...unit, shield: Math.max(0, unit.shield - 1) },
+      rebornTriggered: false,
+      tags: nextTags,
+    };
+  }
+
+  if (calc.blocked) {
+    events.push({
+      id: `evt_${nextIdRef.value++}`,
+      phase,
+      type: 'UNIT_BLOCKED',
+      targetId: unit.instanceId,
+      value: calc.damageTaken,
+      text: `限流 ${calc.damageTaken}`,
+    });
+    if (unit.owner === 'PLAYER') {
+      nextTags = addTag(nextTags, 'BLOCK_CAPPED');
+    }
+  }
+
+  if (calc.damageTaken > 0) {
+    events.push({
+      id: `evt_${nextIdRef.value++}`,
+      phase,
+      type: 'UNIT_DAMAGED',
+      targetId: unit.instanceId,
+      value: calc.damageTaken,
+      text: `-${calc.damageTaken}`,
+    });
+  }
+
+  if (calc.reborns) {
+    events.push({
+      id: `evt_${nextIdRef.value++}`,
+      phase,
+      type: 'UNIT_REBORN',
+      targetId: unit.instanceId,
+      text: '多活復活!',
+    });
+    if (unit.owner === 'PLAYER') {
+      nextTags = addTag(nextTags, 'REBORN_SAVED');
+    }
+    return {
+      unit: { ...unit, def: 1, rebornUsed: true, isDying: false },
+      rebornTriggered: true,
+      tags: nextTags,
+    };
+  }
+
+  if (calc.dies) {
+    events.push({
+      id: `evt_${nextIdRef.value++}`,
+      phase,
+      type: 'UNIT_DESTROYED',
+      targetId: unit.instanceId,
+    });
+    return {
+      unit: { ...unit, def: 0, isDying: true, canAttack: false, attacksLeft: 0 },
+      rebornTriggered: false,
+      tags: nextTags,
+    };
+  }
+
+  return {
+    unit: { ...unit, def: calc.afterDef },
+    rebornTriggered: false,
+    tags: nextTags,
+  };
+}
+
+/**
+ * Removes all units marked `isDying: true` after their 280ms shatter/fade animation finishes.
+ */
+export function purgeDeadUnits(state: GameState): GameState {
+  const hasDeadPlayer = state.board.some((u) => u.isDying);
+  const hasDeadBoss = state.boss.board.some((u) => u.isDying);
+  if (!hasDeadPlayer && !hasDeadBoss) return state;
+
+  return {
+    ...state,
+    board: state.board.filter((u) => !u.isDying),
+    boss: {
+      ...state.boss,
+      board: state.boss.board.filter((u) => !u.isDying),
+    },
+    resolutionStep: state.resolutionStep + 1,
+  };
+}
+
+export function hasDyingUnits(state: GameState): boolean {
+  return (
+    state.board.some((u) => u.isDying) || state.boss.board.some((u) => u.isDying)
+  );
+}
+
+function checkCircuitBreaker(
+  state: {
+    sla: number;
+    circuitBreakerTriggered: boolean;
+    deck: CardInstance[];
+    hand: CardInstance[];
+    fatigueCount: number;
+    pendingBonusMana: number;
+    actionTags: BattleActionTag[];
+  },
+  events: CombatEvent[],
+  phase: GameState['phase'],
+  nextIdRef: { value: number }
+) {
+  if (
+    state.sla > 0 &&
+    state.sla < GAME_CONFIG.CIRCUIT_BREAKER_THRESHOLD &&
+    !state.circuitBreakerTriggered
+  ) {
+    const drawn = drawCards(
+      state.deck,
+      state.hand,
+      GAME_CONFIG.CIRCUIT_BREAKER_DRAW
+    );
+    events.push({
+      id: `evt_${nextIdRef.value++}`,
+      phase,
+      type: 'CIRCUIT_BREAKER',
+      targetId: 'PLAYER_SLA',
+      text: '熔斷保護！抽2牌 +2金幣',
+    });
+    const fat = applyFatigue(
+      state.sla,
+      state.fatigueCount,
+      drawn.fatigueDraws,
+      'PLAYER_SLA',
+      events,
+      phase,
+      nextIdRef
+    );
+    return {
+      sla: fat.hp,
+      fatigueCount: fat.fatigueCount,
+      circuitBreakerTriggered: true,
+      deck: drawn.deck,
+      hand: drawn.hand,
+      pendingBonusMana: state.pendingBonusMana + GAME_CONFIG.CIRCUIT_BREAKER_MANA,
+      actionTags: addTag(state.actionTags, 'CIRCUIT_BREAKER_COMEBACK'),
+    };
+  }
+  return {
+    sla: state.sla,
+    fatigueCount: state.fatigueCount,
+    circuitBreakerTriggered: state.circuitBreakerTriggered,
+    deck: state.deck,
+    hand: state.hand,
+    pendingBonusMana: state.pendingBonusMana,
+    actionTags: state.actionTags,
+  };
+}
+
+const TEMPLATE_ACTION_TAG: Record<string, BattleActionTag> = {
+  cdn: 'STAGE1_CDN_CACHE',
+  redis: 'STAGE1_CDN_CACHE',
+  nginx_lb: 'STAGE1_LB_TAUNT',
+  read_replica: 'STAGE1_REPLICA_DEBT',
+  qps_calculator: 'STAGE2_QPS_ESTIMATE',
+  api_contract: 'STAGE3_FRAMEWORK',
+  sla_monitor: 'STAGE3_FRAMEWORK',
+  sliding_window_log: 'STAGE4_SLIDING_WINDOW_EDGE',
+  token_bucket: 'STAGE4_TOKEN_BUCKET_BURST',
+  api_gateway: 'STAGE4_API_GATEWAY',
+  consistent_hashing: 'STAGE5_CONSISTENT_HASH_REBORN',
+  virtual_nodes: 'STAGE5_VIRTUAL_NODES_TAUNT',
+  quorum_consensus: 'STAGE6_QUORUM_SHIELD',
+  snowflake_id: 'STAGE7_SNOWFLAKE_ID',
+  base62_encoder: 'STAGE8_BASE62_SHORTENER',
+  bloom_filter: 'STAGE9_BLOOM_FILTER',
+  dlq_retry: 'STAGE10_NOTIFICATION_QUEUE',
+  fanout_write: 'STAGE11_FANOUT_HYBRID',
+  fanout_read: 'STAGE11_FANOUT_HYBRID',
+  websocket_gw: 'STAGE12_WEBSOCKET_HEARTBEAT',
+  heartbeat_mgr: 'STAGE12_WEBSOCKET_HEARTBEAT',
+  trie_tree: 'STAGE13_TRIE_AUTOCOMPLETE',
+  topk_cache: 'STAGE13_TRIE_AUTOCOMPLETE',
+  dag_transcoder: 'STAGE14_DAG_TRANSCODER',
+  block_server: 'STAGE15_DELTA_SYNC',
+  delta_sync: 'STAGE15_DELTA_SYNC',
+};
+
+export function createInitialState(
+  stage: StageNumber = 1,
+  seed: number = Date.now(),
+  skipBriefing: boolean = false
+): GameState {
+  const rng = createRng(seed);
+  let nextId = 1;
+
+  const playerTplIds = PLAYER_DECK_BY_STAGE[stage] ?? PLAYER_DECK_BY_STAGE[1];
+  const rawPlayerDeck = playerTplIds.map((tplId) =>
+    makeCardInstance(PLAYER_CARD_CATALOG, tplId, nextId++)
+  );
+  const shuffledPlayerDeck = shuffle(rawPlayerDeck, rng);
+  const pDraw = drawCards(shuffledPlayerDeck, [], GAME_CONFIG.INITIAL_HAND_SIZE);
+
+  const bossDef = BOSS_CATALOG[stage] ?? BOSS_CATALOG[1];
+  const rawBossDeck = bossDef.deckTemplateIds.map((tplId) =>
+    makeCardInstance(BOSS_CARD_CATALOG, tplId, nextId++)
+  );
+  const shuffledBossDeck = shuffle(rawBossDeck, rng);
+  const bDraw = drawCards(shuffledBossDeck, [], GAME_CONFIG.INITIAL_BOSS_HAND_SIZE);
+
+  return {
+    stage,
+    screen: skipBriefing ? 'COMBAT' : 'BRIEFING',
+    turn: 1,
+    phase: 'PLAYER_TURN',
+    result: null,
+    resolutionStep: 0,
+    activeSpec: null,
+    partitionLockActive: false,
+    revealedEnemyCardId: null,
+    triggeredSynergies: [],
+    sla: GAME_CONFIG.INITIAL_SLA,
+    maxSla: GAME_CONFIG.MAX_SLA,
+    circuitBreakerTriggered: false,
+    mana: GAME_CONFIG.INITIAL_MANA,
+    maxMana: GAME_CONFIG.INITIAL_MANA,
+    pendingBonusMana: 0,
+    unspentManaLastTurn: 0,
+    hotfixPoints: GAME_CONFIG.INITIAL_HOTFIX_POINTS,
+    deck: pDraw.deck,
+    hand: pDraw.hand,
+    board: [],
+    fatigueCount: 0,
+    boss: {
+      id: bossDef.id,
+      stage: bossDef.stage,
+      archetype: bossDef.archetype,
+      chapter: bossDef.chapter,
+      name: bossDef.name,
+      title: bossDef.title,
+      hp: bossDef.maxHp,
+      maxHp: bossDef.maxHp,
+      mana: 1,
+      maxMana: 1,
+      deck: bDraw.deck,
+      hand: bDraw.hand,
+      board: [],
+      revealedCard: null,
+      playsThisTurn: 0,
+      signatureThreat: bossDef.signatureThreat,
+      fatigueCount: 0,
+      avatarUrl: bossDef.avatarUrl,
+      taunts: bossDef.taunts,
+    },
+    selectedHandCardId: null,
+    selectedAttackerId: null,
+    hoveredTargetId: null,
+    enemyAttackCursor: 0,
+    pendingEnemyPlayCardId: null,
+    pendingEvents: [],
+    actionTags: [],
+    nextId,
+  };
+}
+
+export function openSpecSelect(state: GameState): GameState {
+  if (state.screen !== 'BRIEFING') return state;
+  return { ...state, screen: 'SPEC_SELECT' };
+}
+
+/**
+ * Applies Step-1 Requirement Clarification trade-off and immediately enters COMBAT.
+ */
+export function applySpecDecision(state: GameState, optionId: string): GameState {
+  const decision = STAGE_SPEC_DECISIONS[state.stage];
+  const chosen = decision?.options.find((o) => o.id === optionId);
+  if (!chosen) return { ...state, screen: 'COMBAT' };
+
+  const eff = chosen.effects;
+  let nextId = state.nextId;
+  const nextHand = [...state.hand];
+  if (eff.bonusStartCardId && nextHand.length < GAME_CONFIG.MAX_HAND_SIZE) {
+    nextHand.push(
+      makeCardInstance(PLAYER_CARD_CATALOG, eff.bonusStartCardId, nextId++)
+    );
+  }
+
+  const nextSla = state.sla + (eff.slaBonus ?? 0);
+  const nextMaxMana = Math.max(1, state.maxMana + (eff.turn1ManaDelta ?? 0));
+  const revealedEnemyCardId =
+    eff.revealEnemyCard && state.boss.hand.length > 0
+      ? state.boss.hand[0].instanceId
+      : null;
+
+  return {
+    ...state,
+    screen: 'COMBAT',
+    activeSpec: chosen,
+    hand: nextHand,
+    sla: nextSla,
+    maxSla: Math.max(state.maxSla, nextSla),
+    mana: nextMaxMana,
+    maxMana: nextMaxMana,
+    revealedEnemyCardId,
+    nextId,
+  };
+}
+
+export function startStageCombat(state: GameState): GameState {
+  if (state.screen !== 'BRIEFING' && state.screen !== 'SPEC_SELECT') return state;
+  return { ...state, screen: 'COMBAT' };
+}
+
+export function canPlayCard(state: GameState, cardInstanceId: string): boolean {
+  if (
+    state.screen !== 'COMBAT' ||
+    state.phase !== 'PLAYER_TURN' ||
+    state.result !== null ||
+    state.partitionLockActive ||
+    hasDyingUnits(state)
+  ) {
+    return false;
+  }
+  const card = state.hand.find((c) => c.instanceId === cardInstanceId);
+  if (!card) return false;
+  const cost = getEffectiveCardCost(state, card);
+  if (state.mana < cost) return false;
+  if (
+    card.kind === 'MINION' &&
+    liveUnits(state.board).length >= GAME_CONFIG.MAX_BOARD_SIZE
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function playCard(state: GameState, cardInstanceId: string): GameState {
+  if (!canPlayCard(state, cardInstanceId)) return state;
+
+  const idx = state.hand.findIndex((c) => c.instanceId === cardInstanceId);
+  const card = state.hand[idx];
+  const paidCost = getEffectiveCardCost(state, card);
+  const nextHand = state.hand.filter((_, i) => i !== idx);
+  let nextDeck = state.deck;
+  let finalHand = nextHand;
+  let nextBoard = [...state.board];
+  let nextBossBoard = [...state.boss.board];
+  let nextSla = state.sla;
+  let nextFatigueCount = state.fatigueCount;
+  let nextTags = state.actionTags;
+  let nextTriggered = [...state.triggeredSynergies];
+  const nextIdRef = { value: state.nextId };
+  const events: CombatEvent[] = [];
+
+  const mappedTag = TEMPLATE_ACTION_TAG[card.templateId];
+  if (mappedTag) nextTags = addTag(nextTags, mappedTag);
+
+  if (card.kind === 'MINION') {
+    const unit = cardToUnit(card, 'PLAYER', state);
+    nextBoard.push(unit);
+    events.push({
+      id: `evt_${nextIdRef.value++}`,
+      phase: 'PLAYER_TURN',
+      type: 'CARD_DEPLOYED',
+      targetId: unit.instanceId,
+      text: card.name,
+    });
+
+    // Combo 8: Base62 + Redis -> Base62 gets +1/+2
+    if (
+      card.templateId === 'base62_encoder' &&
+      hasBoardTemplate(nextBoard, 'redis')
+    ) {
+      const i = nextBoard.findIndex((u) => u.instanceId === unit.instanceId);
+      nextBoard[i] = {
+        ...nextBoard[i],
+        atk: nextBoard[i].atk + 1,
+        def: nextBoard[i].def + 2,
+        maxDef: nextBoard[i].maxDef + 2,
+      };
+      events.push({
+        id: `evt_${nextIdRef.value++}`,
+        phase: 'PLAYER_TURN',
+        type: 'SYNERGY_TRIGGERED',
+        targetId: unit.instanceId,
+        text: 'Combo! 極速短網址 +1/+2',
+      });
+    }
+
+    // Combo 3: Fanout-on-Write + Fanout-on-Read -> Hybrid mode +1/+1 to all!
+    if (
+      isSynergyActive(nextBoard, 'syn_hybrid_fanout') &&
+      !nextTriggered.includes('syn_hybrid_fanout')
+    ) {
+      nextTriggered.push('syn_hybrid_fanout');
+      nextBoard = nextBoard.map((u) =>
+        u.isDying
+          ? u
+          : { ...u, atk: u.atk + 1, def: u.def + 1, maxDef: u.maxDef + 1 }
+      );
+      events.push({
+        id: `evt_${nextIdRef.value++}`,
+        phase: 'PLAYER_TURN',
+        type: 'SYNERGY_TRIGGERED',
+        targetId: unit.instanceId,
+        text: 'Combo! 混合扇出全體 +1/+1',
+      });
+    }
+
+    // Announce newly completed combos once
+    for (const syn of SYNERGY_DEFS) {
+      if (
+        syn.id !== 'syn_hybrid_fanout' &&
+        isSynergyActive(nextBoard, syn.id) &&
+        !nextTriggered.includes(syn.id)
+      ) {
+        nextTriggered.push(syn.id);
+        events.push({
+          id: `evt_${nextIdRef.value++}`,
+          phase: 'PLAYER_TURN',
+          type: 'SYNERGY_TRIGGERED',
+          targetId: unit.instanceId,
+          text: `Combo! ${syn.name}`,
+        });
+      }
+    }
+
+    if (card.keyword === 'Buffer') {
+      const drawn = drawCards(nextDeck, finalHand, 1);
+      nextDeck = drawn.deck;
+      finalHand = drawn.hand;
+      nextTags = addTag(nextTags, 'BUFFER_TEMPO');
+      if (drawn.fatigueDraws > 0) {
+        const fat = applyFatigue(
+          nextSla,
+          nextFatigueCount,
+          drawn.fatigueDraws,
+          'PLAYER_SLA',
+          events,
+          'PLAYER_TURN',
+          nextIdRef
+        );
+        nextSla = fat.hp;
+        nextFatigueCount = fat.fatigueCount;
+      }
+    }
+  } else if (card.spellEffect) {
+    events.push({
+      id: `evt_${nextIdRef.value++}`,
+      phase: 'PLAYER_TURN',
+      type: 'SPELL_CAST',
+      text: card.name,
+    });
+    if (card.spellEffect.type === 'SCALE_OUT_BUFF') {
+      const buff = card.spellEffect.value;
+      nextBoard = nextBoard.map((u) => {
+        if (u.isDying) return u;
+        events.push({
+          id: `evt_${nextIdRef.value++}`,
+          phase: 'PLAYER_TURN',
+          type: 'AUTO_SCALING_BUFF',
+          targetId: u.instanceId,
+          text: `+${buff}/+${buff}`,
+        });
+        return { ...u, atk: u.atk + buff, def: u.def + buff, maxDef: u.maxDef + buff };
+      });
+    } else if (card.spellEffect.type === 'BACKPRESSURE') {
+      const dmg = card.spellEffect.value;
+      const atkDrop = card.spellEffect.secondaryValue ?? 0;
+      nextBossBoard = nextBossBoard.map((eUnit) => {
+        if (eUnit.isDying) return eUnit;
+        const calc = computeSingleHit(eUnit, dmg);
+        const applied = applyHitCalc(
+          eUnit,
+          calc,
+          events,
+          nextTags,
+          'PLAYER_TURN',
+          nextIdRef
+        );
+        nextTags = applied.tags;
+        return {
+          ...applied.unit,
+          atk: applied.unit.isDying ? 0 : Math.max(1, applied.unit.atk - atkDrop),
+        };
+      });
+    }
+  }
+
+  const cbAfterPlay = checkCircuitBreaker(
+    {
+      sla: nextSla,
+      circuitBreakerTriggered: state.circuitBreakerTriggered,
+      deck: nextDeck,
+      hand: finalHand,
+      fatigueCount: nextFatigueCount,
+      pendingBonusMana: state.pendingBonusMana,
+      actionTags: nextTags,
+    },
+    events,
+    'PLAYER_TURN',
+    nextIdRef
+  );
+
+  if (cbAfterPlay.sla <= 0) {
+    return {
+      ...state,
+      sla: 0,
+      fatigueCount: cbAfterPlay.fatigueCount,
+      mana: state.mana - paidCost,
+      deck: cbAfterPlay.deck,
+      hand: cbAfterPlay.hand,
+      board: nextBoard,
+      boss: { ...state.boss, board: nextBossBoard },
+      triggeredSynergies: nextTriggered,
+      phase: 'GAME_OVER',
+      screen: 'GAME_OVER',
+      result: 'DEFEAT',
+      selectedHandCardId: null,
+      selectedAttackerId: null,
+      pendingEvents: events,
+      actionTags: cbAfterPlay.actionTags,
+      nextId: nextIdRef.value,
+    };
+  }
+
+  return {
+    ...state,
+    sla: cbAfterPlay.sla,
+    fatigueCount: cbAfterPlay.fatigueCount,
+    circuitBreakerTriggered: cbAfterPlay.circuitBreakerTriggered,
+    pendingBonusMana: cbAfterPlay.pendingBonusMana,
+    mana: state.mana - paidCost,
+    deck: cbAfterPlay.deck,
+    hand: cbAfterPlay.hand,
+    board: nextBoard,
+    boss: { ...state.boss, board: nextBossBoard },
+    triggeredSynergies: nextTriggered,
+    selectedHandCardId: null,
+    selectedAttackerId: null,
+    pendingEvents: events,
+    actionTags: cbAfterPlay.actionTags,
+    nextId: nextIdRef.value,
+  };
+}
+
+export function isHotfixUnlocked(state: GameState): boolean {
+  return state.turn >= GAME_CONFIG.HOTFIX_UNLOCK_TURN;
+}
+
+export function canApplyHotfix(state: GameState, unitInstanceId: string): boolean {
+  if (state.phase !== 'PLAYER_TURN' || state.result !== null) return false;
+  if (!isHotfixUnlocked(state) || state.hotfixPoints <= 0) return false;
+  return state.board.some((u) => u.instanceId === unitInstanceId && !u.isDying);
+}
+
+export function applyHotfix(state: GameState, unitInstanceId: string): GameState {
+  if (!canApplyHotfix(state, unitInstanceId)) return state;
+  const nextIdRef = { value: state.nextId };
+  const events: CombatEvent[] = [];
+  const defaultShieldMax = state.activeSpec?.effects.doubleCacheShield ? 2 : 1;
+
+  const nextBoard = state.board.map((u) => {
+    if (u.instanceId !== unitInstanceId) return u;
+    const newMaxShield = Math.max(u.maxShield, defaultShieldMax);
+    events.push({
+      id: `evt_${nextIdRef.value++}`,
+      phase: 'PLAYER_TURN',
+      type: 'HOTFIX_APPLIED',
+      targetId: u.instanceId,
+      text: 'Scale Up +2/+2',
+    });
+    return {
+      ...u,
+      atk: u.atk + GAME_CONFIG.HOTFIX_ATK_BUFF,
+      def: u.def + GAME_CONFIG.HOTFIX_DEF_BUFF,
+      maxDef: u.maxDef + GAME_CONFIG.HOTFIX_DEF_BUFF,
+      maxShield: newMaxShield,
+      shield: newMaxShield,
+      hotfixed: true,
+    };
+  });
+
+  return {
+    ...state,
+    hotfixPoints: state.hotfixPoints - 1,
+    board: nextBoard,
+    selectedAttackerId: null,
+    pendingEvents: events,
+    actionTags: addTag(state.actionTags, 'HOTFIX_CLUTCH'),
+    nextId: nextIdRef.value,
+  };
+}
+
+export function selectAttacker(state: GameState, unitInstanceId: string | null): GameState {
+  if (state.phase !== 'PLAYER_TURN' || state.result !== null || hasDyingUnits(state)) {
+    return state;
+  }
+  if (unitInstanceId === null || state.selectedAttackerId === unitInstanceId) {
+    return { ...state, selectedAttackerId: null, hoveredTargetId: null };
+  }
+  const unit = state.board.find((u) => u.instanceId === unitInstanceId && !u.isDying);
+  if (!unit || !unit.canAttack || unit.attacksLeft <= 0 || unit.silencedTurns > 0) {
+    return state;
+  }
+  return {
+    ...state,
+    selectedAttackerId: unitInstanceId,
+    selectedHandCardId: null,
+    hoveredTargetId: null,
+  };
+}
+
+export function setHoveredTarget(state: GameState, targetId: string | null): GameState {
+  if (state.hoveredTargetId === targetId) return state;
+  return { ...state, hoveredTargetId: targetId };
+}
+
+export function getValidTargets(state: GameState, attackerId: string): string[] {
+  const attacker = state.board.find((u) => u.instanceId === attackerId && !u.isDying);
+  if (!attacker || !attacker.canAttack || attacker.attacksLeft <= 0 || attacker.silencedTurns > 0) {
+    return [];
+  }
+  const liveEnemy = liveUnits(state.boss.board);
+  const enemyTaunts = liveEnemy.filter((u) => u.keyword === 'Taunt');
+  if (enemyTaunts.length > 0) {
+    return enemyTaunts.map((u) => u.instanceId);
+  }
+  return [...liveEnemy.map((u) => u.instanceId), 'BOSS'];
+}
+
+export function previewCombat(
+  attacker: BoardUnit,
+  defender: BoardUnit | 'BOSS'
+): CombatPreview {
+  if (defender === 'BOSS') {
+    return {
+      attackerId: attacker.instanceId,
+      targetId: 'BOSS',
+      isBossTarget: true,
+      attackerDamageTaken: 0,
+      attackerAfterDef: attacker.def,
+      attackerDies: false,
+      attackerReborns: false,
+      attackerShieldBreaks: false,
+      defenderDamageTaken: attacker.atk,
+      defenderAfterDef: 0,
+      defenderDies: false,
+      defenderReborns: false,
+      defenderShieldBreaks: false,
+    };
+  }
+
+  const defHit = computeSingleHit(defender, attacker.atk);
+  const atkHit = computeSingleHit(attacker, defender.atk);
+
+  return {
+    attackerId: attacker.instanceId,
+    targetId: defender.instanceId,
+    isBossTarget: false,
+    attackerDamageTaken: atkHit.damageTaken,
+    attackerAfterDef: atkHit.afterDef,
+    attackerDies: atkHit.dies,
+    attackerReborns: atkHit.reborns,
+    attackerShieldBreaks: atkHit.shieldBreaks,
+    defenderDamageTaken: defHit.damageTaken,
+    defenderAfterDef: defHit.afterDef,
+    defenderDies: defHit.dies,
+    defenderReborns: defHit.reborns,
+    defenderShieldBreaks: defHit.shieldBreaks,
+  };
+}
+
+export function executeUnitAttack(
+  state: GameState,
+  attackerId: string,
+  targetId: string
+): GameState {
+  if (state.phase !== 'PLAYER_TURN' || state.result !== null) return state;
+
+  const validTargets = getValidTargets(state, attackerId);
+  const nextIdRef = { value: state.nextId };
+  const events: CombatEvent[] = [];
+
+  if (!validTargets.includes(targetId)) {
+    events.push({
+      id: `evt_${nextIdRef.value++}`,
+      phase: 'PLAYER_TURN',
+      type: 'INVALID_TARGET',
+      targetId,
+      text: '先解分流!',
+    });
+    return { ...state, pendingEvents: events, nextId: nextIdRef.value };
+  }
+
+  const attackerIdx = state.board.findIndex((u) => u.instanceId === attackerId);
+  const attacker = state.board[attackerIdx];
+  let nextBoard = [...state.board];
+  let nextBossBoard = [...state.boss.board];
+  let nextDeck = state.deck;
+  let nextHand = state.hand;
+  let nextBossHp = state.boss.hp;
+  let nextTags = state.actionTags;
+
+  if (targetId === 'BOSS') {
+    nextBossHp = Math.max(0, nextBossHp - attacker.atk);
+    nextBoard[attackerIdx] = { ...attacker, canAttack: false, attacksLeft: 0 };
+    events.push({
+      id: `evt_${nextIdRef.value++}`,
+      phase: 'PLAYER_TURN',
+      type: 'BOSS_DAMAGE',
+      sourceId: attackerId,
+      targetId: 'BOSS',
+      value: attacker.atk,
+      text: `-${attacker.atk}`,
+    });
+    events.push({
+      id: `evt_${nextIdRef.value++}`,
+      phase: 'PLAYER_TURN',
+      type: 'SCREEN_SHAKE',
+      targetId: 'BOSS',
+    });
+
+    if (nextBossHp <= 0) {
+      if (nextBoard.some((u) => !u.isDying && u.keyword === 'Debt')) {
+        nextTags = addTag(nextTags, 'DEBT_FINISH');
+      }
+      return {
+        ...state,
+        board: nextBoard,
+        boss: { ...state.boss, hp: 0 },
+        selectedAttackerId: null,
+        hoveredTargetId: null,
+        phase: 'GAME_OVER',
+        screen: 'GAME_OVER',
+        result: 'VICTORY',
+        pendingEvents: events,
+        actionTags: nextTags,
+        nextId: nextIdRef.value,
+      };
+    }
+
+    return {
+      ...state,
+      board: nextBoard,
+      boss: { ...state.boss, hp: nextBossHp },
+      selectedAttackerId: null,
+      hoveredTargetId: null,
+      pendingEvents: events,
+      actionTags: nextTags,
+      nextId: nextIdRef.value,
+    };
+  }
+
+  const defenderIdx = nextBossBoard.findIndex((u) => u.instanceId === targetId);
+  const defender = nextBossBoard[defenderIdx];
+  const defCalc = computeSingleHit(defender, attacker.atk);
+  const atkCalc = computeSingleHit(attacker, defender.atk);
+
+  events.push({
+    id: `evt_${nextIdRef.value++}`,
+    phase: 'PLAYER_TURN',
+    type: 'UNIT_CLASH',
+    sourceId: attackerId,
+    targetId,
+  });
+
+  const defApplied = applyHitCalc(
+    defender,
+    defCalc,
+    events,
+    nextTags,
+    'PLAYER_TURN',
+    nextIdRef
+  );
+  nextTags = defApplied.tags;
+
+  const atkApplied = applyHitCalc(
+    { ...attacker, canAttack: false, attacksLeft: 0 },
+    atkCalc,
+    events,
+    nextTags,
+    'PLAYER_TURN',
+    nextIdRef
+  );
+  nextTags = atkApplied.tags;
+
+  // Combo 7: Kafka + DLQ -> DLQ Reborn draws 1 card
+  if (
+    atkApplied.rebornTriggered &&
+    attacker.templateId === 'dlq_retry' &&
+    isSynergyActive(nextBoard, 'syn_kafka_dlq')
+  ) {
+    const drawn = drawCards(nextDeck, nextHand, 1);
+    nextDeck = drawn.deck;
+    nextHand = drawn.hand;
+    events.push({
+      id: `evt_${nextIdRef.value++}`,
+      phase: 'PLAYER_TURN',
+      type: 'SYNERGY_TRIGGERED',
+      targetId: attacker.instanceId,
+      text: 'Combo! 削峰重試抽 1 牌',
+    });
+  }
+
+  // Keep dying units on board until purgeDeadUnits() runs after 280ms shatter animation!
+  nextBossBoard[defenderIdx] = defApplied.unit;
+  nextBoard[attackerIdx] = atkApplied.unit;
+
+  return {
+    ...state,
+    deck: nextDeck,
+    hand: nextHand,
+    board: nextBoard,
+    boss: { ...state.boss, board: nextBossBoard },
+    selectedAttackerId: null,
+    hoveredTargetId: null,
+    pendingEvents: events,
+    actionTags: nextTags,
+    nextId: nextIdRef.value,
+  };
+}
+
+function chooseBossCard(state: GameState): CardInstance | null {
+  const affordable = state.boss.hand.filter((c) => {
+    if (c.cost > state.boss.mana) return false;
+    if (
+      c.kind === 'MINION' &&
+      liveUnits(state.boss.board).length >= GAME_CONFIG.MAX_BOARD_SIZE
+    ) {
+      return false;
+    }
+    return true;
+  });
+
+  if (affordable.length === 0) return null;
+
+  if (liveUnits(state.board).length >= 3) {
+    const aoe = affordable.find(
+      (c) =>
+        c.kind === 'SPELL' &&
+        (c.spellEffect?.type === 'AOE_DAMAGE' ||
+          c.spellEffect?.type === 'REHASH_SHUFFLE')
+    );
+    if (aoe) return aoe;
+  }
+
+  const sorted = [...affordable].sort((a, b) => {
+    const score = (c: CardInstance) => {
+      if (c.kind === 'MINION') return c.cost * 10 + c.atk + c.def;
+      if (c.spellEffect?.type === 'NETWORK_PARTITION') {
+        return liveUnits(state.board).length > 0 ? 35 : 5;
+      }
+      if (c.spellEffect?.type === 'AOE_DAMAGE') {
+        return liveUnits(state.board).length >= 2 ? 38 : 10;
+      }
+      return c.cost * 9 + 4;
+    };
+    return score(b) - score(a);
+  });
+
+  return sorted[0];
+}
+
+export function startEndTurn(state: GameState): GameState {
+  if (state.screen !== 'COMBAT' || state.phase !== 'PLAYER_TURN' || state.result !== null) {
+    return state;
+  }
+
+  const clean = purgeDeadUnits(state);
+  const nextIdRef = { value: clean.nextId };
+  const events: CombatEvent[] = [];
+  let nextTags = clean.actionTags;
+  let nextBoard = [...clean.board];
+  let nextSla = clean.sla;
+  const unspentMana = clean.mana;
+
+  // Auto-Scaling passive
+  if (unspentMana >= GAME_CONFIG.AUTO_SCALING_MANA_THRESHOLD) {
+    let triggered = false;
+    nextBoard = nextBoard.map((u) => {
+      if (u.isDying || !u.hasAutoScaling) return u;
+      triggered = true;
+      const newMaxShield = Math.max(u.maxShield, clean.activeSpec?.effects.doubleCacheShield ? 2 : 1);
+      events.push({
+        id: `evt_${nextIdRef.value++}`,
+        phase: 'PLAYER_TURN',
+        type: 'AUTO_SCALING_BUFF',
+        targetId: u.instanceId,
+        text: '擴容 +1/+1!',
+      });
+      return {
+        ...u,
+        atk: u.atk + 1,
+        def: u.def + 1,
+        maxDef: u.maxDef + 1,
+        maxShield: newMaxShield,
+        shield: newMaxShield,
+      };
+    });
+    if (triggered) nextTags = addTag(nextTags, 'AUTO_SCALING_DISCIPLINE');
+  }
+
+  // Combo 4: WebSocket + Heartbeat -> +2 SLA at end of turn
+  if (isSynergyActive(nextBoard, 'syn_ws_keepalive')) {
+    nextSla = Math.min(clean.maxSla, nextSla + 2);
+    events.push({
+      id: `evt_${nextIdRef.value++}`,
+      phase: 'PLAYER_TURN',
+      type: 'SYNERGY_TRIGGERED',
+      targetId: 'PLAYER_SLA',
+      text: 'Combo! 長連線保活 +2 SLA',
+    });
+  }
+
+  // Debt (Read Replica replication lag)
+  let debtDamage = 0;
+  for (const unit of nextBoard) {
+    if (!unit.isDying && unit.keyword === 'Debt') {
+      debtDamage += GAME_CONFIG.DEBT_SLA_PENALTY;
+      events.push({
+        id: `evt_${nextIdRef.value++}`,
+        phase: 'PLAYER_TURN',
+        type: 'DEBT_TRIGGERED',
+        targetId: unit.instanceId,
+        value: GAME_CONFIG.DEBT_SLA_PENALTY,
+        text: `複製延遲 -${GAME_CONFIG.DEBT_SLA_PENALTY}`,
+      });
+    }
+  }
+
+  nextSla = Math.max(0, nextSla - debtDamage);
+  if (debtDamage > 0) {
+    events.push({
+      id: `evt_${nextIdRef.value++}`,
+      phase: 'PLAYER_TURN',
+      type: 'SLA_DAMAGE',
+      targetId: 'PLAYER_SLA',
+      value: debtDamage,
+      text: `-${debtDamage} SLA`,
+    });
+  }
+
+  const cb = checkCircuitBreaker(
+    {
+      sla: nextSla,
+      circuitBreakerTriggered: clean.circuitBreakerTriggered,
+      deck: clean.deck,
+      hand: clean.hand,
+      fatigueCount: clean.fatigueCount,
+      pendingBonusMana: clean.pendingBonusMana,
+      actionTags: nextTags,
+    },
+    events,
+    'PLAYER_TURN',
+    nextIdRef
+  );
+
+  if (cb.sla <= 0) {
+    return {
+      ...clean,
+      sla: 0,
+      fatigueCount: cb.fatigueCount,
+      board: nextBoard,
+      unspentManaLastTurn: unspentMana,
+      selectedHandCardId: null,
+      selectedAttackerId: null,
+      hoveredTargetId: null,
+      partitionLockActive: false,
+      phase: 'GAME_OVER',
+      screen: 'GAME_OVER',
+      result: 'DEFEAT',
+      resolutionStep: clean.resolutionStep + 1,
+      pendingEvents: events,
+      actionTags: cb.actionTags,
+      nextId: nextIdRef.value,
+    };
+  }
+
+  return {
+    ...clean,
+    sla: cb.sla,
+    fatigueCount: cb.fatigueCount,
+    board: nextBoard,
+    deck: cb.deck,
+    hand: cb.hand,
+    circuitBreakerTriggered: cb.circuitBreakerTriggered,
+    pendingBonusMana: cb.pendingBonusMana,
+    unspentManaLastTurn: unspentMana,
+    selectedHandCardId: null,
+    selectedAttackerId: null,
+    hoveredTargetId: null,
+    partitionLockActive: false,
+    phase: 'ENEMY_DRAW',
+    resolutionStep: clean.resolutionStep + 1,
+    enemyAttackCursor: 0,
+    pendingEnemyPlayCardId: null,
+    pendingEvents: events,
+    actionTags: cb.actionTags,
+    nextId: nextIdRef.value,
+  };
+}
+
+/**
+ * Helper to peek the next enemy attacker for the UI 380ms pre-impact lunge animation!
+ */
+export function peekNextEnemyAttack(
+  state: GameState
+): { sourceId: string; targetId: string } | null {
+  if (state.phase !== 'ENEMY_ATTACK' || hasDyingUnits(state)) return null;
+  let cursor = state.enemyAttackCursor;
+  let attackerIdx = -1;
+  while (cursor < state.boss.board.length) {
+    const candidate = state.boss.board[cursor];
+    if (
+      !candidate.isDying &&
+      candidate.canAttack &&
+      candidate.attacksLeft > 0 &&
+      candidate.silencedTurns === 0
+    ) {
+      attackerIdx = cursor;
+      break;
+    }
+    cursor++;
+  }
+  if (attackerIdx === -1) return null;
+  const attacker = state.boss.board[attackerIdx];
+
+  const liveP = state.board
+    .map((u, i) => ({ u, i }))
+    .filter(({ u }) => !u.isDying);
+  const taunts = liveP.filter(({ u }) => u.keyword === 'Taunt');
+  if (taunts.length > 0) {
+    return { sourceId: attacker.instanceId, targetId: taunts[0].u.instanceId };
+  }
+  const kill = liveP.find(({ u }) => u.def <= attacker.atk && u.shield === 0);
+  if (kill) {
+    return { sourceId: attacker.instanceId, targetId: kill.u.instanceId };
+  }
+  return { sourceId: attacker.instanceId, targetId: 'PLAYER_SLA' };
+}
+
+export function advanceEnemyPhase(state: GameState): GameState {
+  if (state.result !== null || state.phase === 'GAME_OVER') return state;
+  if (state.phase === 'PLAYER_TURN') return startEndTurn(state);
+
+  const nextIdRef = { value: state.nextId };
+  const events: CombatEvent[] = [];
+  let nextTags = state.actionTags;
+  const nextStep = state.resolutionStep + 1;
+
+  if (state.phase === 'ENEMY_DRAW') {
+    const nextBossMaxMana = Math.min(GAME_CONFIG.MAX_MANA, state.boss.maxMana + 1);
+    const drawn = drawCards(state.boss.deck, state.boss.hand, 1);
+    const bossFat = applyFatigue(
+      state.boss.hp,
+      state.boss.fatigueCount,
+      drawn.fatigueDraws,
+      'BOSS',
+      events,
+      'ENEMY_DRAW',
+      nextIdRef
+    );
+    const revealedId =
+      state.activeSpec?.effects.revealEnemyCard && drawn.hand.length > 0
+        ? drawn.hand[0].instanceId
+        : state.revealedEnemyCardId;
+
+    const tempBoss = {
+      ...state.boss,
+      hp: bossFat.hp,
+      fatigueCount: bossFat.fatigueCount,
+      maxMana: nextBossMaxMana,
+      mana: nextBossMaxMana,
+      deck: drawn.deck,
+      hand: drawn.hand,
+      playsThisTurn: 0,
+      revealedCard: null,
+    };
+    if (bossFat.hp <= 0) {
+      return {
+        ...state,
+        boss: tempBoss,
+        revealedEnemyCardId: revealedId,
+        phase: 'GAME_OVER',
+        screen: 'GAME_OVER',
+        result: 'VICTORY',
+        resolutionStep: nextStep,
+        pendingEvents: events,
+        nextId: nextIdRef.value,
+      };
+    }
+    const nextState: GameState = {
+      ...state,
+      boss: tempBoss,
+      revealedEnemyCardId: revealedId,
+      resolutionStep: nextStep,
+      pendingEvents: events,
+      nextId: nextIdRef.value,
+    };
+    const cardToPlay = chooseBossCard(nextState);
+    if (cardToPlay) {
+      events.push({
+        id: `evt_${nextIdRef.value++}`,
+        phase: 'ENEMY_PLAY_REVEAL',
+        type: 'BOSS_CARD_REVEAL',
+        text: cardToPlay.name,
+      });
+      return {
+        ...nextState,
+        boss: { ...tempBoss, revealedCard: cardToPlay },
+        pendingEnemyPlayCardId: cardToPlay.instanceId,
+        phase: 'ENEMY_PLAY_REVEAL',
+        resolutionStep: nextStep,
+        pendingEvents: events,
+        nextId: nextIdRef.value,
+      };
+    }
+
+    return {
+      ...nextState,
+      phase: 'ENEMY_ATTACK',
+      enemyAttackCursor: 0,
+      resolutionStep: nextStep,
+    };
+  }
+
+  if (state.phase === 'ENEMY_PLAY_REVEAL') {
+    const card = state.boss.revealedCard;
+    if (!card) {
+      return {
+        ...state,
+        phase: 'ENEMY_ATTACK',
+        enemyAttackCursor: 0,
+        resolutionStep: nextStep,
+      };
+    }
+
+    const nextBossHand = state.boss.hand.filter((c) => c.instanceId !== card.instanceId);
+    let nextBossBoard = [...state.boss.board];
+    let nextPlayerBoard = [...state.board];
+    let nextSla = state.sla;
+    let nextPartitionLock = state.partitionLockActive;
+
+    if (card.kind === 'MINION') {
+      const unit = cardToUnit(card, 'BOSS', state);
+      nextBossBoard.push(unit);
+      events.push({
+        id: `evt_${nextIdRef.value++}`,
+        phase: 'ENEMY_PLAY_RESOLVE',
+        type: 'CARD_DEPLOYED',
+        targetId: unit.instanceId,
+        text: card.name,
+      });
+
+      // Combo 3: Celebrity Hotkey punishes solo Fanout-on-Write (without Fanout-on-Read!)
+      if (
+        card.templateId === 'celebrity_hotkey' &&
+        hasBoardTemplate(nextPlayerBoard, 'fanout_write') &&
+        !hasBoardTemplate(nextPlayerBoard, 'fanout_read')
+      ) {
+        nextSla = Math.max(0, nextSla - 4);
+        events.push({
+          id: `evt_${nextIdRef.value++}`,
+          phase: 'ENEMY_PLAY_RESOLVE',
+          type: 'SLA_DAMAGE',
+          targetId: 'PLAYER_SLA',
+          value: 4,
+          text: '熱點反傷 -4 SLA',
+        });
+      }
+    } else if (card.spellEffect) {
+      events.push({
+        id: `evt_${nextIdRef.value++}`,
+        phase: 'ENEMY_PLAY_RESOLVE',
+        type: 'SPELL_CAST',
+        text: card.name,
+      });
+      const eff = card.spellEffect;
+      if (eff.type === 'AOE_DAMAGE' || eff.type === 'REHASH_SHUFFLE') {
+        let dmg = Math.max(1, eff.value - (state.activeSpec?.effects.aoeDamageReduce ?? 0));
+        // Combo 5: Consistent Hashing + Quorum halves Node Rehashing damage
+        if (
+          eff.type === 'REHASH_SHUFFLE' &&
+          isSynergyActive(nextPlayerBoard, 'syn_consistent_quorum')
+        ) {
+          dmg = Math.ceil(dmg / 2);
+          events.push({
+            id: `evt_${nextIdRef.value++}`,
+            phase: 'ENEMY_PLAY_RESOLVE',
+            type: 'SYNERGY_TRIGGERED',
+            text: 'Combo! 強一致多活減傷',
+          });
+        }
+
+        nextPlayerBoard = nextPlayerBoard.map((pUnit) => {
+          if (pUnit.isDying) return pUnit;
+          const calc = computeSingleHit(pUnit, dmg);
+          const applied = applyHitCalc(
+            pUnit,
+            calc,
+            events,
+            nextTags,
+            'ENEMY_PLAY_RESOLVE',
+            nextIdRef
+          );
+          nextTags = applied.tags;
+          return applied.unit;
+        });
+        events.push({
+          id: `evt_${nextIdRef.value++}`,
+          phase: 'ENEMY_PLAY_RESOLVE',
+          type: 'SCREEN_SHAKE',
+        });
+      } else if (eff.type === 'SINGLE_DAMAGE_AND_HERO') {
+        const liveIdx = nextPlayerBoard.findIndex((u) => !u.isDying);
+        if (liveIdx >= 0) {
+          const calc = computeSingleHit(nextPlayerBoard[liveIdx], eff.value);
+          const applied = applyHitCalc(
+            nextPlayerBoard[liveIdx],
+            calc,
+            events,
+            nextTags,
+            'ENEMY_PLAY_RESOLVE',
+            nextIdRef
+          );
+          nextTags = applied.tags;
+          nextPlayerBoard[liveIdx] = applied.unit;
+        }
+        const heroDmg = eff.secondaryValue ?? 0;
+        nextSla = Math.max(0, nextSla - heroDmg);
+        if (heroDmg > 0) {
+          events.push({
+            id: `evt_${nextIdRef.value++}`,
+            phase: 'ENEMY_PLAY_RESOLVE',
+            type: 'SLA_DAMAGE',
+            targetId: 'PLAYER_SLA',
+            value: heroDmg,
+            text: `-${heroDmg} SLA`,
+          });
+          events.push({
+            id: `evt_${nextIdRef.value++}`,
+            phase: 'ENEMY_PLAY_RESOLVE',
+            type: 'SCREEN_SHAKE',
+          });
+        }
+      } else if (eff.type === 'NETWORK_PARTITION') {
+        // Combo 4: WebSocket + Heartbeat grants immunity to Network Partition!
+        if (isSynergyActive(nextPlayerBoard, 'syn_ws_keepalive')) {
+          events.push({
+            id: `evt_${nextIdRef.value++}`,
+            phase: 'ENEMY_PLAY_RESOLVE',
+            type: 'SYNERGY_TRIGGERED',
+            text: 'Combo! 長連線免疫隔離',
+          });
+        } else {
+          if (state.activeSpec?.effects.partitionLocksPlay) {
+            nextPartitionLock = true;
+          }
+          let bestIdx = -1;
+          for (let i = 0; i < nextPlayerBoard.length; i++) {
+            if (nextPlayerBoard[i].isDying) continue;
+            if (bestIdx === -1 || nextPlayerBoard[i].atk > nextPlayerBoard[bestIdx].atk) {
+              bestIdx = i;
+            }
+          }
+          if (bestIdx >= 0) {
+            const target = nextPlayerBoard[bestIdx];
+            nextPlayerBoard[bestIdx] = {
+              ...target,
+              silencedTurns: eff.value,
+              canAttack: false,
+            };
+            nextTags = addTag(nextTags, 'STAGE6_SURVIVED_PARTITION');
+            events.push({
+              id: `evt_${nextIdRef.value++}`,
+              phase: 'ENEMY_PLAY_RESOLVE',
+              type: 'UNIT_PARTITIONED',
+              targetId: target.instanceId,
+              text: '網路分區隔離!',
+            });
+          }
+        }
+      }
+    }
+
+    const cb = checkCircuitBreaker(
+      {
+        sla: nextSla,
+        circuitBreakerTriggered: state.circuitBreakerTriggered,
+        deck: state.deck,
+        hand: state.hand,
+        fatigueCount: state.fatigueCount,
+        pendingBonusMana: state.pendingBonusMana,
+        actionTags: nextTags,
+      },
+      events,
+      'ENEMY_PLAY_RESOLVE',
+      nextIdRef
+    );
+
+    if (cb.sla <= 0) {
+      return {
+        ...state,
+        sla: 0,
+        fatigueCount: cb.fatigueCount,
+        partitionLockActive: nextPartitionLock,
+        board: nextPlayerBoard,
+        boss: {
+          ...state.boss,
+          mana: Math.max(0, state.boss.mana - card.cost),
+          hand: nextBossHand,
+          board: nextBossBoard,
+          revealedCard: null,
+          playsThisTurn: state.boss.playsThisTurn + 1,
+        },
+        phase: 'GAME_OVER',
+        screen: 'GAME_OVER',
+        result: 'DEFEAT',
+        resolutionStep: nextStep,
+        pendingEvents: events,
+        actionTags: cb.actionTags,
+        nextId: nextIdRef.value,
+      };
+    }
+
+    return {
+      ...state,
+      sla: cb.sla,
+      fatigueCount: cb.fatigueCount,
+      partitionLockActive: nextPartitionLock,
+      deck: cb.deck,
+      hand: cb.hand,
+      circuitBreakerTriggered: cb.circuitBreakerTriggered,
+      pendingBonusMana: cb.pendingBonusMana,
+      board: nextPlayerBoard,
+      boss: {
+        ...state.boss,
+        mana: Math.max(0, state.boss.mana - card.cost),
+        hand: nextBossHand,
+        board: nextBossBoard,
+        revealedCard: null,
+        playsThisTurn: state.boss.playsThisTurn + 1,
+      },
+      pendingEnemyPlayCardId: null,
+      phase: 'ENEMY_PLAY_RESOLVE',
+      resolutionStep: nextStep,
+      pendingEvents: events,
+      actionTags: cb.actionTags,
+      nextId: nextIdRef.value,
+    };
+  }
+
+  if (state.phase === 'ENEMY_PLAY_RESOLVE') {
+    if (state.boss.playsThisTurn < GAME_CONFIG.ENEMY_MAX_PLAYS_PER_TURN) {
+      const nextCard = chooseBossCard(state);
+      if (nextCard) {
+        events.push({
+          id: `evt_${nextIdRef.value++}`,
+          phase: 'ENEMY_PLAY_REVEAL',
+          type: 'BOSS_CARD_REVEAL',
+          text: nextCard.name,
+        });
+        return {
+          ...state,
+          boss: { ...state.boss, revealedCard: nextCard },
+          pendingEnemyPlayCardId: nextCard.instanceId,
+          phase: 'ENEMY_PLAY_REVEAL',
+          resolutionStep: nextStep,
+          pendingEvents: events,
+          nextId: nextIdRef.value,
+        };
+      }
+    }
+
+    return {
+      ...state,
+      phase: 'ENEMY_ATTACK',
+      enemyAttackCursor: 0,
+      resolutionStep: nextStep,
+      pendingEvents: [],
+    };
+  }
+
+  if (state.phase === 'ENEMY_ATTACK') {
+    let cursor = state.enemyAttackCursor;
+    let attackerIdx = -1;
+    while (cursor < state.boss.board.length) {
+      const candidate = state.boss.board[cursor];
+      if (
+        !candidate.isDying &&
+        candidate.canAttack &&
+        candidate.attacksLeft > 0 &&
+        candidate.silencedTurns === 0
+      ) {
+        attackerIdx = cursor;
+        break;
+      }
+      cursor++;
+    }
+
+    if (attackerIdx === -1) {
+      return {
+        ...state,
+        phase: 'NEXT_TURN',
+        resolutionStep: nextStep,
+        pendingEvents: [],
+      };
+    }
+
+    const attacker = state.boss.board[attackerIdx];
+    let nextBossBoard = [...state.boss.board];
+    let nextPlayerBoard = [...state.board];
+    let nextDeck = state.deck;
+    let nextHand = state.hand;
+    let nextBonusMana = state.pendingBonusMana;
+    let nextSla = state.sla;
+
+    // Calculate incoming damage with Combo mitigations
+    let incomingAtk = attacker.atk;
+    // Combo 2: Bloom Filter + Redis halves crawler damage
+    if (
+      attacker.templateId === 'bot_crawler' &&
+      isSynergyActive(nextPlayerBoard, 'syn_cache_penetration')
+    ) {
+      incomingAtk = Math.ceil(incomingAtk / 2);
+      events.push({
+        id: `evt_${nextIdRef.value++}`,
+        phase: 'ENEMY_ATTACK',
+        type: 'SYNERGY_TRIGGERED',
+        text: 'Combo! 快取防穿透減傷',
+      });
+    }
+    // Combo 6: API Gateway + Sliding Window mitigates Edge Spike (-2 dmg, +1 coin)
+    if (
+      attacker.templateId === 'edge_spike' &&
+      isSynergyActive(nextPlayerBoard, 'syn_dual_ratelimit')
+    ) {
+      incomingAtk = Math.max(1, incomingAtk - 2);
+      nextBonusMana += 1;
+      events.push({
+        id: `evt_${nextIdRef.value++}`,
+        phase: 'ENEMY_ATTACK',
+        type: 'SYNERGY_TRIGGERED',
+        text: 'Combo! 雙層限流 +1金幣',
+      });
+    }
+    // Combo 9: Cloudflare CDN + Adaptive HLS caps 4K Egress at 3
+    if (
+      attacker.templateId === 'cdn_egress_bill' &&
+      isSynergyActive(nextPlayerBoard, 'syn_cdn_abr')
+    ) {
+      incomingAtk = Math.min(3, incomingAtk);
+      events.push({
+        id: `evt_${nextIdRef.value++}`,
+        phase: 'ENEMY_ATTACK',
+        type: 'SYNERGY_TRIGGERED',
+        text: 'Combo! 影音省流上限3',
+      });
+    }
+
+    const noise = state.activeSpec?.effects.enemyNoiseDamage ?? 0;
+    if (noise > 0) {
+      nextSla = Math.max(0, nextSla - noise);
+      events.push({
+        id: `evt_${nextIdRef.value++}`,
+        phase: 'ENEMY_ATTACK',
+        type: 'SLA_DAMAGE',
+        targetId: 'PLAYER_SLA',
+        value: noise,
+        text: `-${noise} 穿透`,
+      });
+    }
+
+    const livePlayer = nextPlayerBoard
+      .map((u, i) => ({ u, i }))
+      .filter(({ u }) => !u.isDying);
+    const tauntEntries = livePlayer.filter(({ u }) => u.keyword === 'Taunt');
+
+    let targetPlayerIdx = -1;
+    if (tauntEntries.length > 0) {
+      targetPlayerIdx = tauntEntries[0].i;
+      nextTags = addTag(nextTags, 'TAUNT_ABSORBED');
+    } else if (livePlayer.length > 0) {
+      const killEntry = livePlayer.find(
+        ({ u }) => u.def <= incomingAtk && u.shield === 0
+      );
+      if (killEntry) targetPlayerIdx = killEntry.i;
+    }
+
+    if (targetPlayerIdx >= 0) {
+      const defender = nextPlayerBoard[targetPlayerIdx];
+      const defCalc = computeSingleHit(defender, incomingAtk);
+      const atkCalc = computeSingleHit(attacker, defender.atk);
+
+      events.push({
+        id: `evt_${nextIdRef.value++}`,
+        phase: 'ENEMY_ATTACK',
+        type: 'UNIT_CLASH',
+        sourceId: attacker.instanceId,
+        targetId: defender.instanceId,
+      });
+
+      const defApplied = applyHitCalc(
+        defender,
+        defCalc,
+        events,
+        nextTags,
+        'ENEMY_ATTACK',
+        nextIdRef
+      );
+      nextTags = defApplied.tags;
+
+      const atkApplied = applyHitCalc(
+        { ...attacker, canAttack: false, attacksLeft: 0 },
+        atkCalc,
+        events,
+        nextTags,
+        'ENEMY_ATTACK',
+        nextIdRef
+      );
+      nextTags = atkApplied.tags;
+
+      if (
+        defApplied.rebornTriggered &&
+        defender.templateId === 'dlq_retry' &&
+        isSynergyActive(nextPlayerBoard, 'syn_kafka_dlq')
+      ) {
+        const drawn = drawCards(nextDeck, nextHand, 1);
+        nextDeck = drawn.deck;
+        nextHand = drawn.hand;
+        events.push({
+          id: `evt_${nextIdRef.value++}`,
+          phase: 'ENEMY_ATTACK',
+          type: 'SYNERGY_TRIGGERED',
+          targetId: defender.instanceId,
+          text: 'Combo! 削峰重試抽 1 牌',
+        });
+      }
+
+      // Mark dying units in-place — purged after 280ms shatter animation!
+      nextPlayerBoard[targetPlayerIdx] = defApplied.unit;
+      nextBossBoard[attackerIdx] = atkApplied.unit;
+      cursor = attackerIdx + 1;
+    } else {
+      nextSla = Math.max(0, nextSla - incomingAtk);
+      nextBossBoard[attackerIdx] = { ...attacker, canAttack: false, attacksLeft: 0 };
+      cursor = attackerIdx + 1;
+      events.push({
+        id: `evt_${nextIdRef.value++}`,
+        phase: 'ENEMY_ATTACK',
+        type: 'SLA_DAMAGE',
+        sourceId: attacker.instanceId,
+        targetId: 'PLAYER_SLA',
+        value: incomingAtk,
+        text: `-${incomingAtk} SLA`,
+      });
+      events.push({
+        id: `evt_${nextIdRef.value++}`,
+        phase: 'ENEMY_ATTACK',
+        type: 'SCREEN_SHAKE',
+      });
+    }
+
+    const cb = checkCircuitBreaker(
+      {
+        sla: nextSla,
+        circuitBreakerTriggered: state.circuitBreakerTriggered,
+        deck: nextDeck,
+        hand: nextHand,
+        fatigueCount: state.fatigueCount,
+        pendingBonusMana: nextBonusMana,
+        actionTags: nextTags,
+      },
+      events,
+      'ENEMY_ATTACK',
+      nextIdRef
+    );
+
+    if (cb.sla <= 0) {
+      return {
+        ...state,
+        sla: 0,
+        fatigueCount: cb.fatigueCount,
+        board: nextPlayerBoard,
+        boss: { ...state.boss, board: nextBossBoard },
+        phase: 'GAME_OVER',
+        screen: 'GAME_OVER',
+        result: 'DEFEAT',
+        resolutionStep: nextStep,
+        pendingEvents: events,
+        actionTags: cb.actionTags,
+        nextId: nextIdRef.value,
+      };
+    }
+
+    return {
+      ...state,
+      sla: cb.sla,
+      fatigueCount: cb.fatigueCount,
+      deck: cb.deck,
+      hand: cb.hand,
+      circuitBreakerTriggered: cb.circuitBreakerTriggered,
+      pendingBonusMana: cb.pendingBonusMana,
+      board: nextPlayerBoard,
+      boss: { ...state.boss, board: nextBossBoard },
+      enemyAttackCursor: cursor,
+      resolutionStep: nextStep,
+      pendingEvents: events,
+      actionTags: cb.actionTags,
+      nextId: nextIdRef.value,
+    };
+  }
+
+  if (state.phase === 'NEXT_TURN') {
+    const nextTurn = state.turn + 1;
+    const cap = getEffectiveMaxManaCap(state);
+    const nextMaxMana = Math.min(cap, state.maxMana + 1);
+    const nextMana = Math.min(12, nextMaxMana + state.pendingBonusMana);
+    const drawn = drawCards(state.deck, state.hand, 1);
+    const fat = applyFatigue(
+      state.sla,
+      state.fatigueCount,
+      drawn.fatigueDraws,
+      'PLAYER_SLA',
+      events,
+      'NEXT_TURN',
+      nextIdRef
+    );
+
+    const hasS3DeltaCombo = isSynergyActive(state.board, 'syn_s3_delta');
+    const refreshUnits = (units: BoardUnit[]) =>
+      units
+        .filter((u) => !u.isDying)
+        .map((u) => {
+          const nextSilenced = Math.max(0, u.silencedTurns - 1);
+          const refillDelta =
+            hasS3DeltaCombo && u.templateId === 'delta_sync' && u.shield < u.maxShield;
+          if (refillDelta) {
+            events.push({
+              id: `evt_${nextIdRef.value++}`,
+              phase: 'NEXT_TURN',
+              type: 'SYNERGY_TRIGGERED',
+              targetId: u.instanceId,
+              text: 'Combo! 增量護盾補回',
+            });
+          }
+          return {
+            ...u,
+            silencedTurns: nextSilenced,
+            canAttack: nextSilenced === 0,
+            attacksLeft: nextSilenced === 0 ? 1 : 0,
+            shield: refillDelta ? u.maxShield : u.shield,
+          };
+        });
+
+    const cb = checkCircuitBreaker(
+      {
+        sla: fat.hp,
+        circuitBreakerTriggered: state.circuitBreakerTriggered,
+        deck: drawn.deck,
+        hand: drawn.hand,
+        fatigueCount: fat.fatigueCount,
+        pendingBonusMana: 0,
+        actionTags: nextTags,
+      },
+      events,
+      'NEXT_TURN',
+      nextIdRef
+    );
+
+    if (cb.sla <= 0) {
+      return {
+        ...state,
+        sla: 0,
+        fatigueCount: cb.fatigueCount,
+        phase: 'GAME_OVER',
+        screen: 'GAME_OVER',
+        result: 'DEFEAT',
+        resolutionStep: nextStep,
+        pendingEvents: events,
+        actionTags: cb.actionTags,
+        nextId: nextIdRef.value,
+      };
+    }
+
+    return {
+      ...state,
+      turn: nextTurn,
+      phase: 'PLAYER_TURN',
+      sla: cb.sla,
+      fatigueCount: cb.fatigueCount,
+      circuitBreakerTriggered: cb.circuitBreakerTriggered,
+      resolutionStep: nextStep,
+      maxMana: nextMaxMana,
+      mana: nextMana,
+      pendingBonusMana: cb.pendingBonusMana,
+      deck: cb.deck,
+      hand: cb.hand,
+      board: refreshUnits(state.board),
+      boss: {
+        ...state.boss,
+        board: refreshUnits(state.boss.board),
+        revealedCard: null,
+        playsThisTurn: 0,
+      },
+      enemyAttackCursor: 0,
+      pendingEnemyPlayCardId: null,
+      pendingEvents: events,
+      actionTags: cb.actionTags,
+      nextId: nextIdRef.value,
+    };
+  }
+
+  return state;
+}
+
+/** Synchronous helper for unit tests: auto-purges dying units between steps */
+export function resolveFullEnemyTurn(state: GameState): GameState {
+  let current = purgeDeadUnits(startEndTurn(state));
+  let safety = 0;
+  while (
+    current.phase !== 'PLAYER_TURN' &&
+    current.phase !== 'GAME_OVER' &&
+    safety < 35
+  ) {
+    current = purgeDeadUnits(advanceEnemyPhase(current));
+    safety++;
+  }
+  return purgeDeadUnits(current);
+}
