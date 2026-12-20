@@ -1,0 +1,1357 @@
+import { CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BookOpen,
+  Coins,
+  Flame,
+  Layers,
+  RotateCcw,
+  Shield,
+  Sparkles,
+  Swords,
+  Volume2,
+  VolumeX,
+  Wrench,
+  Zap,
+} from 'lucide-react';
+import { sfx } from './audio/sfx';
+import { BossAvatar } from './components/BossAvatar';
+import { CardArt, EnemyCardBack } from './components/CardArt';
+import { DeckPile } from './components/DeckPile';
+import { KeywordBadge } from './components/KeywordBadge';
+import { PhysicalCard } from './components/PhysicalCard';
+import { SpecSelectModal } from './components/SpecSelectModal';
+import { StageBriefing } from './components/StageBriefing';
+import { TargetingOverlay } from './components/TargetingOverlay';
+import {
+  advanceEnemyPhase,
+  applyHotfix,
+  applySpecDecision,
+  canApplyHotfix,
+  canPlayCard,
+  createInitialState,
+  executeUnitAttack,
+  getEffectiveCardCost,
+  getValidTargets,
+  hasDyingUnits,
+  isHotfixUnlocked,
+  openSpecSelect,
+  peekNextEnemyAttack,
+  playCard,
+  previewCombat,
+  purgeDeadUnits,
+  selectAttacker,
+  setHoveredTarget,
+  startEndTurn,
+} from './engine/combatEngine';
+import { generatePostBattleReview } from './engine/reviewGenerator';
+import {
+  BoardUnit,
+  CardInstance,
+  CombatEvent,
+  GAME_CONFIG,
+  GameState,
+  StageNumber,
+} from './types/game';
+import {
+  CampaignProgress,
+  loadProgress,
+  markStageCleared,
+} from './utils/progress';
+
+interface Point {
+  x: number;
+  y: number;
+}
+
+interface LungeAnim {
+  id: string;
+  unitId: string;
+  unit: BoardUnit;
+  startX: number;
+  startY: number;
+  dx: number;
+  dy: number;
+}
+
+interface SparkAnim {
+  id: string;
+  x: number;
+  y: number;
+}
+
+interface SlamAnim {
+  unitId: string;
+  dx: number;
+  dy: number;
+}
+
+interface DrawFlight {
+  id: string;
+  owner: 'PLAYER' | 'BOSS';
+  card?: CardInstance;
+  startX: number;
+  startY: number;
+  dx: number;
+  dy: number;
+}
+
+function getAtkClass(u: BoardUnit): string {
+  if (u.atk < u.baseAtk) return 'stat-red';
+  if (u.atk > u.baseAtk) return 'stat-green';
+  return 'stat-white';
+}
+
+function getDefClass(u: BoardUnit): string {
+  if (u.def < u.maxDef) return 'stat-red';
+  if (u.def > u.baseDef) return 'stat-green';
+  return 'stat-white';
+}
+
+function getElementCenter(el: HTMLElement | null | undefined): Point | null {
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+
+export function App() {
+  const [progress, setProgress] = useState<CampaignProgress>(() => loadProgress());
+  const [lobbyTab, setLobbyTab] = useState<'BATTLE' | 'INTEL' | 'STAGES'>('BATTLE');
+  const [state, setState] = useState<GameState>(() =>
+    createInitialState(loadProgress().unlockedStage)
+  );
+  const [hotfixMode, setHotfixMode] = useState(false);
+  const [hoveredHandIdx, setHoveredHandIdx] = useState<number | null>(null);
+  const [muted, setMuted] = useState(false);
+  const [shaking, setShaking] = useState(false);
+  const [bossHitFlash, setBossHitFlash] = useState(false);
+  const [bossBubbleText, setBossBubbleText] = useState<string | null>(null);
+  const [shatterIds, setShatterIds] = useState<Record<string, boolean>>({});
+  const [popups, setPopups] = useState<Record<string, CombatEvent>>({});
+  const [comboBanner, setComboBanner] = useState<string | null>(null);
+  const [cursorPos, setCursorPos] = useState<Point | null>(null);
+  const [lunges, setLunges] = useState<LungeAnim[]>([]);
+  const [sparks, setSparks] = useState<SparkAnim[]>([]);
+  const [impactIds, setImpactIds] = useState<Record<string, boolean>>({});
+  const [slamAnims, setSlamAnims] = useState<Record<string, SlamAnim>>({});
+  const [slamRings, setSlamRings] = useState<Record<string, boolean>>({});
+  const [drawFlights, setDrawFlights] = useState<DrawFlight[]>([]);
+  const [hiddenDrawIds, setHiddenDrawIds] = useState<Record<string, boolean>>({});
+  const [isPlayerAttacking, setIsPlayerAttacking] = useState(false);
+
+  const elementRefs = useRef<Record<string, HTMLElement | null>>({});
+  const lastRectsRef = useRef<Record<string, Point>>({});
+  const lastUnitSnapshotRef = useRef<Record<string, BoardUnit>>({});
+  const pendingSlamFromRef = useRef<Point | null>(null);
+  const prevHandIdsRef = useRef<Set<string>>(new Set());
+  const prevBossDeckRef = useRef<{ stage: number; screen: string; count: number }>({
+    stage: -1,
+    screen: 'BRIEFING',
+    count: 0,
+  });
+  const tauntIdxRef = useRef(0);
+
+  // Helper to launch a 3-phase card-body lunge and trigger impact effects at exact 380ms collision
+  const launchLungeVisual = (sourceId: string, targetId: string, key: string) => {
+    const sPt =
+      getElementCenter(elementRefs.current[sourceId]) ??
+      lastRectsRef.current[sourceId];
+    const tPt =
+      getElementCenter(elementRefs.current[targetId]) ??
+      lastRectsRef.current[targetId];
+    const snap = lastUnitSnapshotRef.current[sourceId];
+    if (!sPt || !tPt || !snap) return;
+
+    const lunge: LungeAnim = {
+      id: `lng_${key}`,
+      unitId: sourceId,
+      unit: snap,
+      startX: sPt.x,
+      startY: sPt.y,
+      dx: tPt.x - sPt.x,
+      dy: tPt.y - sPt.y,
+    };
+    setLunges((cur) => [...cur, lunge]);
+    setTimeout(() => {
+      setLunges((cur) => cur.filter((l) => l.id !== lunge.id));
+    }, 670);
+
+    // Impact sparks, shake, red flash & clash SFX precisely at collision (380ms)
+    setTimeout(() => {
+      sfx.playClash();
+      const spark: SparkAnim = { id: `spk_${key}`, x: tPt.x, y: tPt.y };
+      setSparks((cur) => [...cur, spark]);
+      setImpactIds((cur) => ({ ...cur, [targetId]: true }));
+      if (targetId === 'BOSS') {
+        setBossHitFlash(true);
+        setTimeout(() => setBossHitFlash(false), 340);
+      }
+      setTimeout(() => {
+        setSparks((cur) => cur.filter((s) => s.id !== spark.id));
+      }, 320);
+      setTimeout(() => {
+        setImpactIds((cur) => {
+          const next = { ...cur };
+          delete next[targetId];
+          return next;
+        });
+      }, 340);
+    }, GAME_CONFIG.CLASH_IMPACT_MS);
+  };
+
+  // Snapshot DOM rects and BoardUnits every render
+  useEffect(() => {
+    for (const [key, el] of Object.entries(elementRefs.current)) {
+      const c = getElementCenter(el);
+      if (c) lastRectsRef.current[key] = c;
+    }
+    for (const u of state.board) lastUnitSnapshotRef.current[u.instanceId] = u;
+    for (const u of state.boss.board) lastUnitSnapshotRef.current[u.instanceId] = u;
+  });
+
+  // Trigger 540ms 3D flip flying draw animations for new Player & Boss cards
+  useEffect(() => {
+    if (state.screen !== 'COMBAT') {
+      prevHandIdsRef.current = new Set(state.hand.map((c) => c.instanceId));
+      prevBossDeckRef.current = {
+        stage: state.stage,
+        screen: state.screen,
+        count: state.boss.deck.length,
+      };
+      return;
+    }
+
+    const prevIds = prevHandIdsRef.current;
+    const enteringCombat =
+      prevBossDeckRef.current.screen !== 'COMBAT' ||
+      prevBossDeckRef.current.stage !== state.stage;
+    const newPlayerCards = enteringCombat
+      ? state.hand.slice(0, 2)
+      : state.hand.filter((c) => !prevIds.has(c.instanceId));
+
+    const bossDraws = enteringCombat
+      ? Math.min(2, state.boss.hand.length)
+      : Math.max(0, prevBossDeckRef.current.count - state.boss.deck.length);
+
+    prevHandIdsRef.current = new Set(state.hand.map((c) => c.instanceId));
+    prevBossDeckRef.current = {
+      stage: state.stage,
+      screen: state.screen,
+      count: state.boss.deck.length,
+    };
+
+    const flights: DrawFlight[] = [];
+    const hideMap: Record<string, boolean> = {};
+    const now = Date.now();
+
+    const pStart = getElementCenter(elementRefs.current['PLAYER_DECK']);
+    const pEnd = getElementCenter(elementRefs.current['PLAYER_HAND']);
+    if (pStart && pEnd && newPlayerCards.length > 0) {
+      newPlayerCards.slice(0, 2).forEach((card, i) => {
+        hideMap[card.instanceId] = true;
+        flights.push({
+          id: `df_p_${now}_${card.instanceId}`,
+          owner: 'PLAYER',
+          card,
+          startX: pStart.x,
+          startY: pStart.y,
+          dx: pEnd.x - pStart.x + (i - 0.5) * 44,
+          dy: pEnd.y - pStart.y,
+        });
+      });
+    }
+
+    const bStart = getElementCenter(elementRefs.current['BOSS_DECK']);
+    const bEnd = getElementCenter(elementRefs.current['BOSS_HAND']);
+    if (bStart && bEnd && bossDraws > 0) {
+      for (let i = 0; i < Math.min(2, bossDraws); i++) {
+        flights.push({
+          id: `df_b_${now}_${i}`,
+          owner: 'BOSS',
+          startX: bStart.x,
+          startY: bStart.y,
+          dx: bEnd.x - bStart.x - i * 16,
+          dy: bEnd.y - bStart.y,
+        });
+      }
+    }
+
+    if (flights.length > 0) {
+      if (Object.keys(hideMap).length > 0) {
+        setHiddenDrawIds((cur) => ({ ...cur, ...hideMap }));
+      }
+      setDrawFlights((cur) => [...cur, ...flights]);
+      setTimeout(() => {
+        const ids = new Set(flights.map((f) => f.id));
+        setDrawFlights((cur) => cur.filter((f) => !ids.has(f.id)));
+        if (Object.keys(hideMap).length > 0) {
+          setHiddenDrawIds((cur) => {
+            const next = { ...cur };
+            for (const k of Object.keys(hideMap)) delete next[k];
+            return next;
+          });
+        }
+      }, GAME_CONFIG.DRAW_ANIM_MS);
+    }
+  }, [
+    state.screen,
+    state.stage,
+    state.hand,
+    state.boss.deck.length,
+    state.boss.hand.length,
+  ]);
+
+  // Event-driven popups, slam landing, shield shatter, taunts & combo banners
+  useEffect(() => {
+    if (state.pendingEvents.length === 0) return;
+
+    const nextPopups: Record<string, CombatEvent> = {};
+    const nextShatters: Record<string, boolean> = {};
+    const newSlams: Record<string, SlamAnim> = {};
+    const newSlamRings: Record<string, boolean> = {};
+    let shouldShake = false;
+
+    for (const evt of state.pendingEvents) {
+      if (evt.type === 'CARD_DEPLOYED' && evt.targetId && pendingSlamFromRef.current) {
+        const from = pendingSlamFromRef.current;
+        pendingSlamFromRef.current = null;
+        const unitId = evt.targetId;
+        const to = getElementCenter(elementRefs.current[unitId]);
+        if (to) {
+          newSlams[unitId] = { unitId, dx: from.x - to.x, dy: from.y - to.y };
+          newSlamRings[unitId] = true;
+        }
+      } else if (evt.type === 'SCREEN_SHAKE') {
+        shouldShake = true;
+      } else if (evt.type === 'SHIELD_SHATTER' && evt.targetId) {
+        nextShatters[evt.targetId] = true;
+        sfx.playCacheShatter();
+      } else if (evt.type === 'BOSS_CARD_REVEAL') {
+        sfx.playCardReveal();
+        const cardTaunt = state.boss.revealedCard?.tauntLine;
+        const fallback = state.boss.taunts;
+        const line =
+          cardTaunt ??
+          (fallback.length > 0
+            ? fallback[tauntIdxRef.current++ % fallback.length]
+            : null);
+        if (line) {
+          setBossBubbleText(line);
+          setTimeout(() => setBossBubbleText(null), GAME_CONFIG.ENEMY_PLAY_REVEAL_MS);
+        }
+      } else if (evt.type === 'SPELL_CAST') {
+        sfx.playSpell();
+      } else if (evt.type === 'FATIGUE_DAMAGE') {
+        sfx.playFatigue();
+        if (evt.targetId === 'BOSS') setBossHitFlash(true);
+      } else if (evt.type === 'INVALID_TARGET') {
+        sfx.playInvalid();
+      } else if (evt.type === 'CIRCUIT_BREAKER') {
+        sfx.playCircuitBreaker();
+        nextPopups['PLAYER_SLA'] = evt;
+      } else if (evt.type === 'HOTFIX_APPLIED') {
+        sfx.playHotfix();
+      } else if (evt.type === 'SYNERGY_TRIGGERED') {
+        sfx.playCombo();
+        if (evt.text) {
+          setComboBanner(evt.text);
+          setTimeout(() => setComboBanner(null), 1500);
+        }
+      }
+
+      if (evt.targetId && evt.text) {
+        nextPopups[evt.targetId] = evt;
+      }
+    }
+
+    if (Object.keys(newSlams).length > 0) {
+      setSlamAnims((cur) => ({ ...cur, ...newSlams }));
+      setTimeout(() => {
+        setSlamRings((cur) => ({ ...cur, ...newSlamRings }));
+        setShaking(true);
+        setTimeout(() => setShaking(false), 220);
+        setTimeout(() => setSlamRings({}), 400);
+      }, 280);
+      setTimeout(() => setSlamAnims({}), 400);
+    }
+
+    if (shouldShake) {
+      setShaking(true);
+      setTimeout(() => setShaking(false), 340);
+    }
+    if (Object.keys(nextShatters).length > 0) {
+      setShatterIds(nextShatters);
+      setTimeout(() => setShatterIds({}), 460);
+    }
+    if (Object.keys(nextPopups).length > 0) {
+      setPopups(nextPopups);
+      setTimeout(() => setPopups({}), 980);
+    }
+  }, [state.pendingEvents, state.boss.taunts, state.boss.revealedCard?.tauntLine]);
+
+  // Auto-purge dying units AFTER their 280ms shatter/fade animation finishes!
+  const dyingNow = hasDyingUnits(state);
+  useEffect(() => {
+    if (!dyingNow) return;
+    const timer = setTimeout(() => {
+      setState((prev) => purgeDeadUnits(prev));
+    }, GAME_CONFIG.DEATH_SHATTER_MS);
+    return () => clearTimeout(timer);
+  }, [dyingNow, state.resolutionStep]);
+
+  // Two-stage Boss AI turn driver (waits for dying units + plays 380ms lunge BEFORE applying damage!)
+  useEffect(() => {
+    if (state.screen !== 'COMBAT' && state.screen !== 'GAME_OVER') return;
+    if (state.phase === 'PLAYER_TURN' || state.phase === 'GAME_OVER') {
+      if (state.result === 'VICTORY') {
+        sfx.playVictory();
+        setProgress((prev) => markStageCleared(prev, state.stage));
+      }
+      if (state.result === 'DEFEAT') sfx.playDefeat();
+      return;
+    }
+
+    if (dyingNow) return;
+
+    if (state.phase === 'ENEMY_ATTACK') {
+      const nextAtk = peekNextEnemyAttack(state);
+      if (nextAtk) {
+        launchLungeVisual(
+          nextAtk.sourceId,
+          nextAtk.targetId,
+          `e_${state.resolutionStep}_${nextAtk.sourceId}`
+        );
+        const timer = setTimeout(() => {
+          setState((prev) => advanceEnemyPhase(prev));
+        }, GAME_CONFIG.CLASH_IMPACT_MS);
+        return () => clearTimeout(timer);
+      }
+    }
+
+    const delay =
+      state.phase === 'ENEMY_PLAY_REVEAL'
+        ? GAME_CONFIG.ENEMY_PLAY_REVEAL_MS
+        : state.phase === 'ENEMY_DRAW'
+          ? 340
+          : 440;
+
+    const timer = setTimeout(() => {
+      setState((prev) => advanceEnemyPhase(prev));
+    }, delay);
+
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.screen, state.phase, state.result, state.resolutionStep, dyingNow]);
+
+  // Track cursor while aiming an attack arrow
+  useEffect(() => {
+    if (!state.selectedAttackerId) return;
+    const onMove = (e: MouseEvent) => setCursorPos({ x: e.clientX, y: e.clientY });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setState((prev) => selectAttacker(prev, null));
+      }
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [state.selectedAttackerId]);
+
+  const validTargets = useMemo(
+    () =>
+      state.selectedAttackerId
+        ? getValidTargets(state, state.selectedAttackerId)
+        : [],
+    [state]
+  );
+
+  const activePreview = useMemo(() => {
+    if (!state.selectedAttackerId || !state.hoveredTargetId) return null;
+    const attacker = state.board.find((u) => u.instanceId === state.selectedAttackerId);
+    if (!attacker) return null;
+    if (state.hoveredTargetId === 'BOSS') return previewCombat(attacker, 'BOSS');
+    const defender = state.boss.board.find((u) => u.instanceId === state.hoveredTargetId);
+    return defender ? previewCombat(attacker, defender) : null;
+  }, [state.selectedAttackerId, state.hoveredTargetId, state.board, state.boss.board]);
+
+  const handleSelectStage = (
+    stage: StageNumber,
+    tab: 'BATTLE' | 'INTEL' | 'STAGES' = 'BATTLE'
+  ) => {
+    setHotfixMode(false);
+    setHoveredHandIdx(null);
+    setBossBubbleText(null);
+    setIsPlayerAttacking(false);
+    setLobbyTab(tab);
+    tauntIdxRef.current = 0;
+    setState(createInitialState(stage));
+  };
+
+  const handleOpenSpecSelect = () => {
+    setState((prev) => openSpecSelect(prev));
+  };
+
+  const handleChooseSpec = (optionId: string) => {
+    sfx.playDeploy();
+    setState((prev) => applySpecDecision(prev, optionId));
+  };
+
+  const handlePlayCard = (instanceId: string) => {
+    if (isPlayerAttacking || !canPlayCard(state, instanceId)) return;
+    const card = state.hand.find((c) => c.instanceId === instanceId);
+    pendingSlamFromRef.current =
+      getElementCenter(elementRefs.current[`hand_${instanceId}`]) ??
+      getElementCenter(elementRefs.current['PLAYER_HAND']);
+    if (card?.kind === 'SPELL') sfx.playSpell();
+    else sfx.playDeploy();
+    setHotfixMode(false);
+    setHoveredHandIdx(null);
+    setState((prev) => playCard(prev, instanceId));
+  };
+
+  const handlePlayerUnitClick = (unitId: string) => {
+    if (state.phase !== 'PLAYER_TURN' || isPlayerAttacking || dyingNow) return;
+    if (hotfixMode) {
+      if (canApplyHotfix(state, unitId)) {
+        setState((prev) => applyHotfix(prev, unitId));
+        setHotfixMode(false);
+      }
+      return;
+    }
+    setState((prev) => selectAttacker(prev, unitId));
+  };
+
+  // Two-stage player attack: 0–380ms lunge while target stays alive → 380ms commit damage & mark isDying!
+  const handleTargetClick = (targetId: string) => {
+    if (
+      !state.selectedAttackerId ||
+      state.phase !== 'PLAYER_TURN' ||
+      isPlayerAttacking ||
+      dyingNow
+    ) {
+      return;
+    }
+    const attackerId = state.selectedAttackerId;
+    const valid = getValidTargets(state, attackerId);
+    if (!valid.includes(targetId)) {
+      setState((prev) => executeUnitAttack(prev, attackerId, targetId));
+      return;
+    }
+
+    setState((prev) => selectAttacker(prev, null));
+    setIsPlayerAttacking(true);
+    launchLungeVisual(attackerId, targetId, `p_${Date.now()}`);
+
+    setTimeout(() => {
+      setState((prev) => executeUnitAttack(prev, attackerId, targetId));
+      setIsPlayerAttacking(false);
+    }, GAME_CONFIG.CLASH_IMPACT_MS);
+  };
+
+  const handleEndTurn = () => {
+    if (state.phase !== 'PLAYER_TURN' || isPlayerAttacking || dyingNow) return;
+    setHotfixMode(false);
+    setHoveredHandIdx(null);
+    setState((prev) => startEndTurn(prev));
+  };
+
+  const toggleMute = () => {
+    sfx.muted = !muted;
+    setMuted(!muted);
+  };
+
+  if (state.screen === 'BRIEFING') {
+    return (
+      <StageBriefing
+        selectedStage={state.stage}
+        progress={progress}
+        initialTab={lobbyTab}
+        onSelectStage={(s) => handleSelectStage(s, lobbyTab)}
+        onStart={handleOpenSpecSelect}
+      />
+    );
+  }
+
+  if (state.screen === 'SPEC_SELECT') {
+    return <SpecSelectModal stage={state.stage} onChoose={handleChooseSpec} />;
+  }
+
+  const hotfixUnlocked = isHotfixUnlocked(state);
+  const bossHpPct = Math.max(0, (state.boss.hp / state.boss.maxHp) * 100);
+  const isResolving =
+    state.phase !== 'PLAYER_TURN' && state.phase !== 'GAME_OVER';
+  const bossTargetable =
+    Boolean(state.selectedAttackerId) && validTargets.includes('BOSS');
+  const enemyHasTaunt = state.boss.board.some(
+    (u) => !u.isDying && u.keyword === 'Taunt'
+  );
+
+  const hoveredCard =
+    hoveredHandIdx !== null ? state.hand[hoveredHandIdx] : null;
+  const hoveredCardCost =
+    hoveredCard && canPlayCard(state, hoveredCard.instanceId)
+      ? getEffectiveCardCost(state, hoveredCard)
+      : 0;
+
+  const arrowStart = state.selectedAttackerId
+    ? getElementCenter(elementRefs.current[state.selectedAttackerId])
+    : null;
+  const arrowEnd = state.hoveredTargetId
+    ? getElementCenter(elementRefs.current[state.hoveredTargetId])
+    : cursorPos;
+
+  const nextStage = state.stage < 16 ? ((state.stage + 1) as StageNumber) : null;
+  const handCount = state.hand.length;
+  const maxSpreadDeg = Math.min(26, Math.max(0, (handCount - 1) * 5));
+  const enemyHandCount = state.boss.hand.length;
+  const enemySpreadDeg = Math.min(36, Math.max(12, (enemyHandCount - 1) * 14));
+  const effectiveCap = state.activeSpec?.effects.maxManaCapOverride ?? GAME_CONFIG.MAX_MANA;
+
+  return (
+    <div
+      className={`arena ${shaking ? 'screen-shake' : ''}`}
+      onContextMenu={(e) => {
+        if (state.selectedAttackerId) {
+          e.preventDefault();
+          setState((prev) => selectAttacker(prev, null));
+        }
+      }}
+    >
+      {/* Top Royal Blue Ribbon */}
+      <header className="top-bar">
+        <div className="brand">
+          <Flame size={19} color="#facc15" fill="#ea580c" />
+          <span className="cr-title" style={{ fontSize: '0.98rem' }}>
+            FRIDAY DEPLOY
+          </span>
+          <span className="stage-pill">
+            Stage {state.stage} · {state.boss.chapter}
+          </span>
+          <span className="turn-pill">第 {state.turn} 回合</span>
+          {state.activeSpec && (
+            <span className="active-spec-badge" title={state.activeSpec.summary}>
+              {state.activeSpec.badgeLabel}
+            </span>
+          )}
+          <span className="phase-hint-pill">
+            {state.partitionLockActive
+              ? '⚠️ CP 分區鎖定：本回合無法出牌'
+              : state.phase === 'PLAYER_TURN'
+                ? state.selectedAttackerId
+                  ? '點敵方隨從或 Boss（右鍵取消）'
+                  : '點綠框隨從攻擊目標'
+                : state.phase === 'ENEMY_PLAY_REVEAL'
+                  ? '對手出牌中...'
+                  : '對手行動中...'}
+          </span>
+        </div>
+        <div className="top-controls">
+          <button
+            className="cr-btn icon-btn"
+            onClick={() => handleSelectStage(state.stage, 'INTEL')}
+          >
+            <BookOpen size={13} /> 情報
+          </button>
+          <button
+            className="cr-btn icon-btn"
+            onClick={() => handleSelectStage(state.stage, 'BATTLE')}
+          >
+            <Layers size={13} /> 大廳
+          </button>
+          <button
+            className="cr-btn icon-btn"
+            onClick={() => {
+              setHotfixMode(false);
+              setBossBubbleText(null);
+              setState(openSpecSelect(createInitialState(state.stage)));
+            }}
+          >
+            <RotateCcw size={13} /> 重開
+          </button>
+          <button className="cr-btn icon-btn" onClick={toggleMute}>
+            {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+          </button>
+        </div>
+      </header>
+
+      {/* Golden Combo Trigger Banner */}
+      {comboBanner && (
+        <div className="combo-banner">
+          <Sparkles size={16} color="#fef08a" />
+          <span>{comboBanner}</span>
+        </div>
+      )}
+
+      {/* Boss Stage Row */}
+      <section className="boss-stage-row">
+        <div className="boss-side-info">
+          <div className="boss-budget-pill arena-num">
+            <Coins size={15} color="#fde047" />
+            <span>
+              敵方 Budget {state.boss.mana} / {state.boss.maxMana}
+            </span>
+          </div>
+          <div className="boss-threat-tag">{state.boss.signatureThreat}</div>
+        </div>
+
+        <div
+          ref={(el) => {
+            elementRefs.current['BOSS'] = el;
+          }}
+          className={`boss-hero-anchor ${bossTargetable ? 'valid-target' : ''} ${
+            state.selectedAttackerId && enemyHasTaunt ? 'taunt-blocked' : ''
+          } ${bossHitFlash ? 'boss-hit-flash' : ''}`}
+          onClick={() => handleTargetClick('BOSS')}
+          onMouseEnter={() => {
+            if (state.selectedAttackerId) {
+              setState((prev) => setHoveredTarget(prev, 'BOSS'));
+            }
+          }}
+          onMouseLeave={() => {
+            if (state.hoveredTargetId === 'BOSS') {
+              setState((prev) => setHoveredTarget(prev, null));
+            }
+          }}
+        >
+          {popups['BOSS'] && (
+            <div className="floating-pop dmg">{popups['BOSS'].text}</div>
+          )}
+          {bossBubbleText && (
+            <div className="comic-bubble">{bossBubbleText}</div>
+          )}
+
+          <div className="boss-shield-frame">
+            <BossAvatar
+              archetype={state.boss.archetype}
+              name={state.boss.name}
+              avatarUrl={state.boss.avatarUrl}
+            />
+          </div>
+          <div className="boss-nameplate arena-num">{state.boss.name}</div>
+          <div className="boss-hp-bar">
+            <div className="boss-hp-fill" style={{ width: `${bossHpPct}%` }} />
+            <div className="boss-hp-text arena-num">
+              {state.boss.hp} / {state.boss.maxHp}
+            </div>
+          </div>
+        </div>
+
+        <div className="boss-right-cluster">
+          <div
+            className="enemy-fan-wrap"
+            ref={(el) => {
+              elementRefs.current['BOSS_HAND'] = el;
+            }}
+          >
+            <div className="enemy-fan">
+              {state.boss.hand.map((c, idx) => {
+                const t = enemyHandCount > 1 ? idx / (enemyHandCount - 1) - 0.5 : 0;
+                const angle = -t * enemySpreadDeg;
+                const yOffset = Math.abs(t) * 18;
+                const xOffset = t * 14;
+                const isRevealed = state.revealedEnemyCardId === c.instanceId;
+                return isRevealed ? (
+                  <div
+                    key={c.instanceId}
+                    className="enemy-revealed-mini"
+                    title={`302 透視：${c.name}（${c.cost}金幣）`}
+                    style={{
+                      transform: `translate(${xOffset}px, ${yOffset}px) rotate(${angle}deg)`,
+                      zIndex: idx + 1,
+                    }}
+                  >
+                    <CardArt card={c} size={20} />
+                    <span>{c.cost}</span>
+                  </div>
+                ) : (
+                  <EnemyCardBack
+                    key={c.instanceId}
+                    style={{
+                      transform: `translate(${xOffset}px, ${yOffset}px) rotate(${angle}deg)`,
+                      zIndex: idx + 1,
+                    }}
+                  />
+                );
+              })}
+            </div>
+            <div className="enemy-hand-label">敵方手牌 ×{enemyHandCount}</div>
+          </div>
+
+          <DeckPile
+            owner="BOSS"
+            count={state.boss.deck.length}
+            fatigueCount={state.boss.fatigueCount}
+            pileRef={(el) => {
+              elementRefs.current['BOSS_DECK'] = el;
+            }}
+          />
+        </div>
+      </section>
+
+      {/* Battlefield */}
+      <main className="battlefield-wrap">
+        <div className="battlefield-inner">
+          <section className="board-section enemy-board">
+            {Array.from({ length: GAME_CONFIG.MAX_BOARD_SIZE }).map((_, idx) => {
+              const unit = state.boss.board[idx];
+              if (!unit) {
+                return (
+                  <div key={`e_empty_${idx}`} className="pedestal-empty">
+                    敵陣 {idx + 1}
+                  </div>
+                );
+              }
+              const isTarget =
+                Boolean(state.selectedAttackerId) &&
+                validTargets.includes(unit.instanceId);
+              const pop = popups[unit.instanceId];
+
+              return (
+                <div
+                  key={unit.instanceId}
+                  ref={(el) => {
+                    elementRefs.current[unit.instanceId] = el;
+                  }}
+                  onClick={() => handleTargetClick(unit.instanceId)}
+                  onMouseEnter={() => {
+                    if (state.selectedAttackerId) {
+                      setState((prev) => setHoveredTarget(prev, unit.instanceId));
+                    }
+                  }}
+                  onMouseLeave={() => {
+                    if (state.hoveredTargetId === unit.instanceId) {
+                      setState((prev) => setHoveredTarget(prev, null));
+                    }
+                  }}
+                  className={`minion-token enemy-token ${
+                    unit.keyword === 'Taunt' ? 'taunt-unit' : ''
+                  } ${isTarget ? 'valid-target' : ''} ${
+                    impactIds[unit.instanceId] ? 'impact-shake' : ''
+                  } ${unit.isDying ? 'dying-shatter' : ''} ${
+                    lunges.some((l) => l.unitId === unit.instanceId)
+                      ? 'hidden-during-lunge'
+                      : ''
+                  }`}
+                >
+                  <div className="phys-tooltip">{unit.shortHint}</div>
+                  {unit.shield > 0 && <div className="shield-bubble-dome" />}
+                  {shatterIds[unit.instanceId] && (
+                    <div className="shield-shatter-ring" />
+                  )}
+                  {pop && (
+                    <div
+                      className={`floating-pop ${
+                        pop.type === 'UNIT_DAMAGED' ? 'dmg' : ''
+                      }`}
+                    >
+                      {pop.text}
+                    </div>
+                  )}
+                  {unit.keyword && (
+                    <div className="token-kw-corner">
+                      <KeywordBadge keyword={unit.keyword} />
+                    </div>
+                  )}
+                  <div className="token-art-wrap">
+                    <CardArt
+                      card={{
+                        templateId: unit.templateId,
+                        faction: 'BOSS',
+                        kind: 'MINION',
+                        keyword: unit.keyword,
+                      }}
+                      size={26}
+                    />
+                  </div>
+                  <div className="token-name">{unit.name}</div>
+                  <div className="token-stats-bar">
+                    <div
+                      className={`stat-gem atk-gem ${
+                        unit.atk < unit.baseAtk
+                          ? 'stat-is-red'
+                          : unit.atk > unit.baseAtk
+                            ? 'stat-is-green'
+                            : ''
+                      }`}
+                    >
+                      <Swords size={11} strokeWidth={2.8} />
+                      <span className={getAtkClass(unit)}>{unit.atk}</span>
+                    </div>
+                    <div
+                      className={`stat-gem def-gem ${
+                        unit.def < unit.maxDef
+                          ? 'stat-is-red'
+                          : unit.def > unit.baseDef
+                            ? 'stat-is-green'
+                            : ''
+                      }`}
+                    >
+                      <Shield size={11} strokeWidth={2.8} />
+                      <span className={getDefClass(unit)}>{unit.def}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </section>
+
+          <div className="arena-river" />
+
+          <section className="board-section player-board">
+            {Array.from({ length: GAME_CONFIG.MAX_BOARD_SIZE }).map((_, idx) => {
+              const unit = state.board[idx];
+              if (!unit) {
+                return (
+                  <div key={`p_empty_${idx}`} className="pedestal-empty">
+                    部署位 {idx + 1}
+                  </div>
+                );
+              }
+              const ready =
+                state.phase === 'PLAYER_TURN' &&
+                !unit.isDying &&
+                unit.canAttack &&
+                unit.attacksLeft > 0 &&
+                unit.silencedTurns === 0;
+              const isSelected = state.selectedAttackerId === unit.instanceId;
+              const isHotfixTarget =
+                hotfixMode && canApplyHotfix(state, unit.instanceId);
+              const pop = popups[unit.instanceId];
+              const slam = slamAnims[unit.instanceId];
+
+              return (
+                <div
+                  key={unit.instanceId}
+                  ref={(el) => {
+                    elementRefs.current[unit.instanceId] = el;
+                  }}
+                  style={
+                    slam
+                      ? ({
+                          '--slam-dx': `${slam.dx}px`,
+                          '--slam-dy': `${slam.dy}px`,
+                        } as CSSProperties)
+                      : undefined
+                  }
+                  onClick={() => handlePlayerUnitClick(unit.instanceId)}
+                  className={`minion-token ${
+                    unit.keyword === 'Taunt' ? 'taunt-unit' : ''
+                  } ${ready && !hotfixMode ? 'ready-attack' : ''} ${
+                    isSelected ? 'selected-attacker' : ''
+                  } ${isHotfixTarget ? 'hotfix-target' : ''} ${
+                    unit.silencedTurns > 0 ? 'silenced' : ''
+                  } ${impactIds[unit.instanceId] ? 'impact-shake' : ''} ${
+                    unit.isDying ? 'dying-shatter' : ''
+                  } ${slam ? 'slam-in' : ''} ${
+                    lunges.some((l) => l.unitId === unit.instanceId)
+                      ? 'hidden-during-lunge'
+                      : ''
+                  }`}
+                >
+                  <div className="phys-tooltip">{unit.shortHint}</div>
+                  {slamRings[unit.instanceId] && (
+                    <div className="slam-dust-ring" />
+                  )}
+                  {unit.shield > 0 && (
+                    <div className="shield-bubble-dome">
+                      {unit.shield > 1 && (
+                        <span className="shield-layer-chip">{unit.shield}</span>
+                      )}
+                    </div>
+                  )}
+                  {shatterIds[unit.instanceId] && (
+                    <div className="shield-shatter-ring" />
+                  )}
+                  {pop && (
+                    <div
+                      className={`floating-pop ${
+                        pop.type === 'UNIT_DAMAGED' ||
+                        pop.type === 'DEBT_TRIGGERED' ||
+                        pop.type === 'UNIT_PARTITIONED'
+                          ? 'dmg'
+                          : pop.type === 'HOTFIX_APPLIED' ||
+                              pop.type === 'AUTO_SCALING_BUFF' ||
+                              pop.type === 'SYNERGY_TRIGGERED'
+                            ? 'buff'
+                            : ''
+                      }`}
+                    >
+                      {pop.text}
+                    </div>
+                  )}
+
+                  {unit.keyword && (
+                    <div className="token-kw-corner">
+                      <KeywordBadge keyword={unit.keyword} />
+                    </div>
+                  )}
+
+                  {unit.silencedTurns > 0 ? (
+                    <span className="token-status-badge isolated">隔離</span>
+                  ) : ready ? (
+                    <span className="token-status-badge ready">可攻</span>
+                  ) : (
+                    <span className="token-status-badge sleep">待機</span>
+                  )}
+
+                  <div className="token-art-wrap">
+                    <CardArt
+                      card={{
+                        templateId: unit.templateId,
+                        faction: 'PLAYER',
+                        kind: 'MINION',
+                        keyword: unit.keyword,
+                      }}
+                      size={26}
+                    />
+                  </div>
+                  <div className="token-name">{unit.name}</div>
+                  <div className="token-stats-bar">
+                    <div
+                      className={`stat-gem atk-gem ${
+                        unit.atk < unit.baseAtk
+                          ? 'stat-is-red'
+                          : unit.atk > unit.baseAtk
+                            ? 'stat-is-green'
+                            : ''
+                      }`}
+                    >
+                      <Swords size={11} strokeWidth={2.8} />
+                      <span className={getAtkClass(unit)}>{unit.atk}</span>
+                    </div>
+                    <div
+                      className={`stat-gem def-gem ${
+                        unit.def < unit.maxDef
+                          ? 'stat-is-red'
+                          : unit.def > unit.baseDef
+                            ? 'stat-is-green'
+                            : ''
+                      }`}
+                    >
+                      <Shield size={11} strokeWidth={2.8} />
+                      <span className={getDefClass(unit)}>{unit.def}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </section>
+        </div>
+      </main>
+
+      {/* Player HUD */}
+      <section className="player-hud">
+        <div className="hud-metrics">
+          <div
+            ref={(el) => {
+              elementRefs.current['PLAYER_SLA'] = el;
+            }}
+            className={`sla-badge ${
+              state.sla < GAME_CONFIG.CIRCUIT_BREAKER_THRESHOLD ? 'sla-low' : ''
+            } ${impactIds['PLAYER_SLA'] ? 'impact-shake' : ''}`}
+            style={{ position: 'relative' }}
+          >
+            <Shield size={18} color="#fff" />
+            <span className="sla-val arena-num">
+              SLA {state.sla}/{state.maxSla}
+            </span>
+            {popups['PLAYER_SLA'] && (
+              <div className="floating-pop buff">{popups['PLAYER_SLA'].text}</div>
+            )}
+          </div>
+
+          <div className="budget-bar-wrap">
+            <div className="budget-coin-badge">
+              <Coins size={14} color="#fef08a" />
+              <span className="arena-num">{state.mana}</span>
+            </div>
+            <div>
+              <div className="budget-track">
+                {Array.from({ length: Math.max(effectiveCap, state.mana) }).map(
+                  (_, i) => {
+                    const isFilled = i < state.mana;
+                    const isSpending =
+                      isFilled &&
+                      hoveredCardCost > 0 &&
+                      i >= state.mana - hoveredCardCost;
+                    return (
+                      <span
+                        key={i}
+                        className={`budget-cell ${isFilled ? 'filled' : ''} ${
+                          isSpending ? 'spending' : ''
+                        }`}
+                      />
+                    );
+                  }
+                )}
+              </div>
+              <div className="budget-caption">
+                Budget 金幣 {state.mana} / {state.maxMana}（上限 {effectiveCap}）
+                {hoveredCardCost > 0
+                  ? ` · 花費 ${hoveredCardCost}，剩 ${state.mana - hoveredCardCost}`
+                  : ''}
+              </div>
+            </div>
+          </div>
+
+          <span className="cb-chip">
+            <Zap size={12} color="#facc15" />
+            熔斷 {state.circuitBreakerTriggered ? '已觸發' : '待機(<30)'}
+          </span>
+        </div>
+
+        <div className="hud-actions">
+          <div className="scale-up-wrap">
+            <div className="scale-up-tooltip">
+              垂直擴容：幫單一節點加 CPU/RAM，+2/+2 並補滿快取
+            </div>
+            <button
+              className={`cr-btn hotfix-btn ${hotfixMode ? 'active' : ''}`}
+              disabled={
+                isResolving ||
+                !hotfixUnlocked ||
+                state.hotfixPoints <= 0 ||
+                state.board.length === 0
+              }
+              onClick={() => {
+                setState((prev) => selectAttacker(prev, null));
+                setHotfixMode((m) => !m);
+              }}
+            >
+              <Wrench size={15} />
+              {hotfixUnlocked
+                ? `Scale Up (${state.hotfixPoints})`
+                : 'Scale Up (T4解鎖)'}
+            </button>
+          </div>
+
+          <button
+            className="cr-btn end-turn-btn"
+            disabled={isResolving || isPlayerAttacking || dyingNow || state.phase === 'GAME_OVER'}
+            onClick={handleEndTurn}
+          >
+            {isResolving ? '對手行動中...' : '結束回合'}
+          </button>
+        </div>
+      </section>
+
+      {/* Player Arc Fan Hand + Physical 3D Deck Pile */}
+      <div className="player-hand-row">
+        <section
+          className="fan-hand-stage"
+          ref={(el) => {
+            elementRefs.current['PLAYER_HAND'] = el;
+          }}
+        >
+          {state.hand.map((card, idx) => {
+            const effCost = getEffectiveCardCost(state, card);
+            const displayCard =
+              effCost !== card.cost ? { ...card, cost: effCost } : card;
+            const playable = canPlayCard(state, card.instanceId);
+            const t = handCount > 1 ? idx / (handCount - 1) - 0.5 : 0;
+            const baseRotate = t * maxSpreadDeg;
+            const baseY = Math.abs(t) * Math.abs(t) * 32;
+            const isHovered = hoveredHandIdx === idx;
+            const isFlyingIn = Boolean(hiddenDrawIds[card.instanceId]);
+
+            let pushX = 0;
+            if (hoveredHandIdx !== null && hoveredHandIdx !== idx) {
+              pushX = idx < hoveredHandIdx ? -28 : 28;
+            }
+
+            const transform = isHovered
+              ? 'translateY(-42px) rotate(0deg) scale(1.26)'
+              : `translateX(${pushX}px) translateY(${baseY}px) rotate(${baseRotate}deg)`;
+
+            return (
+              <div
+                key={card.instanceId}
+                ref={(el) => {
+                  elementRefs.current[`hand_${card.instanceId}`] = el;
+                }}
+                className="fan-card-slot"
+                style={{
+                  transform,
+                  zIndex: isHovered ? 80 : idx + 1,
+                  opacity: isFlyingIn ? 0 : 1,
+                }}
+                onMouseEnter={() => setHoveredHandIdx(idx)}
+                onMouseLeave={() => setHoveredHandIdx(null)}
+              >
+                <PhysicalCard
+                  card={displayCard}
+                  playable={playable}
+                  isHovered={isHovered}
+                  onClick={() => handlePlayCard(card.instanceId)}
+                />
+              </div>
+            );
+          })}
+        </section>
+
+        <DeckPile
+          owner="PLAYER"
+          count={state.deck.length}
+          fatigueCount={state.fatigueCount}
+          pileRef={(el) => {
+            elementRefs.current['PLAYER_DECK'] = el;
+          }}
+        />
+      </div>
+
+      {/* 3-Phase Physical Card-Body Lunges */}
+      {lunges.map((l) => (
+        <div
+          key={l.id}
+          className="lunge-card-clone"
+          style={
+            {
+              left: `${l.startX}px`,
+              top: `${l.startY}px`,
+              '--lunge-x': `${l.dx}px`,
+              '--lunge-y': `${l.dy}px`,
+            } as CSSProperties
+          }
+        >
+          <div
+            className={`minion-token ${
+              l.unit.owner === 'BOSS' ? 'enemy-token' : ''
+            } ${l.unit.keyword === 'Taunt' ? 'taunt-unit' : ''}`}
+          >
+            {l.unit.keyword && (
+              <div className="token-kw-corner">
+                <KeywordBadge keyword={l.unit.keyword} />
+              </div>
+            )}
+            <div className="token-art-wrap">
+              <CardArt
+                card={{
+                  templateId: l.unit.templateId,
+                  faction: l.unit.owner,
+                  kind: 'MINION',
+                  keyword: l.unit.keyword,
+                }}
+                size={26}
+              />
+            </div>
+            <div className="token-name">{l.unit.name}</div>
+            <div className="token-stats-bar">
+              <div className="stat-gem atk-gem">
+                <Swords size={11} strokeWidth={2.8} />
+                <span className={getAtkClass(l.unit)}>{l.unit.atk}</span>
+              </div>
+              <div className="stat-gem def-gem">
+                <Shield size={11} strokeWidth={2.8} />
+                <span className={getDefClass(l.unit)}>{l.unit.def}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      ))}
+
+      {sparks.map((s) => (
+        <div
+          key={s.id}
+          className="impact-spark-burst"
+          style={{ left: `${s.x}px`, top: `${s.y}px` }}
+        />
+      ))}
+
+      {/* 540ms 3D Flip Flying Draw Card */}
+      {drawFlights.map((df) => (
+        <div
+          key={df.id}
+          className={`flying-draw-3d ${df.owner === 'BOSS' ? 'boss' : 'player'}`}
+          style={
+            {
+              left: `${df.startX}px`,
+              top: `${df.startY}px`,
+              '--draw-dx': `${df.dx}px`,
+              '--draw-dy': `${df.dy}px`,
+            } as CSSProperties
+          }
+        >
+          <div className="flying-draw-inner">
+            <div className="flying-draw-back">
+              <Layers size={20} />
+            </div>
+            {df.owner === 'PLAYER' && df.card && (
+              <div className="flying-draw-front">
+                <PhysicalCard card={df.card} playable showTooltip={false} />
+              </div>
+            )}
+          </div>
+        </div>
+      ))}
+
+      {/* 1.8s Center Boss Card Reveal */}
+      {state.phase === 'ENEMY_PLAY_REVEAL' && state.boss.revealedCard && (
+        <div className="enemy-reveal-overlay">
+          <div className="reveal-banner">對手打出！</div>
+          <PhysicalCard
+            card={state.boss.revealedCard}
+            playable
+            showTooltip={false}
+          />
+          <div className="reveal-hint-pill">
+            {state.boss.revealedCard.shortHint}
+          </div>
+        </div>
+      )}
+
+      {state.selectedAttackerId && (
+        <TargetingOverlay
+          start={arrowStart}
+          end={arrowEnd}
+          preview={activePreview}
+          isValidTarget={
+            state.hoveredTargetId
+              ? validTargets.includes(state.hoveredTargetId)
+              : true
+          }
+        />
+      )}
+
+      {state.phase === 'GAME_OVER' && state.result && (
+        <div className="modal-backdrop">
+          <div className="review-card">
+            <div
+              className={`review-title arena-num ${
+                state.result === 'VICTORY' ? 'win' : 'loss'
+              }`}
+            >
+              {state.result === 'VICTORY'
+                ? `🏆 Stage ${state.stage} 通關！`
+                : '💥 系統雪崩！SLA 歸零'}
+            </div>
+            <div style={{ color: '#fde68a', fontSize: '0.86rem', fontWeight: 800 }}>
+              戰後覆盤卡 · {state.boss.chapter} · 第 {state.turn} 回合
+              {state.result === 'VICTORY' ? ' · 已解鎖章節架構藍圖！' : ''}
+            </div>
+            <div className="review-summary">{generatePostBattleReview(state)}</div>
+            <div className="review-actions">
+              <button
+                className="cr-btn restart-btn"
+                onClick={() => handleSelectStage(state.stage, 'STAGES')}
+              >
+                {state.result === 'VICTORY' ? '看架構藍圖' : '返回地圖'}
+              </button>
+              {state.result === 'VICTORY' && nextStage && (
+                <button
+                  className="cr-btn next-stage-btn"
+                  onClick={() => handleSelectStage(nextStage, 'BATTLE')}
+                >
+                  下一關（Stage {nextStage}）
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;
