@@ -23,6 +23,7 @@ import { generatePostBattleReview } from '../reviewGenerator';
 import { BOSS_CATALOG, STAGE_BRIEFINGS } from '../../data/bosses';
 import { BOSS_CARD_CATALOG, PLAYER_CARD_CATALOG } from '../../data/cards';
 import {
+  CARD_KNOWLEDGE,
   CHAPTER_BLUEPRINTS,
   STAGE_SPEC_DECISIONS,
   SYNERGY_DEFS,
@@ -598,5 +599,45 @@ describe('Friday Deploy 16-Stage Engine & Deadlock Regression Tests', () => {
     expect(canPlayCard(state, 's_hpa')).toBe(true);
     const after = playCard(state, 's_hpa');
     expect(after.board.every((u) => u.atk === 5 && u.def === 4)).toBe(true);
+  });
+
+  it('has unique, real-world CardKnowledge for every single player and boss card with zero generic fallbacks', () => {
+    const allCards = [
+      ...Object.values(PLAYER_CARD_CATALOG),
+      ...Object.values(BOSS_CARD_CATALOG),
+    ];
+    const forbidden = [
+      'Alex Xu',
+      '實戰案例',
+      'System Design Interview',
+      '生產環境常見的高併發故障模式',
+    ];
+    const seenPainPoints = new Set<string>();
+    const seenTradeOffs = new Set<string>();
+
+    for (const card of allCards) {
+      const kb = CARD_KNOWLEDGE[card.templateId];
+      expect(kb, `Missing CardKnowledge for ${card.templateId}`).toBeDefined();
+      expect(getCardKnowledge(card.templateId)).toBe(kb);
+      expect(kb.painPoint.length).toBeGreaterThan(8);
+      expect(kb.tradeOff.length).toBeGreaterThan(8);
+      expect(kb.realWorld.length).toBeGreaterThan(4);
+
+      const combined = `${kb.painPoint} ${kb.tradeOff} ${kb.realWorld}`;
+      for (const word of forbidden) {
+        expect(combined, `${card.templateId} contains "${word}"`).not.toContain(word);
+      }
+
+      expect(
+        seenPainPoints.has(kb.painPoint),
+        `Duplicate painPoint on ${card.templateId}`
+      ).toBe(false);
+      expect(
+        seenTradeOffs.has(kb.tradeOff),
+        `Duplicate tradeOff on ${card.templateId}`
+      ).toBe(false);
+      seenPainPoints.add(kb.painPoint);
+      seenTradeOffs.add(kb.tradeOff);
+    }
   });
 });

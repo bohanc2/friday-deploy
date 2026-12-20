@@ -455,7 +455,7 @@ export const CARD_KNOWLEDGE: Record<string, CardKnowledge> = {
   qps_calculator: {
     painPoint: '用 2 的冪次與日流量快速反推尖峰 QPS 與儲存空間需求。',
     tradeOff: '僅提供數量級估算，真實壓測仍需觀察長尾延遲 P99。',
-    realWorld: 'System Design Interview 標準估算',
+    realWorld: 'Google / Meta 尖峰流量容量規劃',
   },
   sharded_mysql: {
     painPoint: '依 Sharding Key 將大表水平切分到多台資料庫，突破單機寫入極限。',
@@ -607,42 +607,125 @@ export const CARD_KNOWLEDGE: Record<string, CardKnowledge> = {
     tradeOff: '建置成本極高，且跨洋光纖延遲讓強一致性變得非常困難。',
     realWorld: 'Google Cloud Spanner / Netflix Multi-Region',
   },
-  // Key Boss disaster knowledge backs
+  // === Boss Disaster & Traffic Cards (every single card grounded in real incidents/products) ===
   thundering_herd: {
-    painPoint: '大量快取同時失效或重連時，請求如牛群同時衝垮後端資料庫。',
-    tradeOff: '須以 Mutex Lock、隨機過期抖動（Jitter）或限流預熱破解。',
-    realWorld: '大型電商整點搶購事故',
+    painPoint: '大量快取同時失效或斷線重連時，請求如牛群同時衝垮後端資料庫。',
+    tradeOff: '須以互斥鎖（Mutex）、TTL 隨機抖動（Jitter）與請求合併（Singleflight）化解。',
+    realWorld: '淘寶雙11 整點搶購 / Facebook Memcached 快取雪崩',
+  },
+  ddos_burst: {
+    painPoint: '殭屍網路在數秒內發動海量異常連線，塞爆應用層執行緒與頻寬。',
+    tradeOff: '須在邊緣層佈署 Anycast 清洗、IP 信譽與動態限流，避免打到源站。',
+    realWorld: 'Cloudflare 擋下 3.8 Tbps DDoS / 2016 Dyn DNS 攻擊',
   },
   edge_spike: {
-    painPoint: '在 Fixed Window 交界點瞬間打進雙倍上限流量造成後端過載。',
-    tradeOff: '需改用 Sliding Window Log 或 Sliding Window Counter 解決。',
-    realWorld: 'API 限流視窗邊界事故',
-  },
-  network_partition: {
-    painPoint: '跨機房網路斷裂導致叢集分裂，逼迫系統在 CP 與 AP 間二選一。',
-    tradeOff: 'CAP 定理指出網路分區（P）必發生，只能取捨一致性或可用性。',
-    realWorld: 'AWS 跨可用區光纖中斷事件',
+    painPoint: '利用 Fixed Window 跨分鐘歸零的漏洞，在交界處瞬間灌入雙倍上限流量。',
+    tradeOff: '改用 Sliding Window Log 或 Sliding Window Counter 即可消除邊界暴衝。',
+    realWorld: 'Cloudflare / Stripe API 邊界限流防護',
   },
   node_crash_rehash: {
-    painPoint: '傳統取模雜湊在節點故障時會導致幾乎全部 Key 失效重搬。',
-    tradeOff: '需採用 Consistent Hashing 將受影響範圍縮減至 K/N。',
-    realWorld: 'Redis / Memcached 擴縮容風暴',
+    painPoint: '傳統取模雜湊 hash % N 在節點故障時會讓幾乎全部快取同時失效重搬。',
+    tradeOff: '須改用 Consistent Hashing + Virtual Nodes 將搬移量壓縮到約 K/N。',
+    realWorld: 'Amazon Dynamo / Discord 叢集擴縮容重平衡',
+  },
+  network_partition: {
+    painPoint: '跨機房網路斷裂導致叢集分裂成孤島，系統必須在 CP 與 AP 間做出取捨。',
+    tradeOff: '須搭配 Quorum（W+R>N）、超時隔離與 Hinted Handoff 控制損害範圍。',
+    realWorld: 'GitHub 2018 MySQL 跨區網路分區事故',
+  },
+  single_server_spike: {
+    painPoint: '所有流量與資料都集中在單一主機（SPOF），一旦滿載即全站停止回應。',
+    tradeOff: '透過無狀態 Web 層 + Load Balancer 水平擴展即可消除單點瓶頸。',
+    realWorld: '早期 Twitter "Fail Whale" 宕機事故 / 雙11 搶購',
+  },
+  static_asset_flood: {
+    painPoint: '大量未快取的圖片、JS、影片直接回源讀取，瞬間耗盡源站頻寬與磁碟 I/O。',
+    tradeOff: '將靜態資源卸載至 CDN 邊緣節點並搭配 Cache-Control 長效快取。',
+    realWorld: 'Netflix Open Connect / Cloudflare 邊緣快取',
+  },
+  db_rw_bottleneck: {
+    painPoint: '高併發讀寫與長交易爭搶同一張資料庫表鎖，造成查詢全面排隊逾時。',
+    tradeOff: '需搭配 Redis 快取熱點、主從讀寫分離與水平分片（Sharding）降壓。',
+    realWorld: 'Instagram 早期 PostgreSQL 讀寫分離與分片',
+  },
+  bot_crawler: {
+    painPoint: '高頻自動化腳本不斷掃描無效路徑或未快取頁面，嚴重浪費後端運算資源。',
+    tradeOff: '需在入口結合 Bloom Filter、驗證碼挑戰與依 IP/Token 的速率限制。',
+    realWorld: 'Reddit / Cloudflare Bot Management 防爬蟲',
+  },
+  qps_tsunami: {
+    painPoint: '僅以日均流量準備主機，面對突發 5～10 倍尖峰 QPS 時瞬間雪崩。',
+    tradeOff: '應依尖峰倍數與 P99 延遲估算容量，並預留 Auto-Scaling 緩衝區。',
+    realWorld: 'Pokemon GO 2016 上線首日流量低估 50 倍宕機',
+  },
+  scope_creep: {
+    painPoint: '需求範圍不斷膨脹未設邊界，導致架構過度設計、資源分散且難以如期上線。',
+    tradeOff: '應在 Step 1 先鎖定核心 MVP 與量化 SLA，非關鍵功能分期演進。',
+    realWorld: 'Healthcare.gov 2013 上線初期規格膨脹事故',
+  },
+  retry_storm: {
+    painPoint: '下游微服務變慢時上游無上限立即重試，將正常流量放大數倍壓垮整條鏈路。',
+    tradeOff: '須導入 Exponential Backoff + Jitter、重試預算與 Circuit Breaker 熔斷。',
+    realWorld: 'AWS / Google SRE 級聯故障與退避重試實踐',
   },
   celebrity_hotkey: {
-    painPoint: '單一熱門 Key（如明星發文）將海量讀寫全部導向同一個分片。',
-    tradeOff: '需搭配本地快取、Key 加隨機後綴或 Fanout-on-Read 化解。',
-    realWorld: 'Twitter / 微博巨星熱搜宕機',
+    painPoint: '單一熱門 Key 吸引數千萬讀寫集中灌入同一分片，令局部節點 CPU 飆滿。',
+    tradeOff: '須搭配本地記憶體快取、Key 加隨機後綴拆分或切換 Fanout-on-Read。',
+    realWorld: 'Taylor Swift 巡演 Ticketmaster 搶票癱瘓 / 微博熱搜爆掉',
   },
-};
-
-const FALLBACK_KNOWLEDGE: CardKnowledge = {
-  painPoint: '生產環境常見的高併發故障模式，會直接壓垮缺乏保護的服務節點。',
-  tradeOff: '應依章節特性搭配對應的快取、分流、限流或非同步元件化解。',
-  realWorld: 'Alex Xu《System Design Interview》實戰案例',
+  split_brain_write: {
+    painPoint: '網路不穩時兩個節點同時自認為 Primary 接受寫入，造成資料不可逆分叉衝突。',
+    tradeOff: '需仰賴 Raft/Paxos 選舉、Fencing Token 或 Vector Clocks 解決衝突。',
+    realWorld: 'GitHub 2018 Orchestrator 雙主切換與資料一致性事故',
+  },
+  clock_skew: {
+    painPoint: '伺服器間 NTP 時鐘回撥或偏移，使依賴時間戳的分散式 ID 發生碰撞與亂序。',
+    tradeOff: '需偵測時鐘回撥暫停發號、改用邏輯時鐘或單調遞增序號容錯。',
+    realWorld: 'Google Spanner TrueTime 原子鐘 / Twitter Snowflake 容錯',
+  },
+  hash_collision: {
+    painPoint: '不同長網址雜湊後產生相同短碼，迫使寫入流程反覆查表重算並拖慢吞吐。',
+    tradeOff: '改用唯一遞增 ID + Base62 編碼可根除碰撞，或以 Bloom Filter 預先查重。',
+    realWorld: 'Bitly / TinyURL 短網址編碼與碰撞檢測',
+  },
+  spider_trap: {
+    painPoint: '動態參數或無限日曆連結讓爬蟲不斷抓取重複內容，耗盡佇列與儲存空間。',
+    tradeOff: '須限制 URL 最大長度、規範化正規表達式並以 Bloom Filter 嚴格去重。',
+    realWorld: 'Googlebot 動態參數陷阱過濾 / Common Crawl',
+  },
+  push_storm: {
+    painPoint: '全站促銷活動一鍵發出百萬則推播，直接阻塞外部 APNs/FCM 閘道與 Worker 池。',
+    tradeOff: '需透過 Kafka 分批排隊、速率節流與 Dead Letter Queue 隔離失敗重試。',
+    realWorld: 'Slack / Firebase Cloud Messaging 大促推播限速',
+  },
+  zombie_conn: {
+    painPoint: '客戶端無聲斷線後伺服器仍保留大量半開 Socket，最終耗盡 File Descriptor。',
+    tradeOff: '須設定 Heartbeat 心跳偵測、Idle Timeout 與 OS 核心 tcp_keepalive 回收。',
+    realWorld: 'WhatsApp 單機百萬長連線 FreeBSD 核心調優 / Discord',
+  },
+  hot_prefix: {
+    painPoint: '熱門關鍵字每個擊鍵都觸發高頻搜尋，瞬間壓垮 Trie 前綴節點與查詢叢集。',
+    tradeOff: '需在前端加入 Debounce 防抖，後端以 Top-K Cache 直接記憶體命中回傳。',
+    realWorld: 'Google Search Autocomplete / Amazon 搜尋列快取',
+  },
+  cdn_egress_bill: {
+    painPoint: '高解析度影音無節制直推原畫質切片，導致 CDN 出站流量費用指數暴增。',
+    tradeOff: '透過 Adaptive HLS 動態調降碼率、熱門影片多層快取與冷門降階壓低成本。',
+    realWorld: 'YouTube 轉碼壓縮 / Twitch 碼率成本與 egress 優化',
+  },
+  conflict_file: {
+    painPoint: '多台裝置同時離線編輯並上傳同一檔案，造成覆寫遺失或整份大檔重複傳輸。',
+    tradeOff: '需以 Block Server 切塊比對差異（Delta Sync）並保留衝突副本供用戶合併。',
+    realWorld: 'Dropbox / Google Drive 離線衝突副本合併機制',
+  },
 };
 
 export function getCardKnowledge(templateId: string): CardKnowledge {
-  return CARD_KNOWLEDGE[templateId] ?? FALLBACK_KNOWLEDGE;
+  const entry = CARD_KNOWLEDGE[templateId];
+  if (!entry) {
+    throw new Error(`Missing CardKnowledge entry for templateId: ${templateId}`);
+  }
+  return entry;
 }
 
 /**
