@@ -8,8 +8,6 @@ import {
   Shield,
   Sparkles,
   Swords,
-  Volume2,
-  VolumeX,
   Wrench,
   Zap,
 } from 'lucide-react';
@@ -1312,9 +1310,6 @@ export function App() {
             }}
           >
             <RotateCcw size={13} /> 重開
-          </button>
-          <button className="cr-btn icon-btn" onClick={toggleMute}>
-            {muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
           </button>
         </div>
       </header>
