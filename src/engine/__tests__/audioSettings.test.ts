@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { bgm } from '../bgm';
+import {
+  bgm,
+  BGM_FADE_IN_SEC,
+  BGM_FADE_OUT_SEC,
+  getBaseTrackForMode,
+} from '../bgm';
 import {
   AUDIO_SETTINGS_STORAGE_KEY,
   DEFAULT_AUDIO_SETTINGS,
@@ -108,7 +113,13 @@ describe('AudioSettings & BGM gain math', () => {
     ).toBe(0);
   });
 
-  it('switches BGM dynamic layer modes cleanly', () => {
+  it('switches BGM dynamic layer modes and fade timings cleanly', () => {
+    expect(BGM_FADE_OUT_SEC).toBeCloseTo(0.55, 2);
+    expect(BGM_FADE_IN_SEC).toBeCloseTo(0.75, 2);
+    expect(getBaseTrackForMode('LOBBY')).toBe('LOBBY');
+    expect(getBaseTrackForMode('COMBAT')).toBe('COMBAT');
+    expect(getBaseTrackForMode('HIGH_TENSION')).toBe('COMBAT');
+
     bgm.setMode('LOBBY');
     expect(bgm.getMode()).toBe('LOBBY');
     bgm.setMode('COMBAT');
