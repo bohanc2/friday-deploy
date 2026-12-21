@@ -1,25 +1,16 @@
+import { audioMixer } from './audioMixer';
+
 /**
  * Web Audio API sound synthesizer — zero external assets, crisp tactile feedback.
+ * All outputs route through audioMixer.sfxGain (masterVolume * sfxVolume, 0 when muted).
  */
 class SfxEngine {
-  private ctx: AudioContext | null = null;
-  public muted = false;
+  public get muted(): boolean {
+    return audioMixer.getSettings().muted;
+  }
 
-  private getContext(): AudioContext | null {
-    if (this.muted || typeof window === 'undefined') return null;
-    if (!this.ctx) {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext })
-          .webkitAudioContext;
-      if (AudioCtx) {
-        this.ctx = new AudioCtx();
-      }
-    }
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
-    }
-    return this.ctx;
+  public set muted(val: boolean) {
+    audioMixer.applySettings({ ...audioMixer.getSettings(), muted: val });
   }
 
   private playTone(
@@ -29,8 +20,10 @@ class SfxEngine {
     type: OscillatorType = 'sine',
     gainPeak = 0.14
   ) {
-    const ctx = this.getContext();
-    if (!ctx) return;
+    if (this.muted) return;
+    const ctx = audioMixer.ensureContext();
+    const out = audioMixer.getSfxGain();
+    if (!ctx || !out) return;
 
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
@@ -45,9 +38,14 @@ class SfxEngine {
     gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(out);
     osc.start(now);
     osc.stop(now + duration + 0.02);
+  }
+
+  /** Soft tactile confirmation ping played when releasing volume sliders */
+  playTestTick() {
+    this.playTone(659.25, 880, 0.09, 'triangle', 0.16);
   }
 
   playDeploy() {
