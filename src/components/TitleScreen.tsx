@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Play, Volume2, VolumeX } from 'lucide-react';
 import { sfx } from '../audio/sfx';
+import { LOCALE_NATIVE_LABELS } from '../i18n/types';
 import { useI18n } from '../i18n/useI18n';
 
 interface Props {
@@ -60,9 +61,9 @@ export const TitleScreen: React.FC<Props> = ({
         <button
           className="cr-btn icon-btn title-lang-btn"
           onClick={() => setLocale(locale === 'en' ? 'zh-TW' : 'en')}
-          title="Switch Language / 切換語言"
+          title={t('title.langToggleTitle')}
         >
-          {t('title.langToggle')}
+          {locale === 'en' ? LOCALE_NATIVE_LABELS.zhShort : LOCALE_NATIVE_LABELS.enShort}
         </button>
         <button
           className="cr-btn icon-btn title-mute-btn"
@@ -85,7 +86,7 @@ export const TitleScreen: React.FC<Props> = ({
         </header>
 
         {/* Animated Pure-SVG Cartoon Chase Scene */}
-        <div className="chase-stage" role="img" aria-label="暴躁老闆與憤怒客戶追逐抱著冒煙筆電狂奔的工程師">
+        <div className="chase-stage" role="img" aria-label={t('title.chaseAria')}>
           <div className="chase-ground-track">
             <div className="chase-ground-stripes" />
           </div>

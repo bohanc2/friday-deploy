@@ -20,6 +20,7 @@ import {
   getLocalizedKnowledge,
   getLocalizedSynergies,
 } from '../i18n/localize';
+import { localizeDeckSlotName } from '../i18n/combatText';
 import { useI18n } from '../i18n/useI18n';
 import {
   CardCategory,
@@ -449,7 +450,7 @@ export const DeckBuilderPanel: React.FC<Props> = ({
               }`}
               onClick={() => onSelectSlot(s.id)}
             >
-              {s.name}
+              {localizeDeckSlotName(s.name, locale)}
             </button>
           ))}
         </div>

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { AlertTriangle, Check, Globe, Save, Settings, Trash2, Volume2, X } from 'lucide-react';
+import { LOCALE_NATIVE_LABELS } from '../i18n/types';
 import { useI18n } from '../i18n/useI18n';
 import { AudioSettings } from '../utils/audioSettings';
 import { MAX_PLAYER_NAME_LENGTH } from '../utils/settings';
@@ -75,13 +76,13 @@ export const SettingsModal: React.FC<Props> = ({
                 className={`cr-btn settings-lang-btn ${locale === 'en' ? 'is-active' : ''}`}
                 onClick={() => setLocale('en')}
               >
-                {t('settings.langEn')}
+                {LOCALE_NATIVE_LABELS.en}
               </button>
               <button
                 className={`cr-btn settings-lang-btn ${locale === 'zh-TW' ? 'is-active' : ''}`}
                 onClick={() => setLocale('zh-TW')}
               >
-                {t('settings.langZh')}
+                {LOCALE_NATIVE_LABELS['zh-TW']}
               </button>
             </div>
           </div>

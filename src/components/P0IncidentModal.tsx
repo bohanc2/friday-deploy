@@ -1,6 +1,11 @@
 import React from 'react';
 import { FileText, RotateCcw } from 'lucide-react';
-import { getLocalizedBoss } from '../i18n/localize';
+import {
+  localizeCombatText,
+  localizeDynamicBoss,
+  localizeEntityName,
+  localizePlayerName,
+} from '../i18n/combatText';
 import { useI18n } from '../i18n/useI18n';
 import { GameState } from '../types/game';
 
@@ -20,7 +25,17 @@ export const P0IncidentModal: React.FC<Props> = ({
   onRetry,
 }) => {
   const { locale, t } = useI18n();
-  const bossName = getLocalizedBoss(state.stage, locale).name;
+  const bossName = localizeDynamicBoss({
+    boss: state.boss,
+    mode: state.mode,
+    stage: state.stage,
+    locale,
+    wave: state.endlessRun?.wave,
+    availabilityLabel: state.endlessRun?.availabilityLabel,
+    dailyDateStr: state.dailyChallenge?.dateStr,
+    dailyModifier: state.dailyChallenge?.modifier,
+  }).name;
+  const displayEngineer = localizePlayerName(playerName, locale);
 
   const lastLossLog = [...state.battleLog]
     .reverse()
@@ -33,10 +48,16 @@ export const P0IncidentModal: React.FC<Props> = ({
 
   const cause = lastLossLog
     ? lastLossLog.actionType === 'FATIGUE'
-      ? t('p0Modal.causeFatigue', { text: lastLossLog.resultText })
+      ? t('p0Modal.causeFatigue', {
+          text: localizeCombatText(lastLossLog.resultText, locale),
+        })
       : t('p0Modal.causeUnit', {
-          source: lastLossLog.sourceName,
-          text: lastLossLog.resultText,
+          source: localizeEntityName(
+            lastLossLog.sourceName,
+            lastLossLog.sourceTemplateId,
+            locale
+          ),
+          text: localizeCombatText(lastLossLog.resultText, locale),
         })
     : t('p0Modal.causeDefault', { boss: bossName });
 
@@ -88,7 +109,7 @@ export const P0IncidentModal: React.FC<Props> = ({
         </div>
 
         <div className="p0-sign-note">
-          {t('p0Modal.signNote', { name: playerName })}
+          {t('p0Modal.signNote', { name: displayEngineer })}
         </div>
 
         <div className="review-actions">

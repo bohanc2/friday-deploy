@@ -143,8 +143,13 @@ import {
   validateDeck,
 } from './utils/decks';
 import {
+  localizeCombatText,
+  localizeDeckWarning,
+  localizeDynamicBoss,
+  localizePlayerName,
+} from './i18n/combatText';
+import {
   getLocalizedAchievement,
-  getLocalizedBoss,
   getLocalizedCardHint,
   getLocalizedCardName,
   getLocalizedCardTaunt,
@@ -533,10 +538,16 @@ export function App() {
         const cardTaunt = revCard
           ? getLocalizedCardTaunt(revCard, locale)
           : undefined;
-        const fallback =
-          state.mode === 'CAMPAIGN'
-            ? getLocalizedBoss(state.stage, locale).taunts
-            : state.boss.taunts;
+        const fallback = localizeDynamicBoss({
+          boss: state.boss,
+          mode: state.mode,
+          stage: state.stage,
+          locale,
+          wave: state.endlessRun?.wave,
+          availabilityLabel: state.endlessRun?.availabilityLabel,
+          dailyDateStr: state.dailyChallenge?.dateStr,
+          dailyModifier: state.dailyChallenge?.modifier,
+        }).taunts;
         const line =
           cardTaunt ??
           (fallback.length > 0
@@ -581,7 +592,7 @@ export function App() {
           setTimeout(() => setComboBanner(null), 1500);
         }
       } else if (evt.type === 'ARCHETYPE_RESONANCE') {
-        const text = evt.text ?? t('combat.archetypeResonanceFallback');
+        const text = evt.text ?? '';
         if (text.includes('邊緣快取') || text.includes('Edge Cache')) {
           sfx.playArchetypeResonance('ZERO_DB');
         } else if (text.includes('非同步削峰') || text.includes('Async')) {
@@ -591,7 +602,7 @@ export function App() {
         } else {
           sfx.playArchetypeResonance('RESILIENCE');
         }
-        setComboBanner(text);
+        setComboBanner(text || t('combat.archetypeResonanceFallback'));
         setTimeout(() => setComboBanner(null), 1900);
       }
 
@@ -683,7 +694,7 @@ export function App() {
               ) {
                 const freshCards = getCardsUnlockedAtStage(
                   outcome.progress.unlockedStage
-                ).map((c) => c.name);
+                ).map((c) => getLocalizedCardName(c, locale));
                 setNewlyUnlockedCardNames(freshCards);
               }
               return outcome.progress;
@@ -953,7 +964,8 @@ export function App() {
 
   const handleCopyDailyReport = async () => {
     const dateStr = state.dailyChallenge?.dateStr ?? getTodayDateString();
-    const text = buildDailyShareReport(state, dateStr, settings.playerName, locale);
+    const displayEngineer = localizePlayerName(settings.playerName, locale);
+    const text = buildDailyShareReport(state, dateStr, displayEngineer, locale);
     try {
       await navigator.clipboard.writeText(text);
     } catch {
@@ -973,7 +985,7 @@ export function App() {
     if (canCustom) {
       const check = validateDeck(activeDeck);
       if (!check.valid) {
-        setDeckWarning(check.reason ?? t('deckBuilder.deckIncompleteWarn'));
+        setDeckWarning(localizeDeckWarning(check.reason, locale));
         setLobbyTab('INTEL');
         return;
       }
@@ -1208,11 +1220,19 @@ export function App() {
     : cursorPos;
 
   const nextStage = state.stage < 16 ? ((state.stage + 1) as StageNumber) : null;
-  const localizedBoss =
-    state.mode === 'CAMPAIGN' ? getLocalizedBoss(state.stage, locale) : null;
-  const bossDisplayName = localizedBoss?.name ?? state.boss.name;
-  const bossDisplayThreat =
-    localizedBoss?.signatureThreat ?? state.boss.signatureThreat;
+  const localizedBossInfo = localizeDynamicBoss({
+    boss: state.boss,
+    mode: state.mode,
+    stage: state.stage,
+    locale,
+    wave: state.endlessRun?.wave,
+    availabilityLabel: state.endlessRun?.availabilityLabel,
+    dailyDateStr: state.dailyChallenge?.dateStr,
+    dailyModifier: state.dailyChallenge?.modifier,
+  });
+  const bossDisplayName = localizedBossInfo.name;
+  const bossDisplayThreat = localizedBossInfo.signatureThreat;
+  const displayEngineerName = localizePlayerName(settings.playerName, locale);
   const localizedDailyMod = state.dailyChallenge
     ? getLocalizedDailyModifier(state.dailyChallenge.modifier, locale)
     : null;
@@ -1317,7 +1337,7 @@ export function App() {
           <button
             className="cr-btn icon-btn"
             onClick={() => setShowSettings(true)}
-            title={t('combat.settingsBtnTitle', { name: settings.playerName })}
+            title={t('combat.settingsBtnTitle', { name: displayEngineerName })}
           >
             ⚙️ {t('combat.settingsBtn')}
           </button>
@@ -1348,7 +1368,7 @@ export function App() {
               setBossBubbleText(null);
               const check = validateDeck(activeDeck);
               if (!check.valid) {
-                setDeckWarning(check.reason ?? t('deckBuilder.deckIncompleteWarn'));
+                setDeckWarning(localizeDeckWarning(check.reason, locale));
                 handleSelectStage(state.stage, 'INTEL');
                 return;
               }
@@ -1395,7 +1415,7 @@ export function App() {
       {comboBanner && (
         <div className="combo-banner">
           <Sparkles size={16} color="#fef08a" />
-          <span>{comboBanner}</span>
+          <span>{localizeCombatText(comboBanner, locale)}</span>
         </div>
       )}
 
@@ -1434,7 +1454,9 @@ export function App() {
           }}
         >
           {popups['BOSS'] && (
-            <div className="floating-pop dmg">{popups['BOSS'].text}</div>
+            <div className="floating-pop dmg">
+              {localizeCombatText(popups['BOSS'].text ?? '', locale)}
+            </div>
           )}
           {bossBubbleText && (
             <div className="comic-bubble">{bossBubbleText}</div>
@@ -1571,7 +1593,7 @@ export function App() {
                         pop.type === 'UNIT_DAMAGED' ? 'dmg' : ''
                       }`}
                     >
-                      {pop.text}
+                      {localizeCombatText(pop.text ?? '', locale)}
                     </div>
                   )}
                   {unit.keyword && (
@@ -1845,7 +1867,7 @@ export function App() {
                             : ''
                       }`}
                     >
-                      {pop.text}
+                      {localizeCombatText(pop.text ?? '', locale)}
                     </div>
                   )}
 
@@ -1948,7 +1970,9 @@ export function App() {
               SLA {state.sla}/{state.maxSla}
             </span>
             {popups['PLAYER_SLA'] && (
-              <div className="floating-pop buff">{popups['PLAYER_SLA'].text}</div>
+              <div className="floating-pop buff">
+                {localizeCombatText(popups['PLAYER_SLA'].text ?? '', locale)}
+              </div>
             )}
           </div>
 
@@ -2398,7 +2422,7 @@ export function App() {
                     {buildDailyShareReport(
                       state,
                       state.dailyChallenge.dateStr,
-                      settings.playerName,
+                      displayEngineerName,
                       locale
                     )}
                   </pre>

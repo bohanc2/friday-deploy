@@ -8,6 +8,7 @@ import {
   Wrench,
   Zap,
 } from 'lucide-react';
+import { localizeCombatText, localizeEntityName } from '../i18n/combatText';
 import { CARDS_EN } from '../i18n/data/cardsEn';
 import { useI18n } from '../i18n/useI18n';
 import { BattleLogEntry } from '../types/game';
@@ -22,27 +23,6 @@ interface HoveredState {
   top: number;
 }
 
-const TARGET_EN: Record<string, string> = {
-  '我方場地': 'Your Board',
-  '敵方場地': 'Enemy Board',
-  '戰場': 'Arena',
-  '熔斷保護': 'Circuit Breaker',
-  '流派共鳴': 'Archetype Resonance',
-  '牌庫耗盡': 'Deck Exhausted',
-};
-
-function localizeEntityName(
-  name: string,
-  templateId: string | undefined,
-  locale: 'en' | 'zh-TW'
-): string {
-  if (locale !== 'en') return name;
-  if (templateId && CARDS_EN[templateId]?.name) {
-    return CARDS_EN[templateId].name!;
-  }
-  return TARGET_EN[name] ?? name.replace('共鳴! ', 'Resonance! ').replace('邊緣快取首攻', 'Edge Cache first hit').replace('非同步削峰', 'Async Peak-Shave').replace('高可用多活', 'Multi-Active HA');
-}
-
 function localizeResultText(
   entry: BattleLogEntry,
   locale: 'en' | 'zh-TW'
@@ -51,21 +31,7 @@ function localizeResultText(
   if (entry.sourceTemplateId && CARDS_EN[entry.sourceTemplateId]?.shortHint && entry.actionType === 'SPELL') {
     return CARDS_EN[entry.sourceTemplateId].shortHint;
   }
-  return entry.resultText
-    .replace('部署 ', 'Deploy ')
-    .replace('（擊破）', ' (KO)')
-    .replace('擊破', 'KO')
-    .replace('陣亡', 'Destroyed')
-    .replace('破盾', 'Shield Break')
-    .replace('架構鏈', 'Chain')
-    .replace('抽 2 牌 +2 金幣', 'Draw 2 +2 Budget')
-    .replace('抽1牌', 'Draw 1')
-    .replace('穿透', 'piercing')
-    .replace('全體+1攻', '+1 ATK all')
-    .replace('共鳴! 邊緣快取首攻 -2', 'Resonance! Edge Cache -2 first hit')
-    .replace('共鳴! 高可用多活', 'Resonance! Multi-Active HA')
-    .replace('共鳴! 非同步削峰', 'Resonance! Async Peak-Shave')
-    .replace('補滿快取', 'Cache full');
+  return localizeCombatText(entry.resultText, locale);
 }
 
 function renderTileVisual(entry: BattleLogEntry) {

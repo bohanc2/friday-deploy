@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { ACHIEVEMENTS, AchievementId } from '../data/achievements';
 import { STAGE_BRIEFINGS } from '../data/bosses';
+import { localizeDeckWarning, localizePlayerName } from '../i18n/combatText';
 import { getLocalizedBoss, getLocalizedBriefing } from '../i18n/localize';
 import { useI18n } from '../i18n/useI18n';
 import { GAME_CONFIG, StageNumber } from '../types/game';
@@ -115,6 +116,7 @@ export const StageBriefing: React.FC<Props> = ({
 
   const briefing = getLocalizedBriefing(selectedStage, locale);
   const boss = getLocalizedBoss(selectedStage, locale);
+  const displayPlayerName = localizePlayerName(playerName, locale);
   const trophies = getTrophyCount(progress);
   const features = getUnlockedFeatures(progress);
   const progressPct = (progress.clearedStages.length / 16) * 100;
@@ -213,9 +215,9 @@ export const StageBriefing: React.FC<Props> = ({
             <button
               className="cr-btn lobby-ach-btn"
               onClick={onOpenSettings}
-              title={t('lobby.settingsTooltip', { name: playerName })}
+              title={t('lobby.settingsTooltip', { name: displayPlayerName })}
             >
-              <span>⚙️ {playerName}</span>
+              <span>⚙️ {displayPlayerName}</span>
             </button>
           </div>
         </header>
@@ -300,7 +302,7 @@ export const StageBriefing: React.FC<Props> = ({
           {deckWarning && (
             <div className="deck-warning-banner" role="alert">
               <AlertTriangle size={16} />
-              <span>{deckWarning}</span>
+              <span>{localizeDeckWarning(deckWarning, locale)}</span>
             </div>
           )}
 
