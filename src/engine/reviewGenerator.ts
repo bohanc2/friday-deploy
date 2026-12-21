@@ -1,4 +1,6 @@
 import { STAGE_BRIEFINGS } from '../data/bosses';
+import { getLocalizedBriefing } from '../i18n/localize';
+import type { Locale } from '../i18n/types';
 import { BattleActionTag, GameState } from '../types/game';
 
 const TAG_PRIORITY: BattleActionTag[] = [
@@ -104,11 +106,108 @@ const TAG_SENTENCES: Partial<Record<BattleActionTag, { win: string; loss: string
   },
 };
 
+const TAG_SENTENCES_EN: Partial<Record<BattleActionTag, { win: string; loss: string }>> = {
+  STAGE4_SLIDING_WINDOW_EDGE: {
+    win: 'Sliding Window Log eliminated window-boundary Edge Spikes before they hit the backend.',
+    loss: 'Sliding Window Log counters Edge Spikes—pair it with API Gateway for steadier defense.',
+  },
+  STAGE4_TOKEN_BUCKET_BURST: {
+    win: 'Token Bucket absorbed short burst traffic while capping single hits to hold SLA.',
+    loss: 'Token Bucket smooths bursts—add Sliding Window Log if Edge Spikes pierce through.',
+  },
+  STAGE5_CONSISTENT_HASH_REBORN: {
+    win: 'Consistent Hashing bounced right back from Node Rehashing to keep your core intact.',
+    loss: 'Consistent Hashing cuts rehash churn—pair with Virtual Nodes to balance hot keys.',
+  },
+  STAGE5_VIRTUAL_NODES_TAUNT: {
+    win: 'Virtual Nodes balanced Celebrity Hotkey traffic so no single shard melted.',
+    loss: 'Virtual Nodes soaked up hot traffic—avoid over-deploying into Thundering Herd AoE.',
+  },
+  STAGE6_QUORUM_SHIELD: {
+    win: 'Quorum W+R>N guarded consistency shields to outlast distributed conflicts.',
+    loss: 'Quorum W+R>N blocked a key hit—add Hinted Handoff against Network Partitions.',
+  },
+  STAGE7_SNOWFLAKE_ID: {
+    win: 'Snowflake ID delivered lock-free sorted IDs right past primary-key contention.',
+    loss: 'Clock drift rattled central nodes—combine Snowflake ID and UUID v4 to stay safe.',
+  },
+  STAGE8_BASE62_SHORTENER: {
+    win: 'Base62 Encoder paired with cache delivered snappy redirects under load.',
+    loss: 'Redirect lookups spiked—place Bloom Filter up front to block invalid misses.',
+  },
+  STAGE9_BLOOM_FILTER: {
+    win: 'Bloom Filter blocked fake queries and duplicate loops before touching the DB.',
+    loss: 'Bloom Filter curbed noise—combine with URL Frontier to pace crawling.',
+  },
+  STAGE10_NOTIFICATION_QUEUE: {
+    win: 'Dead Letter Queue isolated failed retries to clear the million-push storm.',
+    loss: 'Retry storms drained SLA—decouple downstream push workers with Kafka.',
+  },
+  STAGE11_FANOUT_HYBRID: {
+    win: 'Hybrid Fanout-on-Write + Fanout-on-Read cleanly neutralized celebrity hotkeys.',
+    loss: 'Celebrity write storms clogged the board—lead with Fanout-on-Read next time.',
+  },
+  STAGE12_WEBSOCKET_HEARTBEAT: {
+    win: 'WebSocket kept chat low-latency while Heartbeat swept dropped connections.',
+    loss: 'Half-open sockets drained capacity—add Heartbeat to prune dead nodes.',
+  },
+  STAGE13_TRIE_AUTOCOMPLETE: {
+    win: 'Trie Prefix Tree and Top-K Cache absorbed the hot-prefix burst in milliseconds.',
+    loss: 'Hot prefixes broke through—anchor early with Top-K Cache.',
+  },
+  STAGE14_DAG_TRANSCODER: {
+    win: 'DAG Transcoder parallelized jobs smoothly to protect the streaming platform.',
+    loss: '4K egress spiked too hard—pair CDN with Adaptive HLS rate control.',
+  },
+  STAGE15_DELTA_SYNC: {
+    win: 'Block Server chunking + Delta Sync solved conflicts without full re-uploads.',
+    loss: 'Full-file re-uploads dragged SLA—pair Delta Sync with Quorum consistency.',
+  },
+  STAGE1_CDN_CACHE: {
+    win: 'CDN and Redis deflected the opening static asset flood to save backend compute.',
+    loss: 'Cache softened the opener—add Nginx LB Taunt to protect core nodes.',
+  },
+  STAGE1_LB_TAUNT: {
+    win: 'Nginx LB absorbed frontline pressure so stateless web nodes could finish the run.',
+    loss: 'Nginx LB soaked big hits—keep Budget reserved against Thundering Herd AoE.',
+  },
+  AUTO_SCALING_DISCIPLINE: {
+    win: 'Holding ≥2 Budget triggered Auto-Scaling discipline instead of over-building!',
+    loss: 'Saved Budget triggered Auto-Scaling—target high-ATK enemy threats first next run.',
+  },
+  CIRCUIT_BREAKER_COMEBACK: {
+    win: 'Your Circuit Breaker fuse fired at low SLA and swung the match back for the win!',
+    loss: 'Circuit Breaker bought precious time—trade Taunt nodes earlier to protect SLA.',
+  },
+  HOTFIX_CLUTCH: {
+    win: 'Using Scale Up on Turn 4+ reinforced your key node and sealed the victory.',
+    loss: 'Scale Up saved a node—combine with Taunt to dodge wide AoE sweeps.',
+  },
+};
+
 /**
- * Strictly returns 1 concise sentence referencing the real Alex Xu System Design concept.
+ * Strictly returns 1 concise sentence referencing the real System Design concept.
  */
-export function generatePostBattleReview(state: GameState): string {
+export function generatePostBattleReview(
+  state: GameState,
+  locale: Locale = 'zh-TW'
+): string {
   const isWin = state.result === 'VICTORY';
+  if (locale === 'en') {
+    for (const tag of TAG_PRIORITY) {
+      if (state.actionTags.includes(tag) && TAG_SENTENCES_EN[tag]) {
+        return isWin ? TAG_SENTENCES_EN[tag]!.win : TAG_SENTENCES_EN[tag]!.loss;
+      }
+    }
+    const enBrief = getLocalizedBriefing(state.stage, 'en');
+    if (enBrief) {
+      return isWin ? enBrief.reviewWin : enBrief.reviewLoss;
+    }
+    return isWin
+      ? `Defended SLA in ${state.turn} turns to clear ${state.boss.chapter}!`
+      : `SLA hit 0 on Turn ${state.turn}—prioritize Taunt and rate limits next run!`;
+  }
+
   for (const tag of TAG_PRIORITY) {
     if (state.actionTags.includes(tag) && TAG_SENTENCES[tag]) {
       return isWin ? TAG_SENTENCES[tag]!.win : TAG_SENTENCES[tag]!.loss;

@@ -1,0 +1,158 @@
+import type { StageNumber } from '../../types/game';
+
+export interface BossLocaleEntry {
+  name: string;
+  signatureThreat: string;
+  taunts: string[];
+  shortTitle: string;
+  bossSignature: string;
+  reviewWin: string;
+  reviewLoss: string;
+}
+
+export const BOSSES_EN: Record<StageNumber, BossLocaleEntry> = {
+  1: {
+    name: 'Grumpy Product Boss',
+    signatureThreat: 'Static Asset Flood + DB Lock + Thundering Herd',
+    taunts: ['Shipping Friday at 5 PM!', 'Handle 10× traffic now!', 'Why is it 502 again?!'],
+    shortTitle: 'Zero to Millions',
+    bossSignature: 'Static asset floods & DB locks incoming; over-expanding triggers Thundering Herd AoE.',
+    reviewWin: 'You absorbed static floods with CDN & Redis while Nginx LB scaled you smoothly to millions.',
+    reviewLoss: 'Single-server surges broke through—lead with Nginx LB and keep Budget ready for Thundering Herd.',
+  },
+  2: {
+    name: 'Optimistic Eng Lead',
+    signatureThreat: 'Peak QPS Tsunami capacity crunch',
+    taunts: ['One box should be fine, right?', 'Forgot peak QPS math!', 'Disk is 100% full!'],
+    shortTitle: 'Estimation',
+    bossSignature: 'Peak QPS tsunamis punish sloppy Budget control and under-provisioned DBs.',
+    reviewWin: 'QPS Estimator and Sharded DB kept both capacity and Budget tightly balanced under peak load.',
+    reviewLoss: 'Underestimating peak QPS strained your SLA—lean on Sharded DB to lift throughput.',
+  },
+  3: {
+    name: 'Vague Requirements PM',
+    signatureThreat: 'Relentless Scope Creep disruption',
+    taunts: ['Just one tiny feature more!', 'Oh, make it five nines too!', 'Demo is tomorrow morning!'],
+    shortTitle: 'Framework',
+    bossSignature: 'Scope Creep keeps shifting targets—lock down contracts and observability early.',
+    reviewWin: 'OpenAPI Spec set clear boundaries while Prometheus absorbed noisy alerts.',
+    reviewLoss: 'Over-building under ambiguous specs drained your board—deploy Prometheus earlier.',
+  },
+  4: {
+    name: 'Neon DDoS Hacker',
+    signatureThreat: 'Edge Spike + Retry Storm',
+    taunts: ['Boundary burst engage!', 'Spin up the retry storm!', 'Rate limits won’t stop me!'],
+    shortTitle: 'Rate Limiter',
+    bossSignature: 'High-burst Edge Spikes hit SLA hard alongside DDoS Spike pressure.',
+    reviewWin: 'Sliding Window Log eliminated Edge Spikes while Token Bucket gracefully absorbed burst traffic.',
+    reviewLoss: 'Boundary bursts pierced your line: Sliding Window Log stops Edge Spikes; Token Bucket smooths bursts.',
+  },
+  5: {
+    name: 'Cable-Pulling SRE',
+    signatureThreat: 'Node Rehashing + Celebrity Hotkey',
+    taunts: ['Pulling this node’s plug!', 'Enjoy the ring rehash!', 'Hot shard meltdown!'],
+    shortTitle: 'Consistent Hash',
+    bossSignature: 'Node Rehashing shocks the entire board alongside single-node Celebrity Hotkeys.',
+    reviewWin: 'Consistent Hashing softened node-drop rehashing while Virtual Nodes balanced every shard.',
+    reviewLoss: 'Rehash shocks and uneven load chewed through HP—Virtual Nodes even out the ring.',
+  },
+  6: {
+    name: 'Chaos Engineer',
+    signatureThreat: 'Network Partition + Split Brain',
+    taunts: ['Split-brain time—good luck!', 'Data diverged again!', 'Cutting cross-DC fiber!'],
+    shortTitle: 'KV Store',
+    bossSignature: 'Network Partition isolates your strongest node while Split Brain blocks attacks.',
+    reviewWin: 'Quorum W+R>N guarded consistency while Hinted Handoff rode smoothly across partitions.',
+    reviewLoss: 'Partitions stalled your tempo—pair Quorum W+R>N with Hinted Handoff for resilience.',
+  },
+  7: {
+    name: 'NTP Time Hacker',
+    signatureThreat: 'NTP Clock Skew + ID Collisions',
+    taunts: ['Rewinding system clock 1s!', 'Primary key collision!', 'Auto-increment DB jammed!'],
+    shortTitle: 'Unique ID',
+    bossSignature: 'Clock skew and centralized auto-increment contention deal steady hits.',
+    reviewWin: 'Snowflake ID delivered time-sorted scale while UUID v4 removed single-node bottlenecks.',
+    reviewLoss: 'Clock drift punished central IDs—mix Snowflake ID and UUID v4 to dodge collisions.',
+  },
+  8: {
+    name: 'Malicious Scanner Bot',
+    signatureThreat: 'Hash Collision + cache penetration',
+    taunts: ['Scanning fake short URLs!', 'Hash collision again!', 'Penetrating straight to DB!'],
+    shortTitle: 'URL Shortener',
+    bossSignature: 'Non-existent lookups punch past cache and trigger Hash Collision wear.',
+    reviewWin: 'Bloom Filter blocked fake-URL penetration while Base62 Encoder kept redirects snappy.',
+    reviewLoss: 'Invalid keys hammered your DB—put Bloom Filter up front next run.',
+  },
+  9: {
+    name: 'Spider Trap Master',
+    signatureThreat: 'Infinite URL loops + DNS stalls',
+    taunts: ['Stuck in an infinite loop!', 'Webmaster banned your IP!', 'DNS cache overflow!'],
+    shortTitle: 'Web Crawler',
+    bossSignature: 'Spider Traps and DNS timeouts stall crawler queues indefinitely.',
+    reviewWin: 'URL Frontier enforced politeness while Bloom Filter skipped loops and duplicates.',
+    reviewLoss: 'Spider Traps drained momentum—pair URL Frontier Taunt with Local DNS Cache.',
+  },
+  10: {
+    name: 'Marketing Blast Fiend',
+    signatureThreat: 'Push Fanout Storm + Retry Flood',
+    taunts: ['Blasting 1M pushes at once!', 'Phones buzzing into orbit!', 'SMS provider is down!'],
+    shortTitle: 'Notifications',
+    bossSignature: 'Push Fanout storms and timeout retries clog downstream notification workers.',
+    reviewWin: 'Dead Letter Queue isolated failed retries while Kafka buffered the notification blast.',
+    reviewLoss: 'Retry storms eroded SLA—back up your async workers with a Dead Letter Queue.',
+  },
+  11: {
+    name: 'Megastar Account',
+    signatureThreat: 'Celebrity Hotkey 100M-follower fanout',
+    taunts: ['Just posted a selfie!', '100M fans refreshing now!', 'Fanout queue melted!'],
+    shortTitle: 'News Feed',
+    bossSignature: 'Celebrity Hotkeys flood memory writes with 100M-follower fanout storms.',
+    reviewWin: 'Hybrid Fanout-on-Write + Fanout-on-Read served normal users fast and neutralized celebrities.',
+    reviewLoss: 'Celebrity write storms clogged the board—mix in Fanout-on-Read to deflect hot keys.',
+  },
+  12: {
+    name: 'Ghost Socket Phantom',
+    signatureThreat: 'Zombie Sockets + reconnect storms',
+    taunts: ['Ghosting and holding your FD!', 'Sockets dropped worldwide!', 'Group messages scrambled!'],
+    shortTitle: 'Chat System',
+    bossSignature: 'Zombie Sockets and partitions exhaust connection limits rapidly.',
+    reviewWin: 'WebSocket sustained real-time messaging while Heartbeat swept dead connections cleanly.',
+    reviewLoss: 'Zombie connections drained node capacity—pair Heartbeat with WebSocket.',
+  },
+  13: {
+    name: 'Trending Search Surge',
+    signatureThreat: 'Hot Prefix Storm smashing search nodes',
+    taunts: ['Querying on every letter!', 'Trending keyword exploded!', 'Latency blown past 100ms!'],
+    shortTitle: 'Autocomplete',
+    bossSignature: 'Hot Prefix Storms hammer search nodes with per-keystroke bursts.',
+    reviewWin: 'Trie Prefix Tree and Top-K Cache served instant suggestions right through the storm.',
+    reviewLoss: 'Hot prefixes broke through—anchor early with Top-K Cache and Redis.',
+  },
+  14: {
+    name: '4K Bandwidth Devourer',
+    signatureThreat: '4K Egress Bill + raw media flood',
+    taunts: ['Force 4K HDR for everyone!', 'Transcode queue backed up!', 'CDN bill broke the bank!'],
+    shortTitle: 'YouTube',
+    bossSignature: 'Raw 4K egress bills and massive static media bleed defenses dry.',
+    reviewWin: 'DAG Transcoder parallelized jobs while Adaptive HLS curbed runaway bandwidth spikes.',
+    reviewLoss: 'Raw HD egress cost too much—pair CDN caching with Adaptive HLS.',
+  },
+  15: {
+    name: 'Sync Conflict Demon',
+    signatureThreat: 'Sync Conflict + cross-device partition',
+    taunts: ['Two laptops saved at once!', 'Re-upload that 10GB file!', 'Metadata DB deadlocked!'],
+    shortTitle: 'Google Drive',
+    bossSignature: 'Concurrent edits trigger Sync Conflicts and costly full-file re-uploads.',
+    reviewWin: 'Block Server chunking and Delta Sync cut both conflict blast radius and transfer cost.',
+    reviewLoss: 'Full-file re-uploads overwhelmed your line—lean on Block Server & Delta Sync.',
+  },
+  16: {
+    name: 'Ultimate Chaos Architect',
+    signatureThreat: 'All-chapter mix: Edge Spike + Partition + Rehashing',
+    taunts: ['Welcome to real production!', 'Throw every outage at once!', 'Can you hold five nines?'],
+    shortTitle: 'Final Exam',
+    bossSignature: 'Every outage from Ch. 1–15 combined: Edge Spikes, Partitions, and Rehashing!',
+    reviewWin: 'All 16 chapters cleared! You combined caching, rate-limiting, sharding, and HA to defend SLA.',
+    reviewLoss: 'The final production storm is brutal—bank Budget for Auto-Scaling and clear threats first!',
+  },
+};
