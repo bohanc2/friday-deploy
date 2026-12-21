@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   BookOpen,
   CheckCircle2,
   Lock,
@@ -11,7 +12,7 @@ import {
 } from 'lucide-react';
 import { ACHIEVEMENTS, AchievementId } from '../data/achievements';
 import { BOSS_CATALOG, STAGE_BRIEFINGS } from '../data/bosses';
-import { StageNumber } from '../types/game';
+import { GAME_CONFIG, StageNumber } from '../types/game';
 import { CustomDeckSlot, DeckSlotId } from '../utils/decks';
 import { CampaignProgress, getTrophyCount } from '../utils/progress';
 import { AchievementModal } from './AchievementModal';
@@ -74,6 +75,10 @@ export const StageBriefing: React.FC<Props> = ({
   const boss = BOSS_CATALOG[selectedStage];
   const trophies = getTrophyCount(progress);
   const progressPct = (progress.clearedStages.length / 16) * 100;
+  const activeDeck =
+    deckSlots.find((s) => s.id === activeSlotId)?.cards ?? deckSlots[0]?.cards ?? [];
+  const deckCount = activeDeck.length;
+  const deckReady = deckCount === GAME_CONFIG.DECK_SIZE;
 
   return (
     <div className="lobby-backdrop">
@@ -151,10 +156,25 @@ export const StageBriefing: React.FC<Props> = ({
                 </div>
               </div>
 
-              <button className="cr-btn lobby-battle-btn" onClick={onStart}>
-                <Swords size={22} />
-                <span>開始對戰 (BATTLE)</span>
-              </button>
+              <div className="lobby-battle-actions">
+                <button className="cr-btn lobby-battle-btn" onClick={onStart}>
+                  <Swords size={22} />
+                  <span>開始對戰 (BATTLE)</span>
+                </button>
+                <button
+                  className="cr-btn lobby-intel-btn"
+                  onClick={() => changeTab('INTEL')}
+                >
+                  <BookOpen size={20} />
+                  <span>本關牌組與情報</span>
+                  <span
+                    className={`deck-count-pill ${deckReady ? 'ready' : 'warn'}`}
+                  >
+                    {deckCount}/{GAME_CONFIG.DECK_SIZE}
+                  </span>
+                  {!deckReady && <span className="deck-warn-dot" aria-label="牌組未滿 20 張" />}
+                </button>
+              </div>
             </div>
           )}
 
@@ -166,17 +186,31 @@ export const StageBriefing: React.FC<Props> = ({
           )}
 
           {tab === 'INTEL' && (
-            <DeckBuilderPanel
-              selectedStage={selectedStage}
-              unlockedStage={progress.unlockedStage}
-              slots={deckSlots}
-              activeSlotId={activeSlotId}
-              onSelectSlot={onSelectSlot}
-              onAddCard={onAddCard}
-              onRemoveCard={onRemoveCard}
-              onApplyRecommended={onApplyRecommended}
-              onClearDeck={onClearDeck}
-            />
+            <div className="intel-wrap-with-back">
+              <div className="intel-back-bar">
+                <button
+                  className="cr-btn intel-back-btn"
+                  onClick={() => changeTab('BATTLE')}
+                >
+                  <ArrowLeft size={16} />
+                  <span>返回關卡大廳</span>
+                </button>
+                <span className="intel-stage-label">
+                  Arena {selectedStage} · {briefing.chapter} {briefing.shortTitle}
+                </span>
+              </div>
+              <DeckBuilderPanel
+                selectedStage={selectedStage}
+                unlockedStage={progress.unlockedStage}
+                slots={deckSlots}
+                activeSlotId={activeSlotId}
+                onSelectSlot={onSelectSlot}
+                onAddCard={onAddCard}
+                onRemoveCard={onRemoveCard}
+                onApplyRecommended={onApplyRecommended}
+                onClearDeck={onClearDeck}
+              />
+            </div>
           )}
 
           {tab === 'STAGES' && (
@@ -240,7 +274,7 @@ export const StageBriefing: React.FC<Props> = ({
           )}
         </main>
 
-        <nav className="lobby-bottom-nav">
+        <nav className="lobby-bottom-nav lobby-bottom-nav-2">
           <button
             className={`cr-btn lobby-nav-btn ${
               tab === 'BATTLE' ? 'nav-active' : 'nav-idle'
@@ -249,15 +283,6 @@ export const StageBriefing: React.FC<Props> = ({
           >
             <Swords size={18} />
             <span>戰場</span>
-          </button>
-          <button
-            className={`cr-btn lobby-nav-btn ${
-              tab === 'INTEL' ? 'nav-active' : 'nav-idle'
-            }`}
-            onClick={() => changeTab('INTEL')}
-          >
-            <BookOpen size={18} />
-            <span>牌組與情報</span>
           </button>
           <button
             className={`cr-btn lobby-nav-btn ${
