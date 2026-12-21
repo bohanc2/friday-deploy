@@ -4765,3 +4765,205 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* === ANIMATED STORY BLUEPRINT PLAYER === */
+.blueprint-modal-card.story-mode {
+  max-width: 620px;
+  transition: background 0.35s ease, box-shadow 0.35s ease;
+}
+
+.blueprint-modal-card.story-mode.scene-alert {
+  background: linear-gradient(180deg, #ef4444 0%, #991b1b 100%);
+  box-shadow: 0 10px 0 #450a0a, 0 0 36px rgba(239, 68, 68, 0.55);
+}
+
+.blueprint-modal-card.story-mode.scene-peace {
+  background: linear-gradient(180deg, #22c55e 0%, #15803d 100%);
+  box-shadow: 0 10px 0 #14532d, 0 0 36px rgba(74, 222, 128, 0.55);
+}
+
+.story-act-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.story-act-pill {
+  background: rgba(15, 23, 42, 0.45);
+  color: #e2e8f0;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 0.72rem;
+  font-weight: 900;
+  cursor: pointer;
+}
+
+.story-act-pill.is-now.alert {
+  background: #fee2e2;
+  color: #991b1b;
+  border-color: #1e1b4b;
+}
+
+.story-act-pill.is-now.build {
+  background: #fef08a;
+  color: #451a03;
+  border-color: #1e1b4b;
+}
+
+.story-act-pill.is-now.peace,
+.story-act-pill.is-now.interactive {
+  background: #dcfce7;
+  color: #14532d;
+  border-color: #1e1b4b;
+}
+
+.story-act1-stage {
+  position: relative;
+  background: linear-gradient(180deg, #fee2e2 0%, #fecaca 100%);
+  border-radius: 12px;
+  padding: 6px 4px 0;
+  overflow: hidden;
+}
+
+.act1-alarm-tag {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #991b1b;
+  color: #fef08a;
+  border: 2.5px solid var(--outline);
+  border-radius: 999px;
+  padding: 2px 12px;
+  font-size: 0.76rem;
+  font-weight: 900;
+  z-index: 2;
+  animation: alarmPulse 0.55s ease-in-out infinite alternate;
+}
+
+@keyframes alarmPulse {
+  from { transform: translateX(-50%) scale(0.96); }
+  to { transform: translateX(-50%) scale(1.06); }
+}
+
+.act1-server-shake {
+  transform-box: fill-box;
+  transform-origin: center center;
+  animation: serverPanic 0.14s linear infinite alternate;
+}
+
+@keyframes serverPanic {
+  from { transform: translateX(-3px) rotate(-1deg); }
+  to { transform: translateX(3px) rotate(1deg); }
+}
+
+.act1-smoke {
+  animation: smokeRise 1.1s ease-in-out infinite;
+}
+
+.bp-node-group.bp-node-pop {
+  transform-box: fill-box;
+  transform-origin: center center;
+  animation: bpPopIn 0.35s cubic-bezier(0.22, 1.4, 0.36, 1) forwards;
+}
+
+@keyframes bpPopIn {
+  0% { transform: scale(0.84); }
+  60% { transform: scale(1.1); }
+  100% { transform: scale(1); }
+}
+
+.blueprint-role-box.sub-alert {
+  background: #fee2e2;
+  border-color: #991b1b;
+  color: #450a0a;
+}
+
+.blueprint-role-box.sub-peace {
+  background: #dcfce7;
+  border-color: #15803d;
+  color: #14532d;
+}
+
+.story-sub-title {
+  font-size: 0.88rem;
+  font-weight: 900;
+  margin-bottom: 3px;
+}
+
+.story-case-tag {
+  margin-top: 6px;
+  font-size: 0.73rem;
+  font-weight: 800;
+  color: #991b1b;
+  background: rgba(255, 255, 255, 0.65);
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 8px;
+}
+
+.story-case-tag.peace {
+  color: #14532d;
+}
+
+.story-controls-bar {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.story-ctrl-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: linear-gradient(180deg, #fde047, #f59e0b);
+  color: #451a03;
+  text-shadow: none;
+  font-size: 0.76rem;
+  padding: 6px 12px;
+  border-radius: 10px;
+  box-shadow: 0 3px 0 #92400e;
+  white-space: nowrap;
+}
+
+.story-skip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: linear-gradient(180deg, #60a5fa, #2563eb);
+  color: #fff;
+  font-size: 0.76rem;
+  padding: 6px 12px;
+  border-radius: 10px;
+  box-shadow: 0 3px 0 #1e3a8a;
+  white-space: nowrap;
+}
+
+.story-progress-track {
+  position: relative;
+  flex: 1;
+  height: 12px;
+  background: #1e1b4b;
+  border: 2.5px solid var(--outline);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.story-progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #f87171 0%, #facc15 55%, #4ade80 100%);
+  transition: width 0.12s linear;
+}
+
+.story-seg-dot {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: #fff;
+  opacity: 0.85;
+}

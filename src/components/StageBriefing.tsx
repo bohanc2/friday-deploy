@@ -34,11 +34,13 @@ interface Props {
   dailyProgress: DailyProgress;
   unlockedAchievements: AchievementId[];
   initialTab?: LobbyTab;
+  autoOpenBlueprintStage?: StageNumber | null;
   deckSlots: CustomDeckSlot[];
   activeSlotId: DeckSlotId;
   deckWarning: string | null;
   onSelectStage: (stage: StageNumber) => void;
   onTabChange?: (tab: LobbyTab) => void;
+  onAutoBlueprintConsumed?: () => void;
   onSelectSlot: (slotId: DeckSlotId) => void;
   onAddCard: (templateId: string) => void;
   onRemoveCard: (templateId: string) => void;
@@ -56,11 +58,13 @@ export const StageBriefing: React.FC<Props> = ({
   dailyProgress,
   unlockedAchievements,
   initialTab = 'BATTLE',
+  autoOpenBlueprintStage = null,
   deckSlots,
   activeSlotId,
   deckWarning,
   onSelectStage,
   onTabChange,
+  onAutoBlueprintConsumed,
   onSelectSlot,
   onAddCard,
   onRemoveCard,
@@ -77,6 +81,13 @@ export const StageBriefing: React.FC<Props> = ({
   useEffect(() => {
     setTab(initialTab);
   }, [initialTab]);
+
+  useEffect(() => {
+    if (autoOpenBlueprintStage !== null) {
+      setBlueprintStage(autoOpenBlueprintStage);
+      onAutoBlueprintConsumed?.();
+    }
+  }, [autoOpenBlueprintStage, onAutoBlueprintConsumed]);
 
   const changeTab = (next: LobbyTab) => {
     setTab(next);

@@ -183,6 +183,7 @@ export function App() {
   const [activeSlotId, setActiveSlotId] = useState<DeckSlotId>('slot1');
   const [deckWarning, setDeckWarning] = useState<string | null>(null);
   const [newlyUnlockedCardNames, setNewlyUnlockedCardNames] = useState<string[]>([]);
+  const [autoOpenBlueprintStage, setAutoOpenBlueprintStage] = useState<StageNumber | null>(null);
   const [lastOutcomeDelta, setLastOutcomeDelta] = useState<{
     trophyChange: number;
     earnedFiveNinesBadge: boolean;
@@ -872,11 +873,13 @@ export function App() {
           dailyProgress={dailyProgress}
           unlockedAchievements={unlockedAchievements}
           initialTab={lobbyTab}
+          autoOpenBlueprintStage={autoOpenBlueprintStage}
           deckSlots={deckSlots}
           activeSlotId={activeSlotId}
           deckWarning={deckWarning}
           onSelectStage={(s) => handleSelectStage(s, lobbyTab)}
           onTabChange={setLobbyTab}
+          onAutoBlueprintConsumed={() => setAutoOpenBlueprintStage(null)}
           onSelectSlot={handleSelectSlot}
           onAddCard={handleAddCard}
           onRemoveCard={handleRemoveCard}
@@ -1882,17 +1885,20 @@ export function App() {
               <div className="review-actions">
                 <button
                   className="cr-btn restart-btn"
-                  onClick={() =>
+                  onClick={() => {
+                    if (state.result === 'VICTORY' && state.mode === 'CAMPAIGN') {
+                      setAutoOpenBlueprintStage(state.stage);
+                    }
                     handleSelectStage(
                       state.stage,
                       state.mode === 'DAILY' ? 'BATTLE' : 'STAGES'
-                    )
-                  }
+                    );
+                  }}
                 >
                   {state.mode === 'DAILY'
                     ? '返回大廳'
                     : state.result === 'VICTORY'
-                      ? '看架構藍圖'
+                      ? '查看解鎖藍圖'
                       : '返回地圖'}
                 </button>
                 {state.result === 'VICTORY' && state.mode === 'CAMPAIGN' && nextStage && (

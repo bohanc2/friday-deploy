@@ -157,6 +157,27 @@ class SfxEngine {
     }, 60);
   }
 
+  /** Blueprint Story Act 1: subtle siren alert */
+  playStoryAlert() {
+    this.playTone(480, 340, 0.18, 'triangle', 0.09);
+    setTimeout(() => this.playTone(520, 360, 0.18, 'triangle', 0.08), 210);
+  }
+
+  /** Blueprint Story Act 2: crisp node-lit ping */
+  playStoryStep(stepIndex = 0) {
+    const freqs = [587.33, 698.46, 880];
+    const f = freqs[stepIndex % freqs.length];
+    this.playTone(f, f * 1.04, 0.14, 'sine', 0.12);
+    this.playTone(f * 1.5, f * 1.52, 0.09, 'triangle', 0.06);
+  }
+
+  /** Blueprint Story Act 3: warm peaceful resolution chord */
+  playStoryAftermath() {
+    [523.25, 659.25, 783.99].forEach((f, idx) => {
+      setTimeout(() => this.playTone(f, f, 0.35, 'sine', 0.09), idx * 70);
+    });
+  }
+
   playDefeat() {
     [330, 277.18, 220].forEach((f, idx) => {
       setTimeout(() => this.playTone(f, f * 0.85, 0.28, 'sawtooth', 0.12), idx * 140);
