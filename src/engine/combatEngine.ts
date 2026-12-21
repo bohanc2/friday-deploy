@@ -544,12 +544,19 @@ const TEMPLATE_ACTION_TAG: Record<string, BattleActionTag> = {
 export function createInitialState(
   stage: StageNumber = 1,
   seed: number = Date.now(),
-  skipBriefing: boolean = false
+  skipBriefing: boolean = false,
+  customDeckIds?: string[]
 ): GameState {
   const rng = createRng(seed);
   let nextId = 1;
 
-  const playerTplIds = PLAYER_DECK_BY_STAGE[stage] ?? PLAYER_DECK_BY_STAGE[1];
+  const isCustomValid =
+    Array.isArray(customDeckIds) &&
+    customDeckIds.length === GAME_CONFIG.DECK_SIZE &&
+    customDeckIds.every((id) => Boolean(PLAYER_CARD_CATALOG[id]));
+  const playerTplIds = isCustomValid
+    ? customDeckIds!
+    : (PLAYER_DECK_BY_STAGE[stage] ?? PLAYER_DECK_BY_STAGE[1]);
   const rawPlayerDeck = playerTplIds.map((tplId) =>
     makeCardInstance(PLAYER_CARD_CATALOG, tplId, nextId++)
   );
