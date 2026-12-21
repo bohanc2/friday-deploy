@@ -12,6 +12,7 @@ import {
   Swords,
   Trophy,
 } from 'lucide-react';
+import { ACHIEVEMENTS, AchievementId } from '../data/achievements';
 import { BOSS_CATALOG, STAGE_BRIEFINGS } from '../data/bosses';
 import {
   BOSS_CARD_CATALOG,
@@ -21,6 +22,7 @@ import {
 import { getCardKnowledge, SYNERGY_DEFS } from '../data/learning';
 import { CardDef, StageNumber } from '../types/game';
 import { CampaignProgress, getTrophyCount } from '../utils/progress';
+import { AchievementModal } from './AchievementModal';
 import { BlueprintViewer } from './BlueprintViewer';
 import { BossAvatar } from './BossAvatar';
 import { CardArt } from './CardArt';
@@ -31,6 +33,7 @@ type LobbyTab = 'BATTLE' | 'INTEL' | 'STAGES';
 interface Props {
   selectedStage: StageNumber;
   progress: CampaignProgress;
+  unlockedAchievements: AchievementId[];
   initialTab?: LobbyTab;
   onSelectStage: (stage: StageNumber) => void;
   onStart: () => void;
@@ -59,6 +62,7 @@ function groupDeck(
 export const StageBriefing: React.FC<Props> = ({
   selectedStage,
   progress,
+  unlockedAchievements,
   initialTab = 'BATTLE',
   onSelectStage,
   onStart,
@@ -67,6 +71,7 @@ export const StageBriefing: React.FC<Props> = ({
   const [intelSide, setIntelSide] = useState<'PLAYER' | 'BOSS'>('PLAYER');
   const [flippedIds, setFlippedIds] = useState<Record<string, boolean>>({});
   const [blueprintStage, setBlueprintStage] = useState<StageNumber | null>(null);
+  const [showAchievements, setShowAchievements] = useState(false);
 
   const briefing =
     STAGE_BRIEFINGS.find((b) => b.stage === selectedStage) ?? STAGE_BRIEFINGS[0];
@@ -118,9 +123,21 @@ export const StageBriefing: React.FC<Props> = ({
             </span>
           </div>
 
-          <div className="lobby-trophy-pill">
-            <Trophy size={16} color="#fef08a" fill="#f59e0b" />
-            <span className="arena-num">{trophies}</span>
+          <div className="lobby-top-badges">
+            <div className="lobby-trophy-pill">
+              <Trophy size={16} color="#fef08a" fill="#f59e0b" />
+              <span className="arena-num">{trophies}</span>
+            </div>
+            <button
+              className="cr-btn lobby-ach-btn"
+              onClick={() => setShowAchievements(true)}
+              title="檢視隱藏成就"
+            >
+              <span>🏆</span>
+              <span className="arena-num">
+                {unlockedAchievements.length}/{ACHIEVEMENTS.length}
+              </span>
+            </button>
           </div>
         </header>
 
@@ -374,6 +391,13 @@ export const StageBriefing: React.FC<Props> = ({
         <BlueprintViewer
           stage={blueprintStage}
           onClose={() => setBlueprintStage(null)}
+        />
+      )}
+
+      {showAchievements && (
+        <AchievementModal
+          unlockedIds={unlockedAchievements}
+          onClose={() => setShowAchievements(false)}
         />
       )}
     </div>

@@ -84,6 +84,12 @@ class SfxEngine {
     });
   }
 
+  playAchievement() {
+    [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, idx) => {
+      setTimeout(() => this.playTone(f, f * 1.02, 0.22, 'triangle', 0.15), idx * 70);
+    });
+  }
+
   playCacheShatter() {
     this.playTone(1400, 420, 0.16, 'triangle', 0.16);
     this.playTone(2100, 900, 0.12, 'sine', 0.1);

@@ -53,6 +53,16 @@ import {
   StageNumber,
 } from './types/game';
 import {
+  ACHIEVEMENT_MAP,
+  AchievementDef,
+  AchievementId,
+  evaluateNewAchievements,
+} from './data/achievements';
+import {
+  loadUnlockedAchievements,
+  mergeUnlockedAchievements,
+} from './utils/achievements';
+import {
   CampaignProgress,
   loadProgress,
   markStageCleared,
@@ -115,6 +125,11 @@ function getElementCenter(el: HTMLElement | null | undefined): Point | null {
 
 export function App() {
   const [progress, setProgress] = useState<CampaignProgress>(() => loadProgress());
+  const [unlockedAchievements, setUnlockedAchievements] = useState<AchievementId[]>(() =>
+    loadUnlockedAchievements()
+  );
+  const [achievementQueue, setAchievementQueue] = useState<AchievementDef[]>([]);
+  const [activeToast, setActiveToast] = useState<AchievementDef | null>(null);
   const [lobbyTab, setLobbyTab] = useState<'BATTLE' | 'INTEL' | 'STAGES'>('BATTLE');
   const [state, setState] = useState<GameState>(() =>
     createInitialState(loadProgress().unlockedStage)
@@ -197,6 +212,36 @@ export function App() {
       }, 340);
     }, GAME_CONFIG.CLASH_IMPACT_MS);
   };
+
+  // Evaluate Hidden Achievements cleanly whenever state changes (never duplicates!)
+  useEffect(() => {
+    const newlyEarned = evaluateNewAchievements(state, unlockedAchievements);
+    if (newlyEarned.length === 0) return;
+    const { updated, fresh } = mergeUnlockedAchievements(
+      unlockedAchievements,
+      newlyEarned
+    );
+    if (fresh.length > 0) {
+      setUnlockedAchievements(updated);
+      setAchievementQueue((cur) => [
+        ...cur,
+        ...fresh.map((id) => ACHIEVEMENT_MAP[id]),
+      ]);
+    }
+  }, [state, unlockedAchievements]);
+
+  // Display queued achievement toasts sequentially (3.5s each, non-blocking)
+  useEffect(() => {
+    if (activeToast || achievementQueue.length === 0) return;
+    const [next, ...rest] = achievementQueue;
+    setActiveToast(next);
+    setAchievementQueue(rest);
+    sfx.playAchievement();
+    const timer = setTimeout(() => {
+      setActiveToast(null);
+    }, 3500);
+    return () => clearTimeout(timer);
+  }, [activeToast, achievementQueue]);
 
   // Snapshot DOM rects and BoardUnits every render
   useEffect(() => {
@@ -564,13 +609,24 @@ export function App() {
 
   if (state.screen === 'BRIEFING') {
     return (
-      <StageBriefing
-        selectedStage={state.stage}
-        progress={progress}
-        initialTab={lobbyTab}
-        onSelectStage={(s) => handleSelectStage(s, lobbyTab)}
-        onStart={handleOpenSpecSelect}
-      />
+      <>
+        <StageBriefing
+          selectedStage={state.stage}
+          progress={progress}
+          unlockedAchievements={unlockedAchievements}
+          initialTab={lobbyTab}
+          onSelectStage={(s) => handleSelectStage(s, lobbyTab)}
+          onStart={handleOpenSpecSelect}
+        />
+        {activeToast && (
+          <div className="achievement-toast" role="status">
+            <div className="ach-toast-title">
+              🏆 隱藏成就解鎖：{activeToast.title}
+            </div>
+            <div className="ach-toast-desc">{activeToast.realWorldEvent}</div>
+          </div>
+        )}
+      </>
     );
   }
 
@@ -675,6 +731,16 @@ export function App() {
           </button>
         </div>
       </header>
+
+      {/* Non-blocking Top-Center Hidden Achievement Toast (3.5s) */}
+      {activeToast && (
+        <div className="achievement-toast" role="status">
+          <div className="ach-toast-title">
+            🏆 隱藏成就解鎖：{activeToast.title}
+          </div>
+          <div className="ach-toast-desc">{activeToast.realWorldEvent}</div>
+        </div>
+      )}
 
       {/* Golden Combo Trigger Banner */}
       {comboBanner && (

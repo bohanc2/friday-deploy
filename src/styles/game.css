@@ -2100,6 +2100,152 @@ body {
   line-height: 1.45;
 }
 
+/* === HIDDEN ACHIEVEMENTS: TOAST, LOBBY BUTTON & MODAL === */
+.lobby-top-badges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lobby-ach-btn {
+  background: linear-gradient(180deg, #c084fc, #7e22ce);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 0.84rem;
+  box-shadow: 0 3px 0 #581c87;
+}
+
+.achievement-toast {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: linear-gradient(180deg, #1e40af 0%, #1e1b4b 100%);
+  border: 3.5px solid #facc15;
+  border-radius: 16px;
+  padding: 10px 18px;
+  max-width: 480px;
+  width: calc(100% - 32px);
+  z-index: 120;
+  pointer-events: none;
+  box-shadow: 0 6px 0 #78350f, 0 14px 32px rgba(0, 0, 0, 0.45);
+  text-align: center;
+  animation: toastSlide 3.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes toastSlide {
+  0% { opacity: 0; transform: translate(-50%, -48px) scale(0.92); }
+  10%, 84% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -36px) scale(0.95); }
+}
+
+.ach-toast-title {
+  font-size: 0.96rem;
+  font-weight: 900;
+  color: #fef08a;
+  margin-bottom: 3px;
+}
+
+.ach-toast-desc {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #e2e8f0;
+  line-height: 1.35;
+}
+
+.achievement-modal-card {
+  width: 100%;
+  max-width: 740px;
+  max-height: 86dvh;
+  background: linear-gradient(180deg, #2563eb, #1e3a8a);
+  border: 4px solid var(--outline);
+  border-radius: 24px;
+  padding: 20px;
+  box-shadow: 0 10px 0 var(--outline);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.achievement-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.achievement-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 1.2rem;
+}
+
+.achievement-list-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+@media (max-width: 640px) {
+  .achievement-list-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ach-card {
+  border: 3px solid var(--outline);
+  border-radius: 14px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ach-card.unlocked {
+  background: linear-gradient(180deg, #fef9c3, #fde68a);
+  color: #1e1b4b;
+  box-shadow: 0 4px 0 #78350f;
+}
+
+.ach-card.locked {
+  background: #334155;
+  color: #cbd5e1;
+  box-shadow: 0 4px 0 #0f172a;
+}
+
+.ach-card-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ach-card-title {
+  font-size: 0.88rem;
+  font-weight: 900;
+}
+
+.ach-how {
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #92400e;
+}
+
+.ach-event {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #334155;
+  line-height: 1.35;
+}
+
+.ach-hint {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #94a3b8;
+  font-style: italic;
+}
+
 /* Elixir compatibility fallback cleanup */
 .elixir-gem,
 .elixir-gem-text {
