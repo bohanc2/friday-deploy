@@ -1,14 +1,72 @@
-import { GAME_CONFIG, StageNumber } from '../types/game';
+import { ArchitectureGrade, GAME_CONFIG, StageNumber } from '../types/game';
 
 const STORAGE_KEY = 'friday_deploy_progress_v1';
+const STAGE2_HINT_KEY = 'friday_deploy_seen_stage2_chain_hint_v1';
+
+const GRADE_RANK: Record<ArchitectureGrade, number> = {
+  B: 1,
+  A: 2,
+  S: 3,
+};
+
+export interface UnlockedFeatures {
+  /** Stage 2+: Architecture Chain indicator & T1->T5 multiplier */
+  archChain: boolean;
+  /** Stage 3+: Step-1 Requirement Clarification modal */
+  specSelect: boolean;
+  /** Stage 4+: 20-card custom deck builder */
+  customDeck: boolean;
+  /** Stage 4+: 99.999% SLA dynamic contract */
+  slaContract: boolean;
+  /** Stage 4+: Trophy Lab shop */
+  trophyShop: boolean;
+  /** Stage 4+: Endless IPO roguelike mode */
+  endlessMode: boolean;
+  /** Stage 4+: Daily P0 Incident challenge */
+  dailyIncident: boolean;
+}
+
+export function getUnlockedFeatures(progress: CampaignProgress): UnlockedFeatures {
+  const stage = progress.unlockedStage;
+  const full = stage >= 4;
+  return {
+    archChain: stage >= 2,
+    specSelect: stage >= 3,
+    customDeck: full,
+    slaContract: full,
+    trophyShop: full,
+    endlessMode: full,
+    dailyIncident: full,
+  };
+}
+
+export function hasSeenStage2ChainHint(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(STAGE2_HINT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markStage2ChainHintSeen(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(STAGE2_HINT_KEY, '1');
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export interface CampaignProgress {
   unlockedStage: StageNumber;
   clearedStages: StageNumber[];
-  /** Cumulative trophy adjustment from 99.999% SLA pledge bonuses (+30) and losses (-60) */
+  /** Cumulative trophy adjustment from 99.999% SLA bonuses (+30), first S-grade (+15), and losses (-60) */
   trophyDelta?: number;
   /** Stages conquered while 99.999% SLA pledge was active */
   fiveNinesStages?: StageNumber[];
+  /** Highest architecture grade achieved per stage */
+  bestGrades?: Partial<Record<StageNumber, ArchitectureGrade>>;
 }
 
 export function getDefaultProgress(): CampaignProgress {
@@ -17,6 +75,7 @@ export function getDefaultProgress(): CampaignProgress {
     clearedStages: [],
     trophyDelta: 0,
     fiveNinesStages: [],
+    bestGrades: {},
   };
 }
 
@@ -54,11 +113,21 @@ export function loadProgress(): CampaignProgress {
       typeof parsed.trophyDelta === 'number' && Number.isFinite(parsed.trophyDelta)
         ? parsed.trophyDelta
         : 0;
+    const bestGrades: Partial<Record<StageNumber, ArchitectureGrade>> = {};
+    if (parsed.bestGrades && typeof parsed.bestGrades === 'object') {
+      for (const [k, v] of Object.entries(parsed.bestGrades)) {
+        const s = Number(k);
+        if (s >= 1 && s <= 16 && (v === 'S' || v === 'A' || v === 'B')) {
+          bestGrades[s as StageNumber] = v;
+        }
+      }
+    }
     return {
       unlockedStage: unlocked,
       clearedStages: cleared,
       trophyDelta,
       fiveNinesStages: fiveNines,
+      bestGrades,
     };
   } catch {
     return getDefaultProgress();
@@ -95,6 +164,7 @@ export function markStageCleared(
     clearedStages: nextCleared,
     trophyDelta: current.trophyDelta ?? 0,
     fiveNinesStages: current.fiveNinesStages ?? [],
+    bestGrades: current.bestGrades ?? {},
   };
   saveProgress(updated);
   return updated;
@@ -104,23 +174,26 @@ export interface BattleOutcomeDelta {
   progress: CampaignProgress;
   trophyChange: number;
   earnedFiveNinesBadge: boolean;
+  earnedSGradeBonus: boolean;
 }
 
 /**
- * Records win/loss trophies including 99.999% SLA pledge rules:
+ * Records win/loss trophies including 99.999% SLA pledge & first S-grade bonus:
  * - Normal first clear: +30 trophies.
  * - First clear of a stage with SLA signed (even if previously cleared normally): +30 extra & badge.
- * - Replaying a stage that already has the 99.999% badge: no duplicate bonus trophies.
+ * - First S grade on a stage: +15 extra trophies (no duplicate on replay).
  * - Loss with SLA signed: -60 trophies (clamped so total trophies >= 0).
  */
 export function recordBattleOutcome(
   current: CampaignProgress,
   stage: StageNumber,
   result: 'VICTORY' | 'DEFEAT',
-  slaPledgeSigned: boolean
+  slaPledgeSigned: boolean,
+  grade?: ArchitectureGrade
 ): BattleOutcomeDelta {
   const prevTrophies = getTrophyCount(current);
   const prevFiveNines = current.fiveNinesStages ?? [];
+  const prevGrades = current.bestGrades ?? {};
   const prevDelta = current.trophyDelta ?? 0;
 
   if (result === 'VICTORY') {
@@ -137,27 +210,44 @@ export function recordBattleOutcome(
     const nextFiveNines = isFirstFiveNines
       ? ([...prevFiveNines, stage].sort((a, b) => a - b) as StageNumber[])
       : prevFiveNines;
-    const nextDelta = isFirstFiveNines
-      ? prevDelta + GAME_CONFIG.SLA_SNAP_WIN_BONUS
-      : prevDelta;
+
+    const prevBest = prevGrades[stage];
+    const nextGrades: Partial<Record<StageNumber, ArchitectureGrade>> = {
+      ...prevGrades,
+    };
+    if (grade && (!prevBest || GRADE_RANK[grade] > GRADE_RANK[prevBest])) {
+      nextGrades[stage] = grade;
+    }
+    const earnedSGradeBonus = grade === 'S' && prevBest !== 'S';
+
+    let nextDelta = prevDelta;
+    if (isFirstFiveNines) nextDelta += GAME_CONFIG.SLA_SNAP_WIN_BONUS;
+    if (earnedSGradeBonus) nextDelta += GAME_CONFIG.S_GRADE_TROPHY_BONUS;
 
     const updated: CampaignProgress = {
       unlockedStage: nextUnlocked,
       clearedStages: nextCleared,
       trophyDelta: nextDelta,
       fiveNinesStages: nextFiveNines,
+      bestGrades: nextGrades,
     };
     saveProgress(updated);
     return {
       progress: updated,
       trophyChange: getTrophyCount(updated) - prevTrophies,
       earnedFiveNinesBadge: isFirstFiveNines,
+      earnedSGradeBonus,
     };
   }
 
   // DEFEAT
   if (!slaPledgeSigned) {
-    return { progress: current, trophyChange: 0, earnedFiveNinesBadge: false };
+    return {
+      progress: current,
+      trophyChange: 0,
+      earnedFiveNinesBadge: false,
+      earnedSGradeBonus: false,
+    };
   }
 
   const base = current.clearedStages.length * 30;
@@ -166,11 +256,13 @@ export function recordBattleOutcome(
     ...current,
     trophyDelta: targetTotal - base,
     fiveNinesStages: prevFiveNines,
+    bestGrades: prevGrades,
   };
   saveProgress(updated);
   return {
     progress: updated,
     trophyChange: targetTotal - prevTrophies,
     earnedFiveNinesBadge: false,
+    earnedSGradeBonus: false,
   };
 }

@@ -20,6 +20,7 @@ export const GAME_CONFIG = {
   SLA_SNAP_UNLOCK_TURN: 3,
   SLA_SNAP_WIN_BONUS: 30,
   SLA_SNAP_LOSS_PENALTY: 60,
+  S_GRADE_TROPHY_BONUS: 15,
   CHAIN_STEP_MS: 140,
   BLOCK_DAMAGE_CAP: 5,
   DEBT_SLA_PENALTY: 3,
@@ -515,6 +516,19 @@ export interface BattleLogEntry {
   resultText: string;
 }
 
+export type ArchitectureGrade = 'S' | 'A' | 'B';
+
+export interface ArchitectureGradeReport {
+  grade: ArchitectureGrade;
+  totalScore: number;
+  availabilityScore: number;
+  finOpsScore: number;
+  archScore: number;
+  parBudget: number;
+  totalBudgetSpent: number;
+  maxChainLength: number;
+}
+
 export interface MatchStats {
   maxPlayerBoardCount: number;
   usedScaleUp: boolean;
@@ -526,6 +540,7 @@ export interface MatchStats {
   survivedThunderingHerd: boolean;
   blockedEdgeSpikeDualLimit: boolean;
   totalBudgetSpent: number;
+  maxChainLength: number;
   bestChainNames: Array<{ templateId: string; name: string; tier: number }>;
 }
 
@@ -533,6 +548,8 @@ export interface GameState {
   mode: GameMode;
   stage: StageNumber;
   screen: GameScreen;
+  /** When false (Stage 1 before Ch.2 unlock), chain HUD/animations/damage multiplier pause while maxChainLength still tracks */
+  archChainEnabled?: boolean;
   /** Present when mode === 'ENDLESS' */
   endlessRun: EndlessRunState | null;
   /** Present when mode === 'DAILY' */
