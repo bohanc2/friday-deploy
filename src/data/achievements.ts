@@ -39,7 +39,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     id: 'stack_overflow_2013',
     title: '單機戰神 (Stack Overflow 2013)',
     hint: '在 Ch. 1 少鋪一點機器，改用垂直升級硬扛…',
-    howUnlocked: '在 Stage 1 全場同時存在隨從不超過 2 隻，使用過 Scale Up 並獲勝。',
+    howUnlocked: '在 Stage 1 全場同時存在節點不超過 2 隻，使用過 Scale Up 並獲勝。',
     realWorldEvent: '致敬 Stack Overflow 早期只靠單台頂規 SQL Server 垂直擴容，就扛住千萬月活的傳奇。',
   },
   {
@@ -73,8 +73,8 @@ export const ACHIEVEMENTS: AchievementDef[] = [
   {
     id: 'thundering_herd_tamer',
     title: '驚群馴獸師 (Thundering Herd Tamer)',
-    hint: '面對敵方全體掃場法術，保住至少兩名隊友全數存活…',
-    howUnlocked: '敵方施放 Thundering Herd AOE 後，我方場上至少有 2 隻隨從且無任何隨從陣亡。',
+    hint: '面對敵方全體掃場策略，保住至少兩名隊友全數存活…',
+    howUnlocked: '敵方施放 Thundering Herd AOE 後，我方場上至少有 2 個節點且無任何節點陣亡。',
     realWorldEvent: '用快取護盾與限流緩衝頂住大型電商整點搶購的瞬間洪峰。',
   },
   {

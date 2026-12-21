@@ -130,10 +130,24 @@ export function hasBoardTemplate(units: BoardUnit[], templateId: string): boolea
   return units.some((u) => !u.isDying && u.templateId === templateId);
 }
 
-export function isSynergyActive(units: BoardUnit[], synergyId: string): boolean {
+export function hasActiveComponent(
+  board: BoardUnit[],
+  activeStrategies: string[],
+  templateId: string
+): boolean {
+  return hasBoardTemplate(board, templateId) || activeStrategies.includes(templateId);
+}
+
+export function isSynergyActive(
+  units: BoardUnit[],
+  synergyId: string,
+  activeStrategies: string[] = []
+): boolean {
   const def = SYNERGY_DEFS.find((s) => s.id === synergyId);
   if (!def) return false;
-  return def.requiredTemplates.every((tpl) => hasBoardTemplate(units, tpl));
+  return def.requiredTemplates.every((tpl) =>
+    hasActiveComponent(units, activeStrategies, tpl)
+  );
 }
 
 export function getEffectiveCardCost(state: GameState, card: CardInstance): number {
@@ -581,6 +595,7 @@ export function createInitialState(
     partitionLockActive: false,
     revealedEnemyCardId: null,
     triggeredSynergies: [],
+    activeStrategies: [],
     sla: GAME_CONFIG.INITIAL_SLA,
     maxSla: GAME_CONFIG.MAX_SLA,
     circuitBreakerTriggered: false,
@@ -723,6 +738,7 @@ export function playCard(state: GameState, cardInstanceId: string): GameState {
   let nextFatigueCount = state.fatigueCount;
   let nextTags = state.actionTags;
   let nextTriggered = [...state.triggeredSynergies];
+  let nextActiveStrategies = [...state.activeStrategies];
   const nextIdRef = { value: state.nextId };
   const events: CombatEvent[] = [];
 
@@ -763,7 +779,7 @@ export function playCard(state: GameState, cardInstanceId: string): GameState {
 
     // Combo 3: Fanout-on-Write + Fanout-on-Read -> Hybrid mode +1/+1 to all!
     if (
-      isSynergyActive(nextBoard, 'syn_hybrid_fanout') &&
+      isSynergyActive(nextBoard, 'syn_hybrid_fanout', nextActiveStrategies) &&
       !nextTriggered.includes('syn_hybrid_fanout')
     ) {
       nextTriggered.push('syn_hybrid_fanout');
@@ -785,7 +801,7 @@ export function playCard(state: GameState, cardInstanceId: string): GameState {
     for (const syn of SYNERGY_DEFS) {
       if (
         syn.id !== 'syn_hybrid_fanout' &&
-        isSynergyActive(nextBoard, syn.id) &&
+        isSynergyActive(nextBoard, syn.id, nextActiveStrategies) &&
         !nextTriggered.includes(syn.id)
       ) {
         nextTriggered.push(syn.id);
@@ -834,14 +850,41 @@ export function playCard(state: GameState, cardInstanceId: string): GameState {
       }
     }
   } else if (card.spellEffect) {
+    if (!nextActiveStrategies.includes(card.templateId)) {
+      nextActiveStrategies.push(card.templateId);
+    }
     events.push({
       id: `evt_${nextIdRef.value++}`,
       phase: 'PLAYER_TURN',
       type: 'SPELL_CAST',
       text: card.name,
     });
-    if (card.spellEffect.type === 'SCALE_OUT_BUFF') {
-      const buff = card.spellEffect.value;
+    const eff = card.spellEffect;
+    const shieldMax = state.activeSpec?.effects.doubleCacheShield ? 2 : 1;
+
+    const doDraw = (count: number) => {
+      if (count <= 0) return;
+      const drawn = drawCards(nextDeck, finalHand, count);
+      nextDeck = drawn.deck;
+      finalHand = drawn.hand;
+      nextTags = addTag(nextTags, 'BUFFER_TEMPO');
+      if (drawn.fatigueDraws > 0) {
+        const fat = applyFatigue(
+          nextSla,
+          nextFatigueCount,
+          drawn.fatigueDraws,
+          'PLAYER_SLA',
+          events,
+          'PLAYER_TURN',
+          nextIdRef
+        );
+        nextSla = fat.hp;
+        nextFatigueCount = fat.fatigueCount;
+      }
+    };
+
+    if (eff.type === 'SCALE_OUT_BUFF') {
+      const buff = eff.value;
       nextBoard = nextBoard.map((u) => {
         if (u.isDying) return u;
         events.push({
@@ -853,9 +896,9 @@ export function playCard(state: GameState, cardInstanceId: string): GameState {
         });
         return { ...u, atk: u.atk + buff, def: u.def + buff, maxDef: u.maxDef + buff };
       });
-    } else if (card.spellEffect.type === 'BACKPRESSURE') {
-      const dmg = card.spellEffect.value;
-      const atkDrop = card.spellEffect.secondaryValue ?? 0;
+    } else if (eff.type === 'BACKPRESSURE') {
+      const dmg = eff.value;
+      const atkDrop = eff.secondaryValue ?? 0;
       nextBossBoard = nextBossBoard.map((eUnit) => {
         if (eUnit.isDying) return eUnit;
         const calc = computeSingleHit(eUnit, dmg);
@@ -873,6 +916,192 @@ export function playCard(state: GameState, cardInstanceId: string): GameState {
           atk: applied.unit.isDying ? 0 : Math.max(1, applied.unit.atk - atkDrop),
         };
       });
+    } else if (eff.type === 'GRANT_SHIELD_ALL') {
+      const defBuff = eff.value;
+      nextBoard = nextBoard.map((u) => {
+        if (u.isDying) return u;
+        const newMaxShield = Math.max(u.maxShield, shieldMax);
+        events.push({
+          id: `evt_${nextIdRef.value++}`,
+          phase: 'PLAYER_TURN',
+          type: 'AUTO_SCALING_BUFF',
+          targetId: u.instanceId,
+          text: `快取護盾 +0/+${defBuff}`,
+        });
+        return {
+          ...u,
+          def: u.def + defBuff,
+          maxDef: u.maxDef + defBuff,
+          maxShield: newMaxShield,
+          shield: newMaxShield,
+        };
+      });
+    } else if (eff.type === 'GRANT_SHIELD_AND_BUFF') {
+      const atkBuff = eff.value;
+      const defBuff = eff.secondaryValue ?? eff.value;
+      nextBoard = nextBoard.map((u) => {
+        if (u.isDying) return u;
+        const newMaxShield = Math.max(u.maxShield, shieldMax);
+        events.push({
+          id: `evt_${nextIdRef.value++}`,
+          phase: 'PLAYER_TURN',
+          type: 'AUTO_SCALING_BUFF',
+          targetId: u.instanceId,
+          text: `護盾 +${atkBuff}/+${defBuff}`,
+        });
+        return {
+          ...u,
+          atk: u.atk + atkBuff,
+          def: u.def + defBuff,
+          maxDef: u.maxDef + defBuff,
+          maxShield: newMaxShield,
+          shield: newMaxShield,
+        };
+      });
+    } else if (eff.type === 'CLEANSE_AND_HEAL_SLA') {
+      const heal = eff.value;
+      nextSla = Math.min(state.maxSla, nextSla + heal);
+      nextBoard = nextBoard.map((u) =>
+        u.isDying ? u : { ...u, silencedTurns: 0, canAttack: u.attacksLeft > 0 }
+      );
+      events.push({
+        id: `evt_${nextIdRef.value++}`,
+        phase: 'PLAYER_TURN',
+        type: 'AUTO_SCALING_BUFF',
+        targetId: 'PLAYER_SLA',
+        text: `淨化 +${heal} SLA`,
+      });
+    } else if (eff.type === 'DRAW_AND_REDUCE_ENEMY_ATK') {
+      const drawCount = eff.value;
+      const atkDrop = eff.secondaryValue ?? 1;
+      nextBossBoard = nextBossBoard.map((eUnit) =>
+        eUnit.isDying ? eUnit : { ...eUnit, atk: Math.max(1, eUnit.atk - atkDrop) }
+      );
+      doDraw(drawCount);
+    } else if (eff.type === 'SNIPE_HIGHEST_ENEMY') {
+      const dmg = eff.value;
+      const drawCount = eff.secondaryValue ?? 0;
+      let targetIdx = -1;
+      let maxAtk = -1;
+      nextBossBoard.forEach((u, i) => {
+        if (!u.isDying && u.atk > maxAtk) {
+          maxAtk = u.atk;
+          targetIdx = i;
+        }
+      });
+      if (targetIdx >= 0) {
+        const calc = computeSingleHit(nextBossBoard[targetIdx], dmg);
+        const applied = applyHitCalc(
+          nextBossBoard[targetIdx],
+          calc,
+          events,
+          nextTags,
+          'PLAYER_TURN',
+          nextIdRef
+        );
+        nextTags = applied.tags;
+        nextBossBoard[targetIdx] = applied.unit;
+        if (
+          state.stage === 11 &&
+          applied.unit.templateId === 'celebrity_hotkey' &&
+          Boolean(applied.unit.isDying) &&
+          hasActiveComponent(nextBoard, nextActiveStrategies, 'fanout_write') &&
+          hasActiveComponent(nextBoard, nextActiveStrategies, 'fanout_read')
+        ) {
+          state = {
+            ...state,
+            matchStats: { ...state.matchStats, defeatedCelebrityWithHybrid: true },
+          };
+        }
+      }
+      doDraw(drawCount);
+    } else if (eff.type === 'LIMIT_ENEMY_DAMAGE') {
+      const dmg = eff.value;
+      const defBuff = eff.secondaryValue ?? 0;
+      nextBossBoard = nextBossBoard.map((eUnit) => {
+        if (eUnit.isDying) return eUnit;
+        const calc = computeSingleHit(eUnit, dmg);
+        const applied = applyHitCalc(
+          eUnit,
+          calc,
+          events,
+          nextTags,
+          'PLAYER_TURN',
+          nextIdRef
+        );
+        nextTags = applied.tags;
+        return applied.unit;
+      });
+      if (defBuff > 0) {
+        nextBoard = nextBoard.map((u) =>
+          u.isDying
+            ? u
+            : { ...u, def: u.def + defBuff, maxDef: u.maxDef + defBuff }
+        );
+      }
+    } else if (eff.type === 'BUFF_ALL_ATK_AND_DRAW') {
+      const atkBuff = eff.value;
+      const drawCount = eff.secondaryValue ?? 0;
+      nextBoard = nextBoard.map((u) => {
+        if (u.isDying) return u;
+        events.push({
+          id: `evt_${nextIdRef.value++}`,
+          phase: 'PLAYER_TURN',
+          type: 'AUTO_SCALING_BUFF',
+          targetId: u.instanceId,
+          text: `+${atkBuff}/+0`,
+        });
+        return { ...u, atk: u.atk + atkBuff };
+      });
+      doDraw(drawCount);
+    } else if (eff.type === 'HEAL_SLA_AND_DRAW') {
+      const heal = eff.value;
+      const drawCount = eff.secondaryValue ?? 0;
+      nextSla = Math.min(state.maxSla, nextSla + heal);
+      events.push({
+        id: `evt_${nextIdRef.value++}`,
+        phase: 'PLAYER_TURN',
+        type: 'AUTO_SCALING_BUFF',
+        targetId: 'PLAYER_SLA',
+        text: `+${heal} SLA`,
+      });
+      doDraw(drawCount);
+    }
+
+    // Combo 3: Hybrid Fanout announcement when playing Fanout-on-Write / Read Strategy
+    if (
+      isSynergyActive(nextBoard, 'syn_hybrid_fanout', nextActiveStrategies) &&
+      !nextTriggered.includes('syn_hybrid_fanout')
+    ) {
+      nextTriggered.push('syn_hybrid_fanout');
+      nextBoard = nextBoard.map((u) =>
+        u.isDying
+          ? u
+          : { ...u, atk: u.atk + 1, def: u.def + 1, maxDef: u.maxDef + 1 }
+      );
+      events.push({
+        id: `evt_${nextIdRef.value++}`,
+        phase: 'PLAYER_TURN',
+        type: 'SYNERGY_TRIGGERED',
+        text: 'Combo! 混合扇出全體 +1/+1',
+      });
+    }
+
+    // Announce newly completed Strategy synergies
+    for (const syn of SYNERGY_DEFS) {
+      if (
+        syn.id !== 'syn_hybrid_fanout' &&
+        isSynergyActive(nextBoard, syn.id, nextActiveStrategies) &&
+        !nextTriggered.includes(syn.id)
+      ) {
+        nextTriggered.push(syn.id);
+        events.push({
+          id: `evt_${nextIdRef.value++}`,
+          phase: 'PLAYER_TURN',
+          type: 'SYNERGY_TRIGGERED',
+          text: `Combo! ${syn.name}`,
+        });
+      }
     }
   }
 
@@ -917,6 +1146,7 @@ export function playCard(state: GameState, cardInstanceId: string): GameState {
       board: nextBoard,
       boss: { ...state.boss, board: nextBossBoard },
       triggeredSynergies: nextTriggered,
+      activeStrategies: nextActiveStrategies,
       phase: 'GAME_OVER',
       screen: 'GAME_OVER',
       result: 'DEFEAT',
@@ -941,6 +1171,7 @@ export function playCard(state: GameState, cardInstanceId: string): GameState {
     board: nextBoard,
     boss: { ...state.boss, board: nextBossBoard },
     triggeredSynergies: nextTriggered,
+    activeStrategies: nextActiveStrategies,
     selectedHandCardId: null,
     selectedAttackerId: null,
     pendingEvents: events,
@@ -1263,8 +1494,8 @@ export function executeUnitAttack(
     state.stage === 11 &&
     defender.templateId === 'celebrity_hotkey' &&
     Boolean(defApplied.unit.isDying) &&
-    hasBoardTemplate(nextBoard, 'fanout_write') &&
-    hasBoardTemplate(nextBoard, 'fanout_read');
+    hasActiveComponent(nextBoard, state.activeStrategies, 'fanout_write') &&
+    hasActiveComponent(nextBoard, state.activeStrategies, 'fanout_read');
 
   const clashSummary = formatHitSummary(defender.name, defCalc);
   const atkLog = appendLog(
@@ -1383,7 +1614,7 @@ export function startEndTurn(state: GameState): GameState {
   }
 
   // Combo 4: WebSocket + Heartbeat -> +2 SLA at end of turn
-  if (isSynergyActive(nextBoard, 'syn_ws_keepalive')) {
+  if (isSynergyActive(nextBoard, 'syn_ws_keepalive', clean.activeStrategies)) {
     nextSla = Math.min(clean.maxSla, nextSla + 2);
     events.push({
       id: `evt_${nextIdRef.value++}`,
@@ -1649,8 +1880,8 @@ export function advanceEnemyPhase(state: GameState): GameState {
       // Combo 3: Celebrity Hotkey punishes solo Fanout-on-Write (without Fanout-on-Read!)
       if (
         card.templateId === 'celebrity_hotkey' &&
-        hasBoardTemplate(nextPlayerBoard, 'fanout_write') &&
-        !hasBoardTemplate(nextPlayerBoard, 'fanout_read')
+        hasActiveComponent(nextPlayerBoard, state.activeStrategies, 'fanout_write') &&
+        !hasActiveComponent(nextPlayerBoard, state.activeStrategies, 'fanout_read')
       ) {
         nextSla = Math.max(0, nextSla - 4);
         events.push({
@@ -1673,13 +1904,13 @@ export function advanceEnemyPhase(state: GameState): GameState {
       if (eff.type === 'AOE_DAMAGE' || eff.type === 'REHASH_SHUFFLE') {
         const preLiveCount = liveUnits(nextPlayerBoard).length;
         const hadRingPair =
-          hasBoardTemplate(nextPlayerBoard, 'consistent_hashing') &&
-          hasBoardTemplate(nextPlayerBoard, 'virtual_nodes');
+          hasActiveComponent(nextPlayerBoard, state.activeStrategies, 'consistent_hashing') &&
+          hasActiveComponent(nextPlayerBoard, state.activeStrategies, 'virtual_nodes');
         let dmg = Math.max(1, eff.value - (state.activeSpec?.effects.aoeDamageReduce ?? 0));
         // Combo 5: Consistent Hashing + Quorum halves Node Rehashing damage
         if (
           eff.type === 'REHASH_SHUFFLE' &&
-          isSynergyActive(nextPlayerBoard, 'syn_consistent_quorum')
+          isSynergyActive(nextPlayerBoard, 'syn_consistent_quorum', state.activeStrategies)
         ) {
           dmg = Math.ceil(dmg / 2);
           events.push({
@@ -1755,7 +1986,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
         }
       } else if (eff.type === 'NETWORK_PARTITION') {
         // Combo 4: WebSocket + Heartbeat grants immunity to Network Partition!
-        if (isSynergyActive(nextPlayerBoard, 'syn_ws_keepalive')) {
+        if (isSynergyActive(nextPlayerBoard, 'syn_ws_keepalive', state.activeStrategies)) {
           events.push({
             id: `evt_${nextIdRef.value++}`,
             phase: 'ENEMY_PLAY_RESOLVE',
@@ -1949,7 +2180,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
     // Combo 2: Bloom Filter + Redis halves crawler damage
     if (
       attacker.templateId === 'bot_crawler' &&
-      isSynergyActive(nextPlayerBoard, 'syn_cache_penetration')
+      isSynergyActive(nextPlayerBoard, 'syn_cache_penetration', state.activeStrategies)
     ) {
       incomingAtk = Math.ceil(incomingAtk / 2);
       events.push({
@@ -1962,7 +2193,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
     // Combo 6: API Gateway + Sliding Window mitigates Edge Spike (-2 dmg, +1 coin)
     if (
       attacker.templateId === 'edge_spike' &&
-      isSynergyActive(nextPlayerBoard, 'syn_dual_ratelimit')
+      isSynergyActive(nextPlayerBoard, 'syn_dual_ratelimit', state.activeStrategies)
     ) {
       incomingAtk = Math.max(1, incomingAtk - 2);
       nextBonusMana += 1;
@@ -1977,7 +2208,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
     // Combo 9: Cloudflare CDN + Adaptive HLS caps 4K Egress at 3
     if (
       attacker.templateId === 'cdn_egress_bill' &&
-      isSynergyActive(nextPlayerBoard, 'syn_cdn_abr')
+      isSynergyActive(nextPlayerBoard, 'syn_cdn_abr', state.activeStrategies)
     ) {
       incomingAtk = Math.min(3, incomingAtk);
       events.push({
@@ -2081,8 +2312,8 @@ export function advanceEnemyPhase(state: GameState): GameState {
         state.stage === 11 &&
         attacker.templateId === 'celebrity_hotkey' &&
         Boolean(atkApplied.unit.isDying) &&
-        hasBoardTemplate(nextPlayerBoard, 'fanout_write') &&
-        hasBoardTemplate(nextPlayerBoard, 'fanout_read')
+        hasActiveComponent(nextPlayerBoard, state.activeStrategies, 'fanout_write') &&
+        hasActiveComponent(nextPlayerBoard, state.activeStrategies, 'fanout_read')
       ) {
         nextMatchStats = { ...nextMatchStats, defeatedCelebrityWithHybrid: true };
       }
@@ -2192,7 +2423,11 @@ export function advanceEnemyPhase(state: GameState): GameState {
       nextIdRef
     );
 
-    const hasS3DeltaCombo = isSynergyActive(state.board, 'syn_s3_delta');
+    const hasS3DeltaCombo = isSynergyActive(
+      state.board,
+      'syn_s3_delta',
+      state.activeStrategies
+    );
     const refreshUnits = (units: BoardUnit[]) =>
       units
         .filter((u) => !u.isDying)

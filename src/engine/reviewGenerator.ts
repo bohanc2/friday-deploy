@@ -92,11 +92,11 @@ const TAG_SENTENCES: Partial<Record<BattleActionTag, { win: string; loss: string
   },
   AUTO_SCALING_DISCIPLINE: {
     win: '你刻意保留 ≥2 聖水觸發 Auto-Scaling 擴容，完美閃過盲目鋪場被清台的陷阱！',
-    loss: '保留聖水觸發了 Auto-Scaling，下次優先點擊敵方高攻隨從解場。',
+    loss: '保留金幣觸發了 Auto-Scaling，下次優先點擊敵方高攻節點解場。',
   },
   CIRCUIT_BREAKER_COMEBACK: {
     win: '你在 SLA 跌破 30 時觸發熔斷保護，靠補牌與額外聖水逆轉整場對局！',
-    loss: '熔斷保護爭取到最後喘息空間，下次提早用分流卡交換敵方隨從。',
+    loss: '熔斷保護爭取到最後喘息空間，下次提早用分流卡交換敵方節點。',
   },
   HOTFIX_CLUTCH: {
     win: '你在第 4 回合後果斷執行 Scale Up（垂直擴容）升級單一節點並補滿快取，鎖定勝局。',

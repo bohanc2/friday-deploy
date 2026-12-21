@@ -61,7 +61,7 @@ export const PhysicalCard: React.FC<Props> = ({
         <CardArt card={card} size={34} />
         {card.kind === 'SPELL' && (
           <div className="phys-spell-badge">
-            <Sparkles size={11} /> 法術
+            <Sparkles size={11} /> 策略
           </div>
         )}
       </div>
@@ -84,7 +84,7 @@ export const PhysicalCard: React.FC<Props> = ({
           </div>
         </div>
       ) : (
-        <div className="phys-spell-footer">SPELL</div>
+        <div className="phys-spell-footer">STRATEGY</div>
       )}
     </div>
   );

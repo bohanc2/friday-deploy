@@ -123,7 +123,15 @@ export type SpellEffectType =
   | 'REHASH_SHUFFLE'
   | 'NETWORK_PARTITION'
   | 'BACKPRESSURE'
-  | 'SCALE_OUT_BUFF';
+  | 'SCALE_OUT_BUFF'
+  | 'GRANT_SHIELD_ALL'
+  | 'GRANT_SHIELD_AND_BUFF'
+  | 'CLEANSE_AND_HEAL_SLA'
+  | 'DRAW_AND_REDUCE_ENEMY_ATK'
+  | 'SNIPE_HIGHEST_ENEMY'
+  | 'LIMIT_ENEMY_DAMAGE'
+  | 'BUFF_ALL_ATK_AND_DRAW'
+  | 'HEAL_SLA_AND_DRAW';
 
 export interface SpellEffect {
   type: SpellEffectType;
@@ -144,6 +152,8 @@ export interface CardDef {
   /** Concise 1-line hover tooltip (<= 15 Chinese chars) */
   shortHint: string;
   stage?: StageNumber;
+  /** Chapter stage number (1..16) required to unlock this card in Deck Builder */
+  unlockStage?: StageNumber;
   chapterRef?: string;
   spellEffect?: SpellEffect;
   /** Special passive: gains +1/+1 & refills shield if player ends turn with >= 2 unspent mana */
@@ -435,6 +445,8 @@ export interface GameState {
   revealedEnemyCardId: string | null;
   /** Tracked active synergy IDs already popped for announcement */
   triggeredSynergies: string[];
+  /** Strategy card templateIds played this match (enables synergies/achievements for Strategy spells) */
+  activeStrategies: string[];
   sla: number;
   maxSla: number;
   circuitBreakerTriggered: boolean;
