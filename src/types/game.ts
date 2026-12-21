@@ -11,6 +11,8 @@ export const GAME_CONFIG = {
   MAX_HAND_SIZE: 8,
   INITIAL_HAND_SIZE: 4,
   INITIAL_BOSS_HAND_SIZE: 3,
+  DECK_SIZE: 20,
+  MAX_COPIES_PER_CARD: 3,
   INITIAL_HOTFIX_POINTS: 2,
   HOTFIX_UNLOCK_TURN: 4,
   HOTFIX_ATK_BUFF: 2,
@@ -98,6 +100,23 @@ export const KEYWORD_BADGES: Record<Keyword, KeywordBadgeMeta> = {
 export type CardKind = 'MINION' | 'SPELL';
 export type CardFaction = 'PLAYER' | 'BOSS';
 
+export type CardCategory =
+  | 'CACHE'
+  | 'DATABASE'
+  | 'TRAFFIC'
+  | 'ASYNC'
+  | 'ALGO'
+  | 'DISTRIBUTED';
+
+export const CARD_CATEGORY_LABELS: Record<CardCategory, string> = {
+  CACHE: '快取',
+  DATABASE: '資料庫',
+  TRAFFIC: '分流',
+  ASYNC: '佇列',
+  ALGO: '演算法',
+  DISTRIBUTED: '分散式',
+};
+
 export type SpellEffectType =
   | 'AOE_DAMAGE'
   | 'SINGLE_DAMAGE_AND_HERO'
@@ -117,6 +136,7 @@ export interface CardDef {
   name: string;
   kind: CardKind;
   faction: CardFaction;
+  category?: CardCategory;
   cost: number;
   atk: number;
   def: number;

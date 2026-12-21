@@ -49,24 +49,34 @@ interface Props {
 const BRAND_SLUGS: Record<string, string> = {
   redis: 'redis',
   topk_cache: 'redis',
+  memcached: 'memcached',
   nginx_lb: 'nginx',
   cdn: 'cloudflare',
   dns_resolver: 'cloudflare',
+  geodns: 'cloudflare',
   kafka: 'apachekafka',
+  rabbitmq: 'rabbitmq',
   dlq_retry: 'rabbitmq',
   read_replica: 'postgresql',
+  postgres_sql: 'postgresql',
   sharded_mysql: 'postgresql',
+  mongodb: 'mongodb',
+  neo4j_graph: 'neo4j',
+  cassandra: 'apachecassandra',
+  dynamodb: 'amazondynamodb',
   auto_scaling: 'kubernetes',
   k8s_hpa: 'kubernetes',
   block_server: 'amazons3',
   sla_monitor: 'prometheus',
   api_contract: 'openapiinitiative',
   api_gateway: 'envoyproxy',
+  maglev_lb: 'google',
   apns_fcm_worker: 'firebase',
   websocket_gw: 'socketdotio',
   delta_sync: 'googledrive',
   abr_hls: 'youtube',
   quorum_consensus: 'apachecassandra',
+  zookeeper: 'apachezookeeper',
   multi_dc: 'googlecloud',
 };
 
@@ -74,6 +84,21 @@ const ART_BG: Record<string, string> = {
   auto_scaling: 'linear-gradient(145deg, #326ce5, #1e3a8a)',
   k8s_hpa: 'linear-gradient(145deg, #326ce5, #6d28d9)',
   multi_dc: 'linear-gradient(145deg, #facc15, #ea580c)',
+  browser_cache: 'linear-gradient(145deg, #38bdf8, #0369a1)',
+  memcached: 'linear-gradient(145deg, #10b981, #047857)',
+  postgres_sql: 'linear-gradient(145deg, #336791, #1e3a8a)',
+  mongodb: 'linear-gradient(145deg, #47a248, #166534)',
+  neo4j_graph: 'linear-gradient(145deg, #008cc1, #1e3a8a)',
+  cassandra: 'linear-gradient(145deg, #1287b1, #0c4a6e)',
+  dynamodb: 'linear-gradient(145deg, #4053d6, #1e1b4b)',
+  geodns: 'linear-gradient(145deg, #f38020, #9a3412)',
+  maglev_lb: 'linear-gradient(145deg, #4285f4, #1e3a8a)',
+  rabbitmq: 'linear-gradient(145deg, #ff6600, #9a3412)',
+  fixed_window: 'linear-gradient(145deg, #64748b, #1e293b)',
+  leaking_bucket: 'linear-gradient(145deg, #0ea5e9, #1e3a8a)',
+  gossip_protocol: 'linear-gradient(145deg, #a855f7, #581c87)',
+  merkle_tree: 'linear-gradient(145deg, #14b8a6, #115e59)',
+  zookeeper: 'linear-gradient(145deg, #f59e0b, #78350f)',
   kafka: 'linear-gradient(145deg, #475569, #0f172a)',
   stateless_web: 'linear-gradient(145deg, #38bdf8, #1d4ed8)',
   nginx_lb: 'linear-gradient(145deg, #009639, #065f46)',
@@ -139,6 +164,21 @@ export const CardArt: React.FC<Props> = ({ card, size = 32 }) => {
       case 'auto_scaling': return <TrendingUp {...p} />;
       case 'k8s_hpa': return <Sparkles {...p} />;
       case 'multi_dc': return <Globe {...p} />;
+      case 'browser_cache': return <HardDrive {...p} />;
+      case 'memcached': return <Zap {...p} />;
+      case 'postgres_sql': return <Database {...p} />;
+      case 'mongodb': return <Box {...p} />;
+      case 'neo4j_graph': return <GitFork {...p} />;
+      case 'cassandra': return <Database {...p} />;
+      case 'dynamodb': return <KeyRound {...p} />;
+      case 'geodns': return <Globe {...p} />;
+      case 'maglev_lb': return <Split {...p} />;
+      case 'rabbitmq': return <Send {...p} />;
+      case 'fixed_window': return <Timer {...p} />;
+      case 'leaking_bucket': return <Activity {...p} />;
+      case 'gossip_protocol': return <MessageSquare {...p} />;
+      case 'merkle_tree': return <Network {...p} />;
+      case 'zookeeper': return <Shield {...p} />;
       case 'kafka':
       case 'hinted_handoff':
       case 'dlq_retry': return <Layers {...p} />;

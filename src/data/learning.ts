@@ -607,6 +607,82 @@ export const CARD_KNOWLEDGE: Record<string, CardKnowledge> = {
     tradeOff: '建置成本極高，且跨洋光纖延遲讓強一致性變得非常困難。',
     realWorld: 'Google Cloud Spanner / Netflix Multi-Region',
   },
+  // === Expanded Card Pool Real-World Knowledge ===
+  browser_cache: {
+    painPoint: '將靜態資源直接緩存在用戶端瀏覽器，重複訪問完全零網路請求。',
+    tradeOff: '無法跨用戶共享快取，且發版時需靠檔名 Hash 或 Cache-Control 避免舊版殘留。',
+    realWorld: 'Chrome HTTP Cache / GitHub 靜態資源長效快取',
+  },
+  memcached: {
+    painPoint: '極簡多執行緒純記憶體 KV 快取，單機高併發讀取效能極致穩定。',
+    tradeOff: '不支援複雜資料結構、持久化與主從複製，故障後需重新預熱。',
+    realWorld: 'Facebook Memcached 架構 / Wikipedia / Etsy',
+  },
+  postgres_sql: {
+    painPoint: '提供完整 ACID 交易、強大索引與 SQL 查詢，是絕大多數系統的主力資料庫。',
+    tradeOff: '單機寫入擴展受限，資料量達數十 TB 時需規劃讀寫分離或分片。',
+    realWorld: 'Instagram / GitLab / Figma 核心資料庫',
+  },
+  mongodb: {
+    painPoint: '以 JSON Document 靈活儲存非結構化與巢狀資料，加速功能迭代。',
+    tradeOff: '跨集合分散式交易開銷較大，且不適合多層複雜關聯 Join。',
+    realWorld: 'Adobe / Coinbase / Forbes 內容儲存',
+  },
+  neo4j_graph: {
+    painPoint: '原生圖資料庫用指標遍歷關係，好友推薦與二度人脈查詢達毫秒級。',
+    tradeOff: '水平分片難度遠高於關聯式或 KV 儲存，通常只負責關係查詢子系統。',
+    realWorld: 'LinkedIn 社交圖譜 / Uber 詐欺偵測 / eBay',
+  },
+  cassandra: {
+    painPoint: '無單點主從的 AP 寬列儲存，極適合海量時序與寫多讀少的工作負載。',
+    tradeOff: '不支援 Join 與強一致跨行交易，查詢模式必須在建表前決定。',
+    realWorld: 'Discord 聊天訊息儲存 / Apple / Netflix',
+  },
+  dynamodb: {
+    painPoint: '全託管 Serverless 鍵值資料庫，提供可預期的個位數毫秒讀寫延遲。',
+    tradeOff: '熱點 Partition Key 仍會觸發節流，且大量掃表查詢帳單極高。',
+    realWorld: 'Amazon Prime Day / Duolingo / Lyft',
+  },
+  geodns: {
+    painPoint: '依據用戶來源 IP 地理位置回傳最近機房 IP，大幅縮短跨洋往返延遲。',
+    tradeOff: '受用戶本機 DNS TTL 影響，機房故障切換並非即時生效。',
+    realWorld: 'Cloudflare GeoDNS / AWS Route 53 Latency Routing',
+  },
+  maglev_lb: {
+    painPoint: '以一致性雜湊在軟體層實作超高速 L4 封包轉發，取代昂貴硬體負載均衡。',
+    tradeOff: '僅處理傳輸層（L4），無法依 HTTP URL 路徑或 Cookie 做細粒度路由。',
+    realWorld: 'Google Maglev / Cloudflare Unimog',
+  },
+  rabbitmq: {
+    painPoint: '支援靈活 Exchange/Routing 規則與確認重試的輕量企業級訊息佇列。',
+    tradeOff: '超高吞吐與長天期事件回溯能力不如 Apache Kafka。',
+    realWorld: 'Reddit / Shopify / Robinhood 任務佇列',
+  },
+  fixed_window: {
+    painPoint: '每個時間區間只維護一個整數計數器，記憶體開銷極低且實作最簡單。',
+    tradeOff: '存在跨視窗邊界雙倍流量暴衝（Edge Spike）的先天漏洞。',
+    realWorld: '早期 REST API 簡易計數限流',
+  },
+  leaking_bucket: {
+    painPoint: '以 FIFO 佇列與固定速率漏出請求，讓下游服務永遠維持平穩負載。',
+    tradeOff: '無法容許短暫合法的突發流量，排隊過滿時舊請求會被直接丟棄。',
+    realWorld: 'Shopify API 速率控制 / NGINX limit_req',
+  },
+  gossip_protocol: {
+    painPoint: '各節點隨機與鄰居交換成員狀態，無中心協調者即可自動偵測故障。',
+    tradeOff: '狀態收斂屬最終一致性，叢集越大傳播延遲越久。',
+    realWorld: 'Apache Cassandra / Consul / HashiCorp Serf',
+  },
+  merkle_tree: {
+    painPoint: '透過分層雜湊樹快速比對兩台副本差異，只需傳輸不一致的葉節點區塊。',
+    tradeOff: '資料變動頻繁時，重新計算整棵樹的雜湊根仍有 CPU 開銷。',
+    realWorld: 'Amazon Dynamo 反熵修復 / Git / Bitcoin',
+  },
+  zookeeper: {
+    painPoint: '提供分散式鎖、選主、組態管理與成員清單，確保叢集控制面強一致性。',
+    tradeOff: '寫入吞吐有限且維運門檻高，不適合用來儲存大量業務資料。',
+    realWorld: '早期 Apache Kafka / Hadoop HBase / ClickHouse',
+  },
   // === Boss Disaster & Traffic Cards (every single card grounded in real incidents/products) ===
   thundering_herd: {
     painPoint: '大量快取同時失效或斷線重連時，請求如牛群同時衝垮後端資料庫。',
