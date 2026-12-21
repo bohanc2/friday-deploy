@@ -499,10 +499,18 @@ export interface BlueprintEdge {
   label?: string;
 }
 
+export type IncidentVisualType =
+  | 'TRAFFIC_FLOOD'
+  | 'HOTKEY_EXPLOSION'
+  | 'SPLIT_BRAIN'
+  | 'DATA_BOTTLENECK'
+  | 'SCOPE_CHAOS';
+
 export interface BlueprintStoryIncident {
   title: string;
   narration: string;
   realWorldCase: string;
+  visualType: IncidentVisualType;
 }
 
 export interface BlueprintStoryStep {

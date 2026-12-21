@@ -845,6 +845,7 @@ export const CHAPTER_BLUEPRINTS: Record<StageNumber, ChapterBlueprint> = {
     story: {
       incident: {
         title: 'Fail Whale 宕機鯨魚降臨',
+        visualType: 'TRAFFIC_FLOOD',
         narration: '你的爆紅產品只有一台伺服器，週五晚上流量暴漲 10 倍，CPU 噴煙、網站只剩一隻藍色鯨魚在安慰用戶。',
         realWorldCase: '2008 年 Twitter 暴紅期著名的「Fail Whale」頻頻宕機事件',
       },
@@ -894,6 +895,7 @@ export const CHAPTER_BLUEPRINTS: Record<StageNumber, ChapterBlueprint> = {
     story: {
       incident: {
         title: '用「感覺」估容量的慘劇',
+        visualType: 'SCOPE_CHAOS',
         narration: 'PM 說「大概沒多少人用吧」，上線當天尖峰直接是平均的 5 倍，硬碟爆滿、帳單直接飆破季度預算。',
         realWorldCase: '2016 年 Pokémon GO 上線初期低估實際湧入人數達 50 倍（Google 協助救急擴容）',
       },
@@ -942,6 +944,7 @@ export const CHAPTER_BLUEPRINTS: Record<StageNumber, ChapterBlueprint> = {
     story: {
       incident: {
         title: '沒問需求就開幹的專案灾难',
+        visualType: 'SCOPE_CHAOS',
         narration: '開會五分鐘就急著寫微服務，做到第三個月才發現大家以為的需求跟 SLA 目標完全不一樣。',
         realWorldCase: '2012 年 Knight Capital 軟體部署缺乏核對與監控，45 分鐘內蒸發 4.4 億美元',
       },
@@ -992,6 +995,7 @@ export const CHAPTER_BLUEPRINTS: Record<StageNumber, ChapterBlueprint> = {
     story: {
       incident: {
         title: '爬蟲與突發流量把 API 灌爆',
+        visualType: 'TRAFFIC_FLOOD',
         narration: '沒有設限流閘道，半夜一支失控爬蟲每秒轟炸 5,000 次，後端伺服器與雲端帳單雙雙起火。',
         realWorldCase: '2016 年 Dyn DNS 大規模流量洪峰與大型電商搶購無上限重試雪崩',
       },
@@ -1040,6 +1044,7 @@ export const CHAPTER_BLUEPRINTS: Record<StageNumber, ChapterBlueprint> = {
     story: {
       incident: {
         title: '拔掉一台快取機引發全站雪崩',
+        visualType: 'HOTKEY_EXPLOSION',
         narration: '原本用簡單的 hash(key) % N 分流，結果死掉 1 台節點害 80% 快取鍵值大洗牌，資料庫直接當場陣亡。',
         realWorldCase: '早期電商與大型快取叢集擴縮容時因取模重雜湊引發的集體 Cache Miss',
       },
@@ -1091,6 +1096,7 @@ export const CHAPTER_BLUEPRINTS: Record<StageNumber, ChapterBlueprint> = {
     story: {
       incident: {
         title: '43 秒斷線引發的腦裂噩夢',
+        visualType: 'SPLIT_BRAIN',
         narration: '跨機房光纖突然斷線，兩邊機房各自以為自己是老大並瘋狂覆寫資料，合併時衝突多到工程師想辭職。',
         realWorldCase: '2018 年 GitHub 跨美東光纖中斷引發的 MySQL 網路分區與腦裂故障',
       },
@@ -1139,6 +1145,7 @@ export const CHAPTER_BLUEPRINTS: Record<StageNumber, ChapterBlueprint> = {
     story: {
       incident: {
         title: '自增主鍵鎖死與時鐘倒退撞號',
+        visualType: 'SPLIT_BRAIN',
         narration: '單一 DB 自增 ID 成為全站寫入瓶頸；改用隨機 UUID 又把 B+Tree 索引寫碎到查詢慢如蝸牛。',
         realWorldCase: '2010 年 Twitter 放棄 MySQL 自增序列、轉而開源 Snowflake ID 的架構演進',
       },
@@ -1190,6 +1197,7 @@ export const CHAPTER_BLUEPRINTS: Record<StageNumber, ChapterBlueprint> = {
     story: {
       incident: {
         title: '不存在的短碼穿透打穿資料庫',
+        visualType: 'DATA_BOTTLENECK',
         narration: '駭客亂猜十萬個假短網址，Redis 每次都 Miss 只好回頭猛查資料庫，連帶著正常用戶全部轉圈圈。',
         realWorldCase: 'Bitly 與大型短網址平台防範快取穿透與雜湊碰撞的實戰設計',
       },
@@ -1240,6 +1248,7 @@ export const CHAPTER_BLUEPRINTS: Record<StageNumber, ChapterBlueprint> = {
     story: {
       incident: {
         title: '爬蟲跌進無限日曆迴圈被全網封鎖',
+        visualType: 'DATA_BOTTLENECK',
         narration: '沒做好去重與禮貌排程，爬蟲把某個小網站的動態日曆一路爬到西元 9999 年，對方管理員氣到封你 IP。',
         realWorldCase: '搜尋引擎業界經典的「Spider Trap（爬蟲陷阱）」與禮貌政策設計課題',
       },
@@ -1290,6 +1299,7 @@ export const CHAPTER_BLUEPRINTS: Record<StageNumber, ChapterBlueprint> = {
     story: {
       incident: {
         title: '行銷一鍵群發百萬通知直接癱瘓',
+        visualType: 'DATA_BOTTLENECK',
         narration: '雙 12 促銷同步呼叫推播供應商，結果外部 API 一抖動，整套下單服務跟著卡死，還有人凌晨收到五封重複簡訊。',
         realWorldCase: '2018 年夏威夷誤發飛彈警報與大型平台通知重試風暴事故',
       },
@@ -1339,6 +1349,7 @@ export const CHAPTER_BLUEPRINTS: Record<StageNumber, ChapterBlueprint> = {
     story: {
       incident: {
         title: '頂流發一篇自拍，動態牆當場炸裂',
+        visualType: 'HOTKEY_EXPLOSION',
         narration: '擁有八千萬粉絲的巨星突然官宣，純推模式試圖瞬間寫入八千萬個信箱快取，佇列延遲暴衝到 30 分鐘。',
         realWorldCase: 'Taylor Swift 巡演搶票癱瘓與微博頂流官宣「熱點 Key」宕機事故',
       },
@@ -1389,6 +1400,7 @@ export const CHAPTER_BLUEPRINTS: Record<StageNumber, ChapterBlueprint> = {
     story: {
       incident: {
         title: '十萬條半開殭屍連線榨乾系統資源',
+        visualType: 'SPLIT_BRAIN',
         narration: '早期用短輪詢狂敲伺服器把頻寬燒光，換成長連線後又忘了偵測斷線，File Descriptor 歸零整台當機。',
         realWorldCase: 'Discord 演進至千萬並行連線與 WhatsApp 單機百萬長連線優化實錄',
       },
@@ -1439,6 +1451,7 @@ export const CHAPTER_BLUEPRINTS: Record<StageNumber, ChapterBlueprint> = {
     story: {
       incident: {
         title: '每敲一個字就做全表 LIKE 查詢',
+        visualType: 'HOTKEY_EXPLOSION',
         narration: '用戶打「iphone」發了 6 次 SQL 模糊搜尋，瞬間把資料庫掃到 100% CPU，推薦詞都打完字了才慢吞吞跳出來。',
         realWorldCase: 'Google Search 每秒百萬級 Instant Autocomplete 前綴檢索架構演進',
       },
@@ -1489,6 +1502,7 @@ export const CHAPTER_BLUEPRINTS: Record<StageNumber, ChapterBlueprint> = {
     story: {
       incident: {
         title: '直推 4K 原檔把頻寬帳單燒爆',
+        visualType: 'DATA_BOTTLENECK',
         narration: '早期直接把 2GB 原片塞給每位手機觀眾，不只捷運上卡成 PPT，月底雲端出口流量帳單還嚇壞整間公司。',
         realWorldCase: 'Netflix Open Connect 與 YouTube 早期全球頻寬優化實戰',
       },
@@ -1539,6 +1553,7 @@ export const CHAPTER_BLUEPRINTS: Record<StageNumber, ChapterBlueprint> = {
     story: {
       incident: {
         title: '改一個錯字卻重傳 2GB 大簡報',
+        visualType: 'TRAFFIC_FLOOD',
         narration: '兩台筆電同時編輯大檔並整包覆寫，頻寬直接塞滿，還不小心把同事熬夜做完的投影片覆蓋掉。',
         realWorldCase: 'Dropbox 早期靠區塊級 Delta Sync 與 S3 架構突破千萬同步用戶的關鍵技術',
       },
@@ -1590,6 +1605,7 @@ export const CHAPTER_BLUEPRINTS: Record<StageNumber, ChapterBlueprint> = {
     story: {
       incident: {
         title: '複合型黑五全站終極大考',
+        visualType: 'SCOPE_CHAOS',
         narration: '整點限時搶購、跨區光纖斷線、名人轉發與 DDoS 同時報到，過去單一招式根本擋不住這場完美風暴。',
         realWorldCase: '2021 年 AWS us-east-1 區域故障與全球雙 11 百萬 QPS 跨區容災實戰',
       },
