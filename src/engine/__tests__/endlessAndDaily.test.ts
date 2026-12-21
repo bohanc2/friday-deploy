@@ -50,10 +50,10 @@ describe('Endless IPO & Daily P0 Incident Modes', () => {
     expect(ENDLESS_STARTER_DECK.length).toBe(10);
     expect(run.hand.length + run.deck.length).toBe(10);
 
-    // Wave 1 reward: pick a card -> goes straight to Wave 2 and heals SLA +25
+    // Wave 1 reward: pick a card -> goes straight to Wave 2 and heals SLA +15 (30% of 50)
     run = {
       ...run,
-      sla: 40,
+      sla: 20,
       screen: 'ENDLESS_REWARD',
       phase: 'GAME_OVER',
       endlessRun: {
@@ -68,12 +68,12 @@ describe('Endless IPO & Daily P0 Incident Modes', () => {
     expect(w2.screen).toBe('COMBAT');
     expect(w2.endlessRun?.wave).toBe(2);
     expect(w2.endlessRun?.runDeckIds.length).toBe(11);
-    expect(w2.sla).toBe(65); // 40 + 25
+    expect(w2.sla).toBe(35); // 20 + 15
 
     // Even Wave 2 reward: pick card, then pick relic (`aws_free_tier`) -> Wave 3 starts with +1 mana!
     let w2Reward = {
       ...w2,
-      sla: 50,
+      sla: 25,
       screen: 'ENDLESS_REWARD' as const,
       phase: 'GAME_OVER' as const,
       endlessRun: {
@@ -104,7 +104,7 @@ describe('Endless IPO & Daily P0 Incident Modes', () => {
     expect(w3.endlessRun?.wave).toBe(3);
     expect(w3.endlessRun?.relics).toContain('aws_free_tier');
     expect(w3.mana).toBe(3); // base 2 + 1 from aws_free_tier
-    expect(w3.sla).toBe(75); // 50 + 25
+    expect(w3.sla).toBe(40); // 25 + 15
 
     // Verify senior_dba (+2 DEF on DATABASE) and pagerduty_alerts (-2 Debt damage)
     let relicTest = advanceEndlessToNextWave(
@@ -120,7 +120,7 @@ describe('Endless IPO & Daily P0 Incident Modes', () => {
     expect(relicTest.hand.length).toBe(5); // 4 base + 1 chaos_engineering
     relicTest = {
       ...relicTest,
-      sla: 80,
+      sla: 40,
       mana: 10,
       hand: [
         { ...PLAYER_CARD_CATALOG.postgres_sql, instanceId: 'pg_rel' },
@@ -132,8 +132,8 @@ describe('Endless IPO & Daily P0 Incident Modes', () => {
     expect(relicTest.board[0].def).toBe(PLAYER_CARD_CATALOG.postgres_sql.def + 2);
     expect(relicTest.board[1].def).toBe(PLAYER_CARD_CATALOG.read_replica.def + 2);
     const afterEnd = startEndTurn(relicTest);
-    // Debt normally deals 4, reduced by 2 via pagerduty_alerts -> 2!
-    expect(afterEnd.sla).toBe(78);
+    // Debt normally deals 3, reduced by 2 via pagerduty_alerts -> 1!
+    expect(afterEnd.sla).toBe(39);
 
     // FinOps discount relic test (-1 on cost >= 4)
     const discountState = {
@@ -184,7 +184,8 @@ describe('Endless IPO & Daily P0 Incident Modes', () => {
       ...base,
       mode: 'DAILY' as const,
       turn: 4,
-      sla: 100,
+      sla: 50,
+      maxSla: 50,
       matchStats: {
         ...base.matchStats,
         totalBudgetSpent: 16,
@@ -199,7 +200,7 @@ describe('Endless IPO & Daily P0 Incident Modes', () => {
     expect(determineDailyTitle(finished)).toBe('五個九守護者');
     const report = buildDailyShareReport(finished, '2026-12-20');
     expect(report).toContain('🔥 Friday Deploy Daily #2026-12-20');
-    expect(report).toContain('SLA: 100/100 | 💰 總花費: $16 | ⏱️ 4 回合解決');
+    expect(report).toContain('SLA: 50/50 | 💰 總花費: $16 | ⏱️ 4 回合解決');
     expect(report).toContain('🟦CDN ➔ 🟨LB ➔ 🟥Redis ➔ 🟩Kafka');
     expect(report).toContain('🏆 稱號：五個九守護者');
     expect(report).toContain('https://bohanc2.github.io/friday-deploy/');

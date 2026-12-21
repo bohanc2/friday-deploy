@@ -294,10 +294,10 @@ describe('Friday Deploy 16-Stage Engine & Deadlock Regression Tests', () => {
     };
     expect(getEffectiveCardCost(withCombo, autoCard)).toBe(3);
 
-    // Combo 4: WebSocket + Heartbeat -> +2 SLA at end of turn
+    // Combo 4: WebSocket + Heartbeat -> +2 SLA at end of turn (capped at maxSla 50)
     const wsState: GameState = {
       ...s1,
-      sla: 80,
+      sla: 40,
       board: [
         {
           ...withCombo.board[0],
@@ -312,7 +312,7 @@ describe('Friday Deploy 16-Stage Engine & Deadlock Regression Tests', () => {
       ],
     };
     const afterEnd = startEndTurn(wsState);
-    expect(afterEnd.sla).toBe(82);
+    expect(afterEnd.sla).toBe(42);
   });
 
   it('transitions cleanly back to PLAYER_TURN when enemy has empty hand and 0 mana', () => {
@@ -520,11 +520,11 @@ describe('Friday Deploy 16-Stage Engine & Deadlock Regression Tests', () => {
     }
   });
 
-  it('triggers escalating Fatigue damage (5, 10, 15...) when Player or Boss deck is empty', () => {
+  it('triggers escalating Fatigue damage (3, 6, 9...) when Player or Boss deck is empty', () => {
     let state = createInitialState(1, 42, true);
     state = {
       ...state,
-      sla: 100,
+      sla: 50,
       deck: [],
       hand: [],
       fatigueCount: 0,
@@ -538,24 +538,24 @@ describe('Friday Deploy 16-Stage Engine & Deadlock Regression Tests', () => {
       },
     };
 
-    // Turn 1 -> 2: Boss fatigues for 5 (40->35), Player fatigues for 5 (100->95)
+    // Turn 1 -> 2: Boss fatigues for 3 (40->37), Player fatigues for 3 (50->47)
     state = resolveFullEnemyTurn(state);
     expect(state.boss.fatigueCount).toBe(1);
-    expect(state.boss.hp).toBe(35);
+    expect(state.boss.hp).toBe(37);
     expect(state.fatigueCount).toBe(1);
-    expect(state.sla).toBe(95);
+    expect(state.sla).toBe(47);
 
-    // Turn 2 -> 3: Boss fatigues for 10 (35->25), Player fatigues for 10 (95->85)
+    // Turn 2 -> 3: Boss fatigues for 6 (37->31), Player fatigues for 6 (47->41)
     state = resolveFullEnemyTurn(state);
     expect(state.boss.fatigueCount).toBe(2);
-    expect(state.boss.hp).toBe(25);
+    expect(state.boss.hp).toBe(31);
     expect(state.fatigueCount).toBe(2);
-    expect(state.sla).toBe(85);
+    expect(state.sla).toBe(41);
 
-    // Turn 3 -> 4: Boss fatigues for 15 (25->10), Player fatigues for 15 (85->70)
+    // Turn 3 -> 4: Boss fatigues for 9 (31->22), Player fatigues for 9 (41->32)
     state = resolveFullEnemyTurn(state);
-    expect(state.boss.hp).toBe(10);
-    expect(state.sla).toBe(70);
+    expect(state.boss.hp).toBe(22);
+    expect(state.sla).toBe(32);
   });
 
   it('enforces realistic cloud/architecture costs across low, mid, and high tiers', () => {
@@ -754,7 +754,8 @@ describe('Friday Deploy 16-Stage Engine & Deadlock Regression Tests', () => {
       board: state.board.map((u) => ({ ...u, canAttack: true, attacksLeft: 1 })),
     };
     state = executeUnitAttack(state, 'lb_log', 'BOSS');
-    expect(state.battleLog.some((e) => e.actor === 'PLAYER' && e.actionType === 'ATTACK' && e.resultText.includes('Boss -4'))).toBe(true);
+    // Rebalanced Nginx LB base ATK 1 + Scale Up +2 = 3
+    expect(state.battleLog.some((e) => e.actor === 'PLAYER' && e.actionType === 'ATTACK' && e.resultText.includes('Boss -3'))).toBe(true);
 
     // End turn -> Boss fatigues, plays Bot Crawler, Player fatigues
     state = resolveFullEnemyTurn(state);

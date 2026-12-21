@@ -155,18 +155,18 @@ describe('Balatro Architecture Chain & Marvel Snap 99.999% SLA Mechanics', () =>
     expect(pledged.slaPledgeBossBuffed).toBe(false);
     expect(canSignSlaPledge(pledged)).toBe(false); // once per match
 
-    // Drop SLA below 30 via Debt at end of turn -> Circuit Breaker MUST NOT trigger
+    // Drop SLA below 15 via Debt at end of turn -> Circuit Breaker MUST NOT trigger
     pledged = {
       ...pledged,
-      sla: 28,
+      sla: 14,
       circuitBreakerTriggered: false,
       board: [
-        { ...makeUnit('rr', 'read_replica', 6, 4), keyword: 'Debt' },
+        { ...makeUnit('rr', 'read_replica', 4, 2), keyword: 'Debt' },
       ],
     };
     const afterDebt = startEndTurn(pledged);
     expect(afterDebt.circuitBreakerTriggered).toBe(false);
-    expect(afterDebt.sla).toBe(24);
+    expect(afterDebt.sla).toBe(11); // 14 - 3 debt
 
     // Case B: Signed AFTER Circuit Breaker already fired -> Boss units gain +1 ATK
     const postCb = {

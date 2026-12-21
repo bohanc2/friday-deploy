@@ -204,6 +204,6 @@ describe('Hidden Achievements System', () => {
 
     state = startEndTurn(state);
     expect(state.matchStats.autoScaleTriggers).toBe(1);
-    expect(state.matchStats.debtDamageTaken).toBe(4);
+    expect(state.matchStats.debtDamageTaken).toBe(3);
   });
 });
