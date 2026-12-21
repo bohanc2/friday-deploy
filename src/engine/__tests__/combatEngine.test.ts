@@ -188,6 +188,31 @@ describe('Friday Deploy 16-Stage Engine & Deadlock Regression Tests', () => {
       }
     }
 
+    // Ensure all 16 chapter blueprints contain complete 3-act stories referencing real node IDs & edges
+    for (let s = 1; s <= 16; s++) {
+      const bp = CHAPTER_BLUEPRINTS[s as StageNumber];
+      expect(bp.story, `Stage ${s} blueprint missing story`).toBeDefined();
+      const story = bp.story!;
+      expect(story.incident.title.length).toBeGreaterThan(3);
+      expect(story.incident.realWorldCase.length).toBeGreaterThan(6);
+      expect(story.incident.narration.length).toBeGreaterThan(10);
+      expect(story.resolutionSteps.length).toBeGreaterThanOrEqual(2);
+      expect(story.aftermath.narration.length).toBeGreaterThan(10);
+      expect(story.aftermath.industryResult.length).toBeGreaterThan(6);
+
+      const nodeIds = new Set(bp.nodes.map((n) => n.id));
+      const edgeKeys = new Set(bp.edges.map((e) => `${e.from}->${e.to}`));
+      for (const step of story.resolutionSteps) {
+        expect(step.highlightNodeIds.length).toBeGreaterThanOrEqual(1);
+        for (const nid of step.highlightNodeIds) {
+          expect(nodeIds.has(nid), `Stage ${s} story references invalid nodeId "${nid}"`).toBe(true);
+        }
+        for (const ek of step.highlightEdgeIds) {
+          expect(edgeKeys.has(ek), `Stage ${s} story references invalid edgeKey "${ek}"`).toBe(true);
+        }
+      }
+    }
+
     // Ch. 1 Vertical Scaling: Turn 1 +1 coin (2->3), cap 8
     const s1 = applySpecDecision(openSpecSelect(createInitialState(1, 42)), 'CH1_VERTICAL');
     expect(s1.screen).toBe('COMBAT');

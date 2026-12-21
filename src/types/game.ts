@@ -452,12 +452,38 @@ export interface BlueprintEdge {
   label?: string;
 }
 
+export interface BlueprintStoryIncident {
+  title: string;
+  narration: string;
+  realWorldCase: string;
+}
+
+export interface BlueprintStoryStep {
+  title: string;
+  narration: string;
+  highlightNodeIds: string[];
+  highlightEdgeIds: string[];
+}
+
+export interface BlueprintStoryAftermath {
+  statusLabel: string;
+  narration: string;
+  industryResult: string;
+}
+
+export interface BlueprintStory {
+  incident: BlueprintStoryIncident;
+  resolutionSteps: BlueprintStoryStep[];
+  aftermath: BlueprintStoryAftermath;
+}
+
 export interface ChapterBlueprint {
   stage: StageNumber;
   chapter: string;
   title: string;
   nodes: BlueprintNode[];
   edges: BlueprintEdge[];
+  story?: BlueprintStory;
 }
 
 export type BattleLogActor = 'PLAYER' | 'BOSS' | 'SYSTEM';
