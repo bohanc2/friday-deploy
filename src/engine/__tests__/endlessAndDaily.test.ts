@@ -189,6 +189,7 @@ describe('Endless IPO & Daily P0 Incident Modes', () => {
       matchStats: {
         ...base.matchStats,
         totalBudgetSpent: 16,
+        maxChainLength: 4,
         bestChainNames: [
           { templateId: 'cdn', name: 'Cloudflare CDN', tier: 1 },
           { templateId: 'nginx_lb', name: 'Nginx LB', tier: 2 },
@@ -202,6 +203,7 @@ describe('Endless IPO & Daily P0 Incident Modes', () => {
     expect(report).toContain('🔥 Friday Deploy Daily #2026-12-20');
     expect(report).toContain('SLA: 50/50 | 💰 總花費: $16 | ⏱️ 4 回合解決');
     expect(report).toContain('🟦CDN ➔ 🟨LB ➔ 🟥Redis ➔ 🟩Kafka');
+    expect(report).toContain('🏅 評級：S (100分)');
     expect(report).toContain('🏆 稱號：五個九守護者');
     expect(report).toContain('https://bohanc2.github.io/friday-deploy/');
   });
