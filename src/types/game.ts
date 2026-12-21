@@ -364,6 +364,29 @@ export interface ChapterBlueprint {
   edges: BlueprintEdge[];
 }
 
+export type BattleLogActor = 'PLAYER' | 'BOSS' | 'SYSTEM';
+
+export type BattleLogActionType =
+  | 'PLAY_CARD'
+  | 'ATTACK'
+  | 'SPELL'
+  | 'SCALE_UP'
+  | 'COMBO'
+  | 'FATIGUE'
+  | 'CIRCUIT_BREAKER';
+
+export interface BattleLogEntry {
+  id: string;
+  turn: number;
+  actor: BattleLogActor;
+  actionType: BattleLogActionType;
+  sourceName: string;
+  sourceTemplateId?: string;
+  targetName?: string;
+  targetTemplateId?: string;
+  resultText: string;
+}
+
 export interface MatchStats {
   maxPlayerBoardCount: number;
   usedScaleUp: boolean;
@@ -415,5 +438,7 @@ export interface GameState {
   actionTags: BattleActionTag[];
   /** Per-match telemetry for evaluating Hidden Achievements */
   matchStats: MatchStats;
+  /** Turn-by-turn combat history rendered in the left HistoryBar */
+  battleLog: BattleLogEntry[];
   nextId: number;
 }

@@ -7,6 +7,7 @@ import {
 import { STAGE_SPEC_DECISIONS, SYNERGY_DEFS } from '../data/learning';
 import {
   BattleActionTag,
+  BattleLogEntry,
   BoardUnit,
   CardDef,
   CardInstance,
@@ -50,6 +51,75 @@ function makeCardInstance(
 
 function addTag(tags: BattleActionTag[], tag: BattleActionTag): BattleActionTag[] {
   return tags.includes(tag) ? tags : [...tags, tag];
+}
+
+function appendLog(
+  log: BattleLogEntry[],
+  entry: Omit<BattleLogEntry, 'id'>,
+  nextIdRef: { value: number }
+): BattleLogEntry[] {
+  const next = [...log, { ...entry, id: `log_${nextIdRef.value++}` }];
+  return next.length > 60 ? next.slice(next.length - 60) : next;
+}
+
+function appendSystemLogs(
+  log: BattleLogEntry[],
+  turn: number,
+  events: CombatEvent[],
+  nextIdRef: { value: number }
+): BattleLogEntry[] {
+  let nextLog = log;
+  for (const evt of events) {
+    if (evt.type === 'SYNERGY_TRIGGERED' && evt.text) {
+      nextLog = appendLog(
+        nextLog,
+        {
+          turn,
+          actor: 'SYSTEM',
+          actionType: 'COMBO',
+          sourceName: evt.text,
+          resultText: evt.text,
+        },
+        nextIdRef
+      );
+    } else if (evt.type === 'CIRCUIT_BREAKER') {
+      nextLog = appendLog(
+        nextLog,
+        {
+          turn,
+          actor: 'SYSTEM',
+          actionType: 'CIRCUIT_BREAKER',
+          sourceName: '熔斷保護',
+          targetName: 'SLA (<30)',
+          resultText: '抽 2 牌 +2 金幣',
+        },
+        nextIdRef
+      );
+    } else if (evt.type === 'FATIGUE_DAMAGE') {
+      const isBoss = evt.targetId === 'BOSS';
+      nextLog = appendLog(
+        nextLog,
+        {
+          turn,
+          actor: isBoss ? 'BOSS' : 'PLAYER',
+          actionType: 'FATIGUE',
+          sourceName: isBoss ? '敵方牌庫耗盡' : '我方牌庫耗盡',
+          targetName: isBoss ? 'Boss HP' : 'SLA',
+          resultText: isBoss ? `Boss -${evt.value ?? 0} HP` : `SLA -${evt.value ?? 0}`,
+        },
+        nextIdRef
+      );
+    }
+  }
+  return nextLog;
+}
+
+function formatHitSummary(name: string, calc: SingleHitCalc): string {
+  if (calc.shieldBreaks) return `${name} 破盾`;
+  if (calc.reborns) return `${name} 多活復活`;
+  if (calc.dies) return `${name} 陣亡`;
+  if (calc.blocked) return `${name} 限流 ${calc.damageTaken}`;
+  return `${name} -${calc.damageTaken}`;
 }
 
 function liveUnits(units: BoardUnit[]): BoardUnit[] {
@@ -555,6 +625,7 @@ export function createInitialState(
       survivedThunderingHerd: false,
       blockedEdgeSpikeDualLimit: false,
     },
+    battleLog: [],
     nextId,
   };
 }
@@ -813,6 +884,21 @@ export function playCard(state: GameState, cardInstanceId: string): GameState {
     nextIdRef
   );
 
+  const nextLogBase = appendLog(
+    state.battleLog,
+    {
+      turn: state.turn,
+      actor: 'PLAYER',
+      actionType: card.kind === 'SPELL' ? 'SPELL' : 'PLAY_CARD',
+      sourceName: card.name,
+      sourceTemplateId: card.templateId,
+      targetName: card.kind === 'SPELL' ? '戰場' : '我方場地',
+      resultText: card.kind === 'SPELL' ? card.shortHint : `部署 ${card.atk}/${card.def}`,
+    },
+    nextIdRef
+  );
+  const nextBattleLog = appendSystemLogs(nextLogBase, state.turn, events, nextIdRef);
+
   if (cbAfterPlay.sla <= 0) {
     return {
       ...state,
@@ -831,6 +917,7 @@ export function playCard(state: GameState, cardInstanceId: string): GameState {
       selectedAttackerId: null,
       pendingEvents: events,
       actionTags: cbAfterPlay.actionTags,
+      battleLog: nextBattleLog,
       nextId: nextIdRef.value,
     };
   }
@@ -851,6 +938,7 @@ export function playCard(state: GameState, cardInstanceId: string): GameState {
     selectedAttackerId: null,
     pendingEvents: events,
     actionTags: cbAfterPlay.actionTags,
+    battleLog: nextBattleLog,
     nextId: nextIdRef.value,
   };
 }
@@ -892,6 +980,21 @@ export function applyHotfix(state: GameState, unitInstanceId: string): GameState
     };
   });
 
+  const scaledUnit = nextBoard.find((u) => u.instanceId === unitInstanceId);
+  const nextBattleLog = appendLog(
+    state.battleLog,
+    {
+      turn: state.turn,
+      actor: 'PLAYER',
+      actionType: 'SCALE_UP',
+      sourceName: 'Scale Up',
+      targetName: scaledUnit?.name ?? '元件',
+      targetTemplateId: scaledUnit?.templateId,
+      resultText: '+2/+2 補滿快取',
+    },
+    nextIdRef
+  );
+
   return {
     ...state,
     hotfixPoints: state.hotfixPoints - 1,
@@ -900,6 +1003,7 @@ export function applyHotfix(state: GameState, unitInstanceId: string): GameState
     pendingEvents: events,
     actionTags: addTag(state.actionTags, 'HOTFIX_CLUTCH'),
     matchStats: { ...state.matchStats, usedScaleUp: true },
+    battleLog: nextBattleLog,
     nextId: nextIdRef.value,
   };
 }
@@ -1037,6 +1141,19 @@ export function executeUnitAttack(
       if (nextBoard.some((u) => !u.isDying && u.keyword === 'Debt')) {
         nextTags = addTag(nextTags, 'DEBT_FINISH');
       }
+      const winLog = appendLog(
+        state.battleLog,
+        {
+          turn: state.turn,
+          actor: 'PLAYER',
+          actionType: 'ATTACK',
+          sourceName: attacker.name,
+          sourceTemplateId: attacker.templateId,
+          targetName: state.boss.name,
+          resultText: `Boss -${attacker.atk} HP（擊破）`,
+        },
+        nextIdRef
+      );
       return {
         ...state,
         board: nextBoard,
@@ -1048,9 +1165,24 @@ export function executeUnitAttack(
         result: 'VICTORY',
         pendingEvents: events,
         actionTags: nextTags,
+        battleLog: winLog,
         nextId: nextIdRef.value,
       };
     }
+
+    const faceLog = appendLog(
+      state.battleLog,
+      {
+        turn: state.turn,
+        actor: 'PLAYER',
+        actionType: 'ATTACK',
+        sourceName: attacker.name,
+        sourceTemplateId: attacker.templateId,
+        targetName: state.boss.name,
+        resultText: `Boss -${attacker.atk} HP`,
+      },
+      nextIdRef
+    );
 
     return {
       ...state,
@@ -1060,6 +1192,7 @@ export function executeUnitAttack(
       hoveredTargetId: null,
       pendingEvents: events,
       actionTags: nextTags,
+      battleLog: faceLog,
       nextId: nextIdRef.value,
     };
   }
@@ -1126,6 +1259,22 @@ export function executeUnitAttack(
     hasBoardTemplate(nextBoard, 'fanout_write') &&
     hasBoardTemplate(nextBoard, 'fanout_read');
 
+  const clashSummary = formatHitSummary(defender.name, defCalc);
+  const atkLog = appendLog(
+    state.battleLog,
+    {
+      turn: state.turn,
+      actor: 'PLAYER',
+      actionType: 'ATTACK',
+      sourceName: attacker.name,
+      sourceTemplateId: attacker.templateId,
+      targetName: defender.name,
+      targetTemplateId: defender.templateId,
+      resultText: clashSummary,
+    },
+    nextIdRef
+  );
+
   return {
     ...state,
     deck: nextDeck,
@@ -1139,6 +1288,7 @@ export function executeUnitAttack(
     hoveredTargetId: null,
     pendingEvents: events,
     actionTags: nextTags,
+    battleLog: appendSystemLogs(atkLog, state.turn, events, nextIdRef),
     nextId: nextIdRef.value,
   };
 }
@@ -1280,6 +1430,8 @@ export function startEndTurn(state: GameState): GameState {
     nextIdRef
   );
 
+  const endTurnLog = appendSystemLogs(clean.battleLog, clean.turn, events, nextIdRef);
+
   if (cb.sla <= 0) {
     return {
       ...clean,
@@ -1297,6 +1449,7 @@ export function startEndTurn(state: GameState): GameState {
       resolutionStep: clean.resolutionStep + 1,
       pendingEvents: events,
       actionTags: cb.actionTags,
+      battleLog: endTurnLog,
       nextId: nextIdRef.value,
     };
   }
@@ -1326,6 +1479,7 @@ export function startEndTurn(state: GameState): GameState {
       autoScaleTriggers: clean.matchStats.autoScaleTriggers + autoScaleAdded,
       debtDamageTaken: clean.matchStats.debtDamageTaken + debtDamage,
     },
+    battleLog: endTurnLog,
     nextId: nextIdRef.value,
   };
 }
@@ -1416,6 +1570,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
         result: 'VICTORY',
         resolutionStep: nextStep,
         pendingEvents: events,
+        battleLog: appendSystemLogs(state.battleLog, state.turn, events, nextIdRef),
         nextId: nextIdRef.value,
       };
     }
@@ -1425,6 +1580,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
       revealedEnemyCardId: revealedId,
       resolutionStep: nextStep,
       pendingEvents: events,
+      battleLog: appendSystemLogs(state.battleLog, state.turn, events, nextIdRef),
       nextId: nextIdRef.value,
     };
     const cardToPlay = chooseBossCard(nextState);
@@ -1645,6 +1801,21 @@ export function advanceEnemyPhase(state: GameState): GameState {
       nextIdRef
     );
 
+    const bossPlayLogBase = appendLog(
+      state.battleLog,
+      {
+        turn: state.turn,
+        actor: 'BOSS',
+        actionType: card.kind === 'SPELL' ? 'SPELL' : 'PLAY_CARD',
+        sourceName: card.name,
+        sourceTemplateId: card.templateId,
+        targetName: card.kind === 'SPELL' ? '我方場地' : '敵方場地',
+        resultText: card.kind === 'SPELL' ? card.shortHint : `部署 ${card.atk}/${card.def}`,
+      },
+      nextIdRef
+    );
+    const bossPlayLog = appendSystemLogs(bossPlayLogBase, state.turn, events, nextIdRef);
+
     if (cb.sla <= 0) {
       return {
         ...state,
@@ -1666,6 +1837,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
         resolutionStep: nextStep,
         pendingEvents: events,
         actionTags: cb.actionTags,
+        battleLog: bossPlayLog,
         nextId: nextIdRef.value,
       };
     }
@@ -1694,6 +1866,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
       pendingEvents: events,
       actionTags: cb.actionTags,
       matchStats: nextMatchStats,
+      battleLog: bossPlayLog,
       nextId: nextIdRef.value,
     };
   }
@@ -1837,9 +2010,16 @@ export function advanceEnemyPhase(state: GameState): GameState {
       if (killEntry) targetPlayerIdx = killEntry.i;
     }
 
+    let bossAtkTargetName = 'SLA';
+    let bossAtkTargetTemplateId: string | undefined;
+    let bossAtkResult = `SLA -${incomingAtk}`;
+
     if (targetPlayerIdx >= 0) {
       const defender = nextPlayerBoard[targetPlayerIdx];
+      bossAtkTargetName = defender.name;
+      bossAtkTargetTemplateId = defender.templateId;
       const defCalc = computeSingleHit(defender, incomingAtk);
+      bossAtkResult = formatHitSummary(defender.name, defCalc);
       const atkCalc = computeSingleHit(attacker, defender.atk);
 
       events.push({
@@ -1935,6 +2115,22 @@ export function advanceEnemyPhase(state: GameState): GameState {
       nextIdRef
     );
 
+    const bossAtkLogBase = appendLog(
+      state.battleLog,
+      {
+        turn: state.turn,
+        actor: 'BOSS',
+        actionType: 'ATTACK',
+        sourceName: attacker.name,
+        sourceTemplateId: attacker.templateId,
+        targetName: bossAtkTargetName,
+        targetTemplateId: bossAtkTargetTemplateId,
+        resultText: bossAtkResult,
+      },
+      nextIdRef
+    );
+    const bossAtkLog = appendSystemLogs(bossAtkLogBase, state.turn, events, nextIdRef);
+
     if (cb.sla <= 0) {
       return {
         ...state,
@@ -1948,6 +2144,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
         resolutionStep: nextStep,
         pendingEvents: events,
         actionTags: cb.actionTags,
+        battleLog: bossAtkLog,
         nextId: nextIdRef.value,
       };
     }
@@ -1967,6 +2164,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
       pendingEvents: events,
       actionTags: cb.actionTags,
       matchStats: nextMatchStats,
+      battleLog: bossAtkLog,
       nextId: nextIdRef.value,
     };
   }
@@ -2028,6 +2226,8 @@ export function advanceEnemyPhase(state: GameState): GameState {
       nextIdRef
     );
 
+    const nextTurnLog = appendSystemLogs(state.battleLog, nextTurn, events, nextIdRef);
+
     if (cb.sla <= 0) {
       return {
         ...state,
@@ -2039,6 +2239,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
         resolutionStep: nextStep,
         pendingEvents: events,
         actionTags: cb.actionTags,
+        battleLog: nextTurnLog,
         nextId: nextIdRef.value,
       };
     }
@@ -2067,6 +2268,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
       pendingEnemyPlayCardId: null,
       pendingEvents: events,
       actionTags: cb.actionTags,
+      battleLog: nextTurnLog,
       nextId: nextIdRef.value,
     };
   }
