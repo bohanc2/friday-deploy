@@ -40,6 +40,8 @@ export const PhysicalCard: React.FC<Props> = ({
     card.faction === 'PLAYER' && card.kind === 'MINION'
       ? getArchTierBadge(card.templateId)
       : null;
+  const nameSizeClass =
+    card.name.length >= 15 ? 'name-xs' : card.name.length >= 11 ? 'name-sm' : '';
 
   return (
     <div
@@ -58,22 +60,22 @@ export const PhysicalCard: React.FC<Props> = ({
         <span className="budget-coin-text">{card.cost}</span>
       </div>
 
-      {/* Top-Right Architecture Chain Tier Badge (Node cards only) */}
-      {tierBadge && (
-        <div className="card-tier-badge" title="架構鏈層級（由左至右遞增串接）">
-          {tierBadge.label}
-        </div>
-      )}
+      {/* Top Name Banner — dedicated space, never overlaps coin or tier badge */}
+      <div className={`phys-name ${nameSizeClass}`} title={card.name}>
+        {card.name}
+      </div>
 
-      {/* Top Name Banner */}
-      <div className="phys-name">{card.name}</div>
-
-      {/* Center 50% Cartoon Artwork */}
+      {/* Center 50% Cartoon Artwork + Corner Badges inside Art Frame */}
       <div className="phys-art-slot">
-        <CardArt card={card} size={34} />
+        <CardArt card={card} size={32} />
+        {tierBadge && (
+          <div className="card-tier-badge" title="架構鏈層級（由左至右遞增串接）">
+            {tierBadge.label}
+          </div>
+        )}
         {card.kind === 'SPELL' && (
           <div className="phys-spell-badge">
-            <Sparkles size={11} /> 策略
+            <Sparkles size={10} /> 策略
           </div>
         )}
       </div>

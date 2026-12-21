@@ -1470,18 +1470,6 @@ export function App() {
                     </div>
                   )}
 
-                  {unitTierBadge && (
-                    <span
-                      className={`token-tier-badge ${
-                        activeChain.unitIds.includes(unit.instanceId) && activeChain.length >= 2
-                          ? 'in-chain'
-                          : ''
-                      }`}
-                    >
-                      {unitTierBadge.label}
-                    </span>
-                  )}
-
                   {unit.silencedTurns > 0 ? (
                     <span className="token-status-badge isolated">隔離</span>
                   ) : ready ? (
@@ -1498,8 +1486,19 @@ export function App() {
                         kind: 'MINION',
                         keyword: unit.keyword,
                       }}
-                      size={26}
+                      size={24}
                     />
+                    {unitTierBadge && (
+                      <span
+                        className={`token-tier-badge ${
+                          activeChain.unitIds.includes(unit.instanceId) && activeChain.length >= 2
+                            ? 'in-chain'
+                            : ''
+                        }`}
+                      >
+                        {unitTierBadge.label}
+                      </span>
+                    )}
                   </div>
                   <div className="token-name">{unit.name}</div>
                   <div className="token-stats-bar">

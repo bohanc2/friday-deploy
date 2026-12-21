@@ -647,17 +647,22 @@ body {
 }
 
 .token-art-wrap {
+  position: relative;
   width: 100%;
-  height: 38px;
+  height: 40px;
   border-radius: 10px;
-  overflow: hidden;
   border: 2px solid var(--outline);
 }
 
 .token-art-wrap .card-art-frame {
   height: 100%;
   border: none;
-  border-radius: 0;
+  border-radius: 8px;
+}
+
+.token-art-wrap:has(.token-tier-badge) .card-art-frame {
+  justify-content: flex-start;
+  padding-left: 12px;
 }
 
 .token-name {
@@ -681,6 +686,7 @@ body {
   padding: 2px 6px;
   border-radius: 999px;
   border: 2px solid var(--outline);
+  white-space: nowrap;
   z-index: 9;
 }
 
@@ -2463,22 +2469,47 @@ body {
 }
 
 .phys-name {
+  width: 100%;
+  height: 24px;
   font-size: 0.68rem;
   font-weight: 900;
   color: #1e1b4b;
   text-align: center;
-  padding-left: 14px;
-  line-height: 1.1;
-  min-height: 22px;
+  padding: 0 2px 0 17px;
+  line-height: 1.05;
   display: flex;
   align-items: center;
   justify-content: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.phys-name.name-sm {
+  font-size: 0.54rem;
+  letter-spacing: -0.02em;
+}
+
+.phys-name.name-xs {
+  font-size: 0.51rem;
+  letter-spacing: -0.015em;
+  line-height: 1.04;
+  white-space: normal;
+  word-break: break-word;
 }
 
 /* Center 50% Artwork */
 .phys-art-slot {
-  height: 64px;
+  height: 62px;
   position: relative;
+}
+
+.phys-art-slot:has(.card-tier-badge) .card-art-frame {
+  padding-top: 12px;
+}
+
+.phys-art-slot:has(.phys-spell-badge) .card-art-frame {
+  padding-bottom: 10px;
 }
 
 .card-art-frame {
@@ -2546,6 +2577,7 @@ body {
   font-weight: 900;
   border: 2px solid var(--outline);
   background: #1e1b4b;
+  white-space: nowrap;
   box-shadow: 0 2px 0 rgba(15, 23, 42, 0.45);
 }
 
@@ -5059,37 +5091,41 @@ body {
   box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.48), 0 4px 14px rgba(56, 189, 248, 0.35);
 }
 
-/* Architecture Chain Tier Badges on Hand Cards, Board Tokens & Deck Builder */
+/* Architecture Chain Tier Badges inside Card Art & Board Token Art (never overlap title/status) */
 .card-tier-badge {
   position: absolute;
-  top: 4px;
-  right: 4px;
-  z-index: 6;
+  top: 3px;
+  right: 3px;
+  z-index: 4;
   background: rgba(15, 23, 42, 0.92);
   color: #fde047;
   border: 1.5px solid #facc15;
-  border-radius: 6px;
+  border-radius: 5px;
   padding: 1px 4px;
-  font-size: 0.54rem;
+  font-size: 0.49rem;
   font-weight: 900;
   line-height: 1.1;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
   pointer-events: none;
 }
 
 .token-tier-badge {
   position: absolute;
-  top: -8px;
-  right: 4px;
-  z-index: 7;
+  top: 2px;
+  right: 2px;
+  z-index: 5;
   background: rgba(15, 23, 42, 0.92);
   color: #cbd5e1;
-  border: 1.5px solid rgba(56, 189, 248, 0.6);
-  border-radius: 999px;
-  padding: 0 5px;
-  font-size: 0.55rem;
+  border: 1px solid rgba(56, 189, 248, 0.7);
+  border-radius: 5px;
+  padding: 0.5px 3.5px;
+  font-size: 0.48rem;
   font-weight: 900;
-  line-height: 1.35;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
   pointer-events: none;
 }
 
@@ -5128,9 +5164,16 @@ body {
   border-color: #facc15;
 }
 
+.phys-card.rarity-spell .phys-name {
+  color: #fef08a;
+}
+
 .phys-spell-badge {
   background: #f59e0b;
   color: #1e1b4b;
+  bottom: 3px;
+  right: 3px;
+  z-index: 4;
 }
 
 .phys-spell-footer {
