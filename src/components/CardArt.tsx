@@ -51,6 +51,7 @@ import {
   ServerCrash,
   ShieldAlert,
   ShieldCheck,
+  Terminal,
   Shuffle,
   SlidersHorizontal,
   Sparkles,
@@ -101,6 +102,8 @@ export const BRAND_SLUGS: Record<string, string> = {
   abr_hls: 'youtube',
   zookeeper: 'apachezookeeper',
   multi_dc: 'googlecloud',
+  envoy_proxy: 'istio',
+  google_spanner: 'googlecloudspanner',
 };
 
 /**
@@ -189,6 +192,9 @@ export const CARD_VISUAL_KEYS: Record<string, string> = {
   hot_prefix: 'icon:flame',
   cdn_egress_bill: 'icon:dollar-sign',
   conflict_file: 'icon:copy-x',
+  envoy_proxy: 'brand:istio',
+  google_spanner: 'brand:googlecloudspanner',
+  ebpf_cilium: 'icon:terminal',
 };
 
 const ART_BG: Record<string, string> = {
@@ -268,6 +274,9 @@ const ART_BG: Record<string, string> = {
   hot_prefix: 'linear-gradient(145deg, #f97316, #991b1b)',
   cdn_egress_bill: 'linear-gradient(145deg, #dc2626, #78350f)',
   conflict_file: 'linear-gradient(145deg, #b91c1c, #312e81)',
+  envoy_proxy: 'linear-gradient(145deg, #466bb0, #1e3a8a)',
+  google_spanner: 'linear-gradient(145deg, #4285f4, #0f766e)',
+  ebpf_cilium: 'linear-gradient(145deg, #10b981, #064e3b)',
 };
 
 export const CardArt: React.FC<Props> = ({ card, size = 32 }) => {
@@ -363,6 +372,9 @@ export const CardArt: React.FC<Props> = ({ card, size = 32 }) => {
       case 'hot_prefix': return <Flame {...p} />;
       case 'cdn_egress_bill': return <DollarSign {...p} />;
       case 'conflict_file': return <CopyX {...p} />;
+      case 'envoy_proxy': return <Network {...p} />;
+      case 'google_spanner': return <Globe {...p} />;
+      case 'ebpf_cilium': return <Terminal {...p} />;
       default: return <Cpu {...p} />;
     }
   };

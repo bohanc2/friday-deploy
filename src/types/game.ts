@@ -1,7 +1,7 @@
 export const GAME_CONFIG = {
-  INITIAL_SLA: 100,
-  MAX_SLA: 100,
-  CIRCUIT_BREAKER_THRESHOLD: 30,
+  INITIAL_SLA: 50,
+  MAX_SLA: 50,
+  CIRCUIT_BREAKER_THRESHOLD: 15,
   CIRCUIT_BREAKER_DRAW: 2,
   CIRCUIT_BREAKER_MANA: 2,
   /** Strictly starts at 2 Budget coins on Turn 1, +1 per turn up to 10 */
@@ -22,8 +22,9 @@ export const GAME_CONFIG = {
   SLA_SNAP_LOSS_PENALTY: 60,
   CHAIN_STEP_MS: 140,
   BLOCK_DAMAGE_CAP: 5,
-  DEBT_SLA_PENALTY: 4,
-  FATIGUE_STEP_DAMAGE: 5,
+  DEBT_SLA_PENALTY: 3,
+  FATIGUE_STEP_DAMAGE: 3,
+  ENDLESS_WAVE_HEAL: 15,
   AUTO_SCALING_MANA_THRESHOLD: 2,
   /** Hold Boss revealed card & speech bubble for 1.8s so players can clearly read both */
   ENEMY_PLAY_REVEAL_MS: 1800,
@@ -135,7 +136,8 @@ export type SpellEffectType =
   | 'SNIPE_HIGHEST_ENEMY'
   | 'LIMIT_ENEMY_DAMAGE'
   | 'BUFF_ALL_ATK_AND_DRAW'
-  | 'HEAL_SLA_AND_DRAW';
+  | 'HEAL_SLA_AND_DRAW'
+  | 'DISPEL_AND_PIERCE';
 
 export interface SpellEffect {
   type: SpellEffectType;
@@ -162,6 +164,8 @@ export interface CardDef {
   spellEffect?: SpellEffect;
   /** Special passive: gains +1/+1 & refills shield if player ends turn with >= 2 unspent mana */
   hasAutoScaling?: boolean;
+  /** Optional shop-only flag; must be bought in Trophy Lab to add to custom deck */
+  shopExclusive?: boolean;
   /** Gold border highlight for flagship tech cards */
   rarity?: 'GOLD' | 'BLUE' | 'PURPLE' | 'BOSS';
   /** Dramatic comic declaration spoken by Boss when playing this card */
@@ -331,6 +335,8 @@ export type CombatEventType =
   | 'FATIGUE_DAMAGE'
   | 'SYNERGY_TRIGGERED'
   | 'SLA_PLEDGE_SIGNED'
+  | 'SLA_CONTRACT_REWARD'
+  | 'SLA_CONTRACT_PENALTY'
   | 'INVALID_TARGET'
   | 'SCREEN_SHAKE';
 
@@ -550,6 +556,14 @@ export interface GameState {
   slaPledgeSigned: boolean;
   /** True if signing SLA after Circuit Breaker already fired gave Boss permanent +1 ATK */
   slaPledgeBossBuffed: boolean;
+  /** Consecutive turns without SLA taking direct damage while pledge is active */
+  slaCleanTurnsStreak: number;
+  /** True if SLA took direct damage since the last player turn started */
+  slaDamagedThisTurn: boolean;
+  /** Number of times the 2-clean-turn SLA bonus (+2 Budget, +1/+1) has triggered */
+  slaContractRewardsCount: number;
+  /** True when a breach penalty (-1 Budget next turn) is queued */
+  slaPenaltyPending: boolean;
   sla: number;
   maxSla: number;
   circuitBreakerTriggered: boolean;

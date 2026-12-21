@@ -607,6 +607,21 @@ export const CARD_KNOWLEDGE: Record<string, CardKnowledge> = {
     tradeOff: '建置成本極高，且跨洋光纖延遲讓強一致性變得非常困難。',
     realWorld: 'Google Cloud Spanner / Netflix Multi-Region',
   },
+  envoy_proxy: {
+    painPoint: '在微服務 Sidecar 層無侵入式補上 TLS 加密、重試、熔斷與可觀測性。',
+    tradeOff: '每個 Pod 多一層代理 hop，會微幅增加記憶體與 P99 延遲。',
+    realWorld: 'Lyft 開源 Envoy，並成為 Istio 與 Kubernetes Service Mesh 核心',
+  },
+  google_spanner: {
+    painPoint: '靠 TrueTime 原子鐘與 Paxos 實現全球跨洲外部一致性與高可用分散式交易。',
+    tradeOff: '跨洲寫入需等待 Commit Wait，建置與雲端託管成本遠高於單區 DB。',
+    realWorld: 'Google Ads / Google Play 核心帳務與全球金融分散式資料庫',
+  },
+  ebpf_cilium: {
+    painPoint: '直接在 Linux Kernel 層做零拷貝網路過濾與安全觀測，繞過緩慢的 iptables。',
+    tradeOff: '開發與除錯需熟悉核心驗證器限制，且依賴較新的 Linux Kernel 版本。',
+    realWorld: 'Cloudflare DDoS 防護與 Google GKE / AWS EKS 預設 Cilium 網路層',
+  },
   // === Expanded Card Pool Real-World Knowledge ===
   browser_cache: {
     painPoint: '將靜態資源直接緩存在用戶端瀏覽器，重複訪問完全零網路請求。',

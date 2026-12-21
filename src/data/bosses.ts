@@ -22,7 +22,7 @@ export const BOSS_CATALOG: Record<StageNumber, BossDef> = {
     chapter: 'Ch. 1',
     name: '暴躁產品老闆',
     title: 'Scale from Zero to Millions',
-    maxHp: 48,
+    maxHp: 35,
     signatureThreat: 'Static Asset 海 + DB Lock + Thundering Herd',
     taunts: ['週五五點上線囉！', '給我接十倍流量！', '怎麼又 502 了！'],
     deckTemplateIds: [
@@ -38,7 +38,7 @@ export const BOSS_CATALOG: Record<StageNumber, BossDef> = {
     chapter: 'Ch. 2',
     name: '樂觀估算主管',
     title: 'Back-of-the-Envelope Estimation',
-    maxHp: 52,
+    maxHp: 39,
     signatureThreat: 'Peak QPS 海嘯低估容量壓力',
     taunts: ['一台機器應該夠吧？', '尖峰 QPS 沒算進去！', '磁碟爆滿啦！'],
     deckTemplateIds: [
@@ -54,7 +54,7 @@ export const BOSS_CATALOG: Record<StageNumber, BossDef> = {
     chapter: 'Ch. 3',
     name: '模糊需求 PM',
     title: 'Framework for Interviews',
-    maxHp: 54,
+    maxHp: 42,
     signatureThreat: 'Scope Creep 不斷加需求干擾節奏',
     taunts: ['再加一個小功能就好！', 'SLA 順便給我 5 個 9！', '明天就要 Demo！'],
     deckTemplateIds: [
@@ -70,7 +70,7 @@ export const BOSS_CATALOG: Record<StageNumber, BossDef> = {
     chapter: 'Ch. 4',
     name: '霓虹駭客 DDoS',
     title: 'Design a Rate Limiter',
-    maxHp: 58,
+    maxHp: 46,
     signatureThreat: 'Edge Spike 邊界突發 + Retry Storm',
     taunts: ['視窗邊界爆破！', '重試風暴開起來！', '限流？照打不誤！'],
     deckTemplateIds: [
@@ -86,7 +86,7 @@ export const BOSS_CATALOG: Record<StageNumber, BossDef> = {
     chapter: 'Ch. 5',
     name: '拔線維運狂',
     title: 'Design Consistent Hashing',
-    maxHp: 62,
+    maxHp: 50,
     signatureThreat: 'Node Rehashing 衝擊 + Celebrity Hotkey',
     taunts: ['這顆節點我踢囉！', '準備全環 Rehashing！', '熱點歪斜炸開吧！'],
     deckTemplateIds: [
@@ -102,7 +102,7 @@ export const BOSS_CATALOG: Record<StageNumber, BossDef> = {
     chapter: 'Ch. 6',
     name: '混亂工程師',
     title: 'Design a Key-Value Store',
-    maxHp: 66,
+    maxHp: 53,
     signatureThreat: 'Network Partition + Split Brain 腦裂',
     taunts: ['腦裂啦，自己搶救！', '資料不一致囉！', '切斷跨機房光纖！'],
     deckTemplateIds: [
@@ -118,7 +118,7 @@ export const BOSS_CATALOG: Record<StageNumber, BossDef> = {
     chapter: 'Ch. 7',
     name: 'NTP 時間駭客',
     title: 'Unique ID Generator',
-    maxHp: 66,
+    maxHp: 57,
     signatureThreat: 'NTP Clock Skew + 高頻併發 ID 碰撞',
     taunts: ['把系統時間撥回一秒！', '主鍵衝突報錯啦！', '單機 DB 自增塞死！'],
     deckTemplateIds: [
@@ -134,7 +134,7 @@ export const BOSS_CATALOG: Record<StageNumber, BossDef> = {
     chapter: 'Ch. 8',
     name: '惡意掃描爬蟲',
     title: 'Design a URL Shortener',
-    maxHp: 68,
+    maxHp: 61,
     signatureThreat: 'Hash Collision + 無效短網址穿透過濾',
     taunts: ['狂掃不存在的短網址！', '雜湊又碰撞囉！', '穿透快取打爆 DB！'],
     deckTemplateIds: [
@@ -150,7 +150,7 @@ export const BOSS_CATALOG: Record<StageNumber, BossDef> = {
     chapter: 'Ch. 9',
     name: '蜘蛛陷阱大師',
     title: 'Design a Web Crawler',
-    maxHp: 70,
+    maxHp: 64,
     signatureThreat: 'Spider Trap 無限迴圈 + DNS 逾時阻塞',
     taunts: ['進了無限連結陷阱！', '站長把你封鎖囉！', 'DNS 塞滿啦！'],
     deckTemplateIds: [
@@ -166,7 +166,7 @@ export const BOSS_CATALOG: Record<StageNumber, BossDef> = {
     chapter: 'Ch. 10',
     name: '行銷推播狂魔',
     title: 'Notification System',
-    maxHp: 72,
+    maxHp: 68,
     signatureThreat: 'Push Fanout 海嘯 + APNs 逾時重試風暴',
     taunts: ['全站百萬推播一鍵發送！', '手機震到當機囉！', '簡訊供應商掛啦！'],
     deckTemplateIds: [
@@ -182,7 +182,7 @@ export const BOSS_CATALOG: Record<StageNumber, BossDef> = {
     chapter: 'Ch. 11',
     name: '超級巨星帳號',
     title: 'News Feed System',
-    maxHp: 75,
+    maxHp: 72,
     signatureThreat: 'Celebrity Hotkey 億級粉絲寫入風暴',
     taunts: ['剛發了一篇自拍動態！', '一億個粉絲同時刷新！', 'Fanout 隊列爆掉啦！'],
     deckTemplateIds: [
@@ -198,7 +198,7 @@ export const BOSS_CATALOG: Record<StageNumber, BossDef> = {
     chapter: 'Ch. 12',
     name: '斷線幽靈連線',
     title: 'Design a Chat System',
-    maxHp: 78,
+    maxHp: 75,
     signatureThreat: 'Zombie Socket + Network Partition 斷線重連',
     taunts: ['已讀不回還佔著連線！', '長連線瞬間斷光光！', '群聊訊息亂序囉！'],
     deckTemplateIds: [
@@ -214,7 +214,7 @@ export const BOSS_CATALOG: Record<StageNumber, BossDef> = {
     chapter: 'Ch. 13',
     name: '熱搜爆量狂潮',
     title: 'Search Autocomplete',
-    maxHp: 80,
+    maxHp: 79,
     signatureThreat: 'Hot Prefix Storm 打穿前綴搜尋節點',
     taunts: ['每打一個字就查一次！', '熱門關鍵字炸開囉！', '延遲超過 100ms 啦！'],
     deckTemplateIds: [
@@ -230,7 +230,7 @@ export const BOSS_CATALOG: Record<StageNumber, BossDef> = {
     chapter: 'Ch. 14',
     name: '4K 頻寬吞噬獸',
     title: 'Design YouTube',
-    maxHp: 84,
+    maxHp: 83,
     signatureThreat: '4K Egress 帳單 + 靜態影音資源海',
     taunts: ['全員給我開 4K HDR！', '轉碼佇列排到明天！', 'CDN 帳單爆表囉！'],
     deckTemplateIds: [
@@ -246,7 +246,7 @@ export const BOSS_CATALOG: Record<StageNumber, BossDef> = {
     chapter: 'Ch. 15',
     name: '衝突同步惡魔',
     title: 'Design Google Drive',
-    maxHp: 88,
+    maxHp: 86,
     signatureThreat: 'Sync Conflict + Network Partition 檔案衝突',
     taunts: ['兩台電腦同時存檔囉！', '整包 10GB 重傳一次！', 'Metadata 鎖死啦！'],
     deckTemplateIds: [
@@ -262,7 +262,7 @@ export const BOSS_CATALOG: Record<StageNumber, BossDef> = {
     chapter: 'Ch. 16',
     name: '終極混亂架構師',
     title: 'The Learning Continues',
-    maxHp: 96,
+    maxHp: 90,
     signatureThreat: '全章節災難混合：Edge Spike + Partition + Rehashing',
     taunts: ['真正的生產環境考驗！', '全部災難一起上！', '你能守住五個 9 嗎？'],
     deckTemplateIds: [

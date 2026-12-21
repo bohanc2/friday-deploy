@@ -29,6 +29,7 @@ export const TEMPLATE_ARCH_TIER: Record<string, ArchTier> = {
   maglev_lb: 2,
   url_frontier: 2,
   sla_monitor: 2,
+  envoy_proxy: 2,
 
   // Tier 3: Stateless Web / Cache / Core Services
   stateless_web: 3,
@@ -56,6 +57,7 @@ export const TEMPLATE_ARCH_TIER: Record<string, ArchTier> = {
   dynamodb: 5,
   block_server: 5,
   sharded_mysql: 5,
+  google_spanner: 5,
 };
 
 export const CHAIN_MULTIPLIERS: Record<number, number> = {
