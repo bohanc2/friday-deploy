@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { PLAYER_CARD_CATALOG } from '../../data/cards';
 import {
+  TEMPLATE_ARCH_TIER,
   computeArchitectureChain,
+  getArchTierBadge,
   getChainMultiplier,
   getUnitChainAttackInfo,
 } from '../architectureChain';
@@ -51,6 +54,31 @@ function makeUnit(
 }
 
 describe('Balatro Architecture Chain & Marvel Snap 99.999% SLA Mechanics', () => {
+  it('registers every single player Node card (kind: MINION) in Tier 1..5 architecture chain map', () => {
+    const minionCards = Object.values(PLAYER_CARD_CATALOG).filter(
+      (c) => c.kind === 'MINION'
+    );
+    expect(minionCards.length).toBeGreaterThanOrEqual(25);
+    for (const card of minionCards) {
+      const tier = TEMPLATE_ARCH_TIER[card.templateId];
+      expect(
+        tier,
+        `Node card "${card.templateId}" (${card.name}) is missing from TEMPLATE_ARCH_TIER`
+      ).toBeDefined();
+      expect(tier).toBeGreaterThanOrEqual(1);
+      expect(tier).toBeLessThanOrEqual(5);
+      const badge = getArchTierBadge(card.templateId);
+      expect(badge).not.toBeNull();
+      expect(badge!.label).toMatch(/^T[1-5] (Edge|LB|Cache|Queue|DB)$/);
+    }
+
+    // Single card on board MUST light up its tier in computeArchitectureChain with x1.0
+    const single = computeArchitectureChain([makeUnit('lb_only', 'nginx_lb', 2, 6)]);
+    expect(single.length).toBe(1);
+    expect(single.tiers).toEqual([2]);
+    expect(single.multiplier).toBe(1.0);
+  });
+
   it('computes 2-5 ascending LIS architecture chains and exact multipliers', () => {
     expect(getChainMultiplier(1)).toBe(1.0);
     expect(getChainMultiplier(2)).toBe(1.2);
