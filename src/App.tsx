@@ -13,6 +13,8 @@ import {
   Wrench,
   Zap,
 } from 'lucide-react';
+import { audioMixer } from './audio/audioMixer';
+import { bgm } from './audio/bgm';
 import { sfx } from './audio/sfx';
 import { BossAvatar } from './components/BossAvatar';
 import { CardArt, EnemyCardBack } from './components/CardArt';
@@ -117,6 +119,11 @@ import {
 import { ShopThemeId } from './data/shop';
 import { buildDailyShareReport } from './utils/shareReport';
 import {
+  AudioSettings,
+  loadAudioSettings,
+  saveAudioSettings,
+} from './utils/audioSettings';
+import {
   DEFAULT_PLAYER_NAME,
   PlayerSettings,
   loadPlayerSettings,
@@ -196,6 +203,11 @@ function getElementCenter(el: HTMLElement | null | undefined): Point | null {
 export function App() {
   const [progress, setProgress] = useState<CampaignProgress>(() => loadProgress());
   const [settings, setSettings] = useState<PlayerSettings>(() => loadPlayerSettings());
+  const [audioSettings, setAudioSettings] = useState<AudioSettings>(() => {
+    const loaded = loadAudioSettings();
+    audioMixer.applySettings(loaded);
+    return loaded;
+  });
   const [showSettings, setShowSettings] = useState(false);
   const [endlessProgress, setEndlessProgress] = useState<EndlessProgress>(() =>
     loadEndlessProgress()
@@ -232,7 +244,7 @@ export function App() {
   );
   const [hotfixMode, setHotfixMode] = useState(false);
   const [hoveredHandIdx, setHoveredHandIdx] = useState<number | null>(null);
-  const [muted, setMuted] = useState(false);
+  const muted = audioSettings.muted;
   const [shaking, setShaking] = useState(false);
   const [bossHitFlash, setBossHitFlash] = useState(false);
   const [bossBubbleText, setBossBubbleText] = useState<string | null>(null);
@@ -309,6 +321,43 @@ export function App() {
       }, 340);
     }, GAME_CONFIG.CLASH_IMPACT_MS);
   };
+
+  // Unlock Web Audio & start BGM on first user gesture (browser autoplay safe)
+  useEffect(() => {
+    const unlock = () => {
+      audioMixer.ensureContext();
+      audioMixer.applySettings(audioSettings);
+      bgm.start();
+    };
+    window.addEventListener('pointerdown', unlock, { once: true });
+    window.addEventListener('keydown', unlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
+
+  // Dynamically shift BGM arrangement layer by screen & combat tension
+  useEffect(() => {
+    if (
+      showTitle ||
+      state.screen === 'BRIEFING' ||
+      state.screen === 'SPEC_SELECT' ||
+      state.screen === 'GAME_OVER' ||
+      state.screen === 'ENDLESS_REWARD'
+    ) {
+      bgm.setMode('LOBBY');
+      return;
+    }
+    if (
+      state.slaPledgeSigned ||
+      state.sla < GAME_CONFIG.CIRCUIT_BREAKER_THRESHOLD
+    ) {
+      bgm.setMode('HIGH_TENSION');
+    } else {
+      bgm.setMode('COMBAT');
+    }
+  }, [showTitle, state.screen, state.slaPledgeSigned, state.sla]);
 
   // Evaluate Hidden Achievements cleanly whenever state changes (never duplicates!)
   useEffect(() => {
@@ -1026,9 +1075,17 @@ export function App() {
     setState((prev) => startEndTurn(prev));
   };
 
+  const handleChangeAudioSettings = (next: AudioSettings) => {
+    const saved = saveAudioSettings(next);
+    setAudioSettings(saved);
+    audioMixer.applySettings(saved);
+    if (!saved.muted && bgm.isPlaying() === false) {
+      bgm.start();
+    }
+  };
+
   const toggleMute = () => {
-    sfx.muted = !muted;
-    setMuted(!muted);
+    handleChangeAudioSettings({ ...audioSettings, muted: !audioSettings.muted });
   };
 
   if (showTitle) {
@@ -1036,7 +1093,12 @@ export function App() {
       <TitleScreen
         muted={muted}
         onToggleMute={toggleMute}
-        onEnterLobby={() => setShowTitle(false)}
+        onEnterLobby={() => {
+          audioMixer.ensureContext();
+          audioMixer.applySettings(audioSettings);
+          bgm.start();
+          setShowTitle(false);
+        }}
       />
     );
   }
@@ -1076,6 +1138,9 @@ export function App() {
         {showSettings && (
           <SettingsModal
             playerName={settings.playerName}
+            audioSettings={audioSettings}
+            onChangeAudioSettings={handleChangeAudioSettings}
+            onTestSfx={() => sfx.playTestTick()}
             onSaveName={handleSavePlayerName}
             onResetProgress={handleResetProgress}
             onClose={() => setShowSettings(false)}
@@ -2280,6 +2345,9 @@ export function App() {
       {showSettings && (
         <SettingsModal
           playerName={settings.playerName}
+          audioSettings={audioSettings}
+          onChangeAudioSettings={handleChangeAudioSettings}
+          onTestSfx={() => sfx.playTestTick()}
           onSaveName={handleSavePlayerName}
           onResetProgress={handleResetProgress}
           onClose={() => setShowSettings(false)}

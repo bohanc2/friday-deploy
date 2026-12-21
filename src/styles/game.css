@@ -6195,3 +6195,59 @@ body.theme-matrix_green .minion-token.ready-attack {
   gap: 8px;
   flex-wrap: wrap;
 }
+
+
+/* === SETTINGS 3-TRACK AUDIO SLIDERS === */
+.settings-audio-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.settings-audio-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.84rem;
+  font-weight: 900;
+  color: #7dd3fc;
+}
+
+.settings-mute-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.settings-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.settings-slider-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #e2e8f0;
+}
+
+.settings-slider-pct {
+  font-weight: 900;
+  color: #fde047;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-range-input {
+  width: 100%;
+  accent-color: #facc15;
+  cursor: pointer;
+  height: 6px;
+}

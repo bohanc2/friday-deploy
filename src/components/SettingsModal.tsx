@@ -1,9 +1,13 @@
 import React, { useState } from 'react';
-import { AlertTriangle, Check, Save, Settings, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Check, Save, Settings, Trash2, Volume2, X } from 'lucide-react';
+import { AudioSettings } from '../utils/audioSettings';
 import { MAX_PLAYER_NAME_LENGTH } from '../utils/settings';
 
 interface Props {
   playerName: string;
+  audioSettings: AudioSettings;
+  onChangeAudioSettings: (next: AudioSettings) => void;
+  onTestSfx: () => void;
   onSaveName: (name: string) => void;
   onResetProgress: (keepPlayerName: boolean) => void;
   onClose: () => void;
@@ -11,6 +15,9 @@ interface Props {
 
 export const SettingsModal: React.FC<Props> = ({
   playerName,
+  audioSettings,
+  onChangeAudioSettings,
+  onTestSfx,
   onSaveName,
   onResetProgress,
   onClose,
@@ -79,6 +86,102 @@ export const SettingsModal: React.FC<Props> = ({
               {savedToast ? <Check size={14} /> : <Save size={14} />}
               <span>{savedToast ? '已儲存' : '儲存'}</span>
             </button>
+          </div>
+        </section>
+
+        {/* 3-Track Audio Volume Settings */}
+        <section className="settings-section">
+          <div className="settings-audio-head">
+            <span className="settings-audio-title">
+              <Volume2 size={16} color="#38bdf8" />
+              音量設定
+            </span>
+            <label className="settings-mute-toggle">
+              <input
+                type="checkbox"
+                checked={audioSettings.muted}
+                onChange={(e) =>
+                  onChangeAudioSettings({
+                    ...audioSettings,
+                    muted: e.target.checked,
+                  })
+                }
+              />
+              <span>全部靜音</span>
+            </label>
+          </div>
+
+          <div className="settings-slider-row">
+            <div className="settings-slider-label">
+              <span>主音量（全部）</span>
+              <span className="settings-slider-pct">
+                {Math.round(audioSettings.masterVolume * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.01}
+              value={audioSettings.masterVolume}
+              className="settings-range-input"
+              onChange={(e) =>
+                onChangeAudioSettings({
+                  ...audioSettings,
+                  masterVolume: Number(e.target.value),
+                })
+              }
+              onPointerUp={onTestSfx}
+              onKeyUp={onTestSfx}
+            />
+          </div>
+
+          <div className="settings-slider-row">
+            <div className="settings-slider-label">
+              <span>音效（SFX）</span>
+              <span className="settings-slider-pct">
+                {Math.round(audioSettings.sfxVolume * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.01}
+              value={audioSettings.sfxVolume}
+              className="settings-range-input"
+              onChange={(e) =>
+                onChangeAudioSettings({
+                  ...audioSettings,
+                  sfxVolume: Number(e.target.value),
+                })
+              }
+              onPointerUp={onTestSfx}
+              onKeyUp={onTestSfx}
+            />
+          </div>
+
+          <div className="settings-slider-row">
+            <div className="settings-slider-label">
+              <span>背景音樂（BGM）</span>
+              <span className="settings-slider-pct">
+                {Math.round(audioSettings.bgmVolume * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.01}
+              value={audioSettings.bgmVolume}
+              className="settings-range-input"
+              onChange={(e) =>
+                onChangeAudioSettings({
+                  ...audioSettings,
+                  bgmVolume: Number(e.target.value),
+                })
+              }
+            />
           </div>
         </section>
 
