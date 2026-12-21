@@ -18,7 +18,7 @@ import { GAME_CONFIG, StageNumber } from '../types/game';
 import { DailyProgress, isDailyCompletedOn } from '../utils/dailyProgress';
 import { CustomDeckSlot, DeckSlotId } from '../utils/decks';
 import { EndlessProgress } from '../utils/endlessProgress';
-import { CampaignProgress, getTrophyCount } from '../utils/progress';
+import { CampaignProgress, getTrophyCount, getUnlockedFeatures } from '../utils/progress';
 import { ShopState, getAvailableTrophies } from '../utils/shopProgress';
 import { ShopThemeId } from '../data/shop';
 import { AchievementModal } from './AchievementModal';
@@ -108,6 +108,7 @@ export const StageBriefing: React.FC<Props> = ({
     STAGE_BRIEFINGS.find((b) => b.stage === selectedStage) ?? STAGE_BRIEFINGS[0];
   const boss = BOSS_CATALOG[selectedStage];
   const trophies = getTrophyCount(progress);
+  const features = getUnlockedFeatures(progress);
   const progressPct = (progress.clearedStages.length / 16) * 100;
   const activeDeck =
     deckSlots.find((s) => s.id === activeSlotId)?.cards ?? deckSlots[0]?.cards ?? [];
@@ -139,22 +140,48 @@ export const StageBriefing: React.FC<Props> = ({
 
           <div className="lobby-top-badges">
             <button
-              className={`cr-btn lobby-daily-btn ${dailyDone ? 'done' : ''}`}
-              onClick={onStartDaily}
-              title="挑戰今日固定種子 P0 事故"
+              className={`cr-btn lobby-daily-btn ${dailyDone ? 'done' : ''} ${!features.dailyIncident ? 'feature-locked-btn' : ''}`}
+              disabled={!features.dailyIncident}
+              onClick={() => {
+                if (features.dailyIncident) onStartDaily();
+              }}
+              title={
+                features.dailyIncident
+                  ? '挑戰今日固定種子 P0 事故'
+                  : '通關 Stage 3 解鎖每日 P0 事故'
+              }
             >
-              <Flame size={15} color={dailyDone ? '#bbf7d0' : '#fef08a'} />
-              <span>{dailyDone ? '每日已通關' : '每日 P0'}</span>
-              <span className="daily-streak-chip">🔥 {dailyProgress.streak}天</span>
+              {features.dailyIncident ? (
+                <>
+                  <Flame size={15} color={dailyDone ? '#bbf7d0' : '#fef08a'} />
+                  <span>{dailyDone ? '每日已通關' : '每日 P0'}</span>
+                  <span className="daily-streak-chip">🔥 {dailyProgress.streak}天</span>
+                </>
+              ) : (
+                <>
+                  <Lock size={14} />
+                  <span>每日 P0</span>
+                  <span className="lock-sub-chip">通關 Stage 3 解鎖</span>
+                </>
+              )}
             </button>
             <button
-              className="cr-btn lobby-trophy-pill lobby-trophy-btn"
-              onClick={() => setShowShop(true)}
-              title="開啟架構師商店 Trophy Lab"
+              className={`cr-btn lobby-trophy-pill lobby-trophy-btn ${!features.trophyShop ? 'feature-locked-btn' : ''}`}
+              disabled={!features.trophyShop}
+              onClick={() => {
+                if (features.trophyShop) setShowShop(true);
+              }}
+              title={
+                features.trophyShop
+                  ? '開啟架構師商店 Trophy Lab'
+                  : '通關 Stage 3 解鎖獎盃商店'
+              }
             >
               <Trophy size={16} color="#fef08a" fill="#f59e0b" />
               <span className="arena-num">{getAvailableTrophies(trophies, shop)}</span>
-              <span className="trophy-shop-tag">商店</span>
+              <span className="trophy-shop-tag">
+                {features.trophyShop ? '商店' : '🔒 Stage 4'}
+              </span>
             </button>
             <button
               className="cr-btn lobby-ach-btn"
@@ -210,19 +237,30 @@ export const StageBriefing: React.FC<Props> = ({
                   <Swords size={22} />
                   <span>開始對戰 (BATTLE)</span>
                 </button>
-                <button
-                  className="cr-btn lobby-intel-btn"
-                  onClick={() => changeTab('INTEL')}
-                >
-                  <BookOpen size={20} />
-                  <span>本關牌組與情報</span>
-                  <span
-                    className={`deck-count-pill ${deckReady ? 'ready' : 'warn'}`}
+                {features.customDeck ? (
+                  <button
+                    className="cr-btn lobby-intel-btn"
+                    onClick={() => changeTab('INTEL')}
                   >
-                    {deckCount}/{GAME_CONFIG.DECK_SIZE}
-                  </span>
-                  {!deckReady && <span className="deck-warn-dot" aria-label="牌組未滿 20 張" />}
-                </button>
+                    <BookOpen size={20} />
+                    <span>本關牌組與情報</span>
+                    <span
+                      className={`deck-count-pill ${deckReady ? 'ready' : 'warn'}`}
+                    >
+                      {deckCount}/{GAME_CONFIG.DECK_SIZE}
+                    </span>
+                    {!deckReady && <span className="deck-warn-dot" aria-label="牌組未滿 20 張" />}
+                  </button>
+                ) : (
+                  <button
+                    className="cr-btn lobby-intel-btn feature-locked-btn"
+                    disabled
+                    title="通關 Stage 3 解鎖 20 張自訂組牌與情報"
+                  >
+                    <Lock size={17} />
+                    <span>20張組牌 · 通關 Stage 3 解鎖</span>
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -270,6 +308,7 @@ export const StageBriefing: React.FC<Props> = ({
                   const unlocked = b.stage <= progress.unlockedStage;
                   const cleared = progress.clearedStages.includes(b.stage);
                   const hasFiveNines = (progress.fiveNinesStages ?? []).includes(b.stage);
+                  const bestGrade = progress.bestGrades?.[b.stage];
                   const isCurrent = b.stage === selectedStage;
                   return (
                     <div
@@ -306,10 +345,25 @@ export const StageBriefing: React.FC<Props> = ({
                         <span className="node-title">
                           {unlocked ? b.shortTitle : '未解鎖'}
                         </span>
-                        {hasFiveNines && (
-                          <span className="five-nines-map-badge" title="已於 99.999% SLA 契約下通關">
-                            99.999%
-                          </span>
+                        {(hasFiveNines || bestGrade === 'S') && (
+                          <div className="map-badges-row">
+                            {bestGrade === 'S' && (
+                              <span
+                                className="s-grade-map-badge"
+                                title="此關已達成 FinOps S 級評級"
+                              >
+                                S
+                              </span>
+                            )}
+                            {hasFiveNines && (
+                              <span
+                                className="five-nines-map-badge"
+                                title="已於 99.999% SLA 契約下通關"
+                              >
+                                99.999%
+                              </span>
+                            )}
+                          </div>
                         )}
                       </button>
 
@@ -357,12 +411,33 @@ export const StageBriefing: React.FC<Props> = ({
           </button>
           <button
             className={`cr-btn lobby-nav-btn ${
-              tab === 'ENDLESS' ? 'nav-active' : 'nav-idle'
+              !features.endlessMode
+                ? 'nav-locked feature-locked-btn'
+                : tab === 'ENDLESS'
+                  ? 'nav-active'
+                  : 'nav-idle'
             }`}
-            onClick={() => changeTab('ENDLESS')}
+            disabled={!features.endlessMode}
+            onClick={() => {
+              if (features.endlessMode) changeTab('ENDLESS');
+            }}
+            title={
+              features.endlessMode
+                ? '進入無盡 IPO 模式'
+                : '通關 Stage 3 解鎖無盡 IPO 模式'
+            }
           >
-            <Rocket size={18} />
-            <span>無盡 IPO</span>
+            {features.endlessMode ? (
+              <>
+                <Rocket size={18} />
+                <span>無盡 IPO</span>
+              </>
+            ) : (
+              <>
+                <Lock size={15} />
+                <span>無盡 IPO（通關 Stage 3 解鎖）</span>
+              </>
+            )}
           </button>
         </nav>
       </div>

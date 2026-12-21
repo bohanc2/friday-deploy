@@ -93,10 +93,14 @@ import {
   loadEndlessProgress,
   recordEndlessRun,
 } from './utils/endlessProgress';
+import { evaluateArchitectureGrade } from './engine/gradeEvaluator';
 import {
   CampaignProgress,
   getTrophyCount,
+  getUnlockedFeatures,
+  hasSeenStage2ChainHint,
   loadProgress,
+  markStage2ChainHintSeen,
   recordBattleOutcome,
 } from './utils/progress';
 import {
@@ -198,7 +202,9 @@ export function App() {
   const [lastOutcomeDelta, setLastOutcomeDelta] = useState<{
     trophyChange: number;
     earnedFiveNinesBadge: boolean;
-  }>({ trophyChange: 0, earnedFiveNinesBadge: false });
+    earnedSGradeBonus: boolean;
+  }>({ trophyChange: 0, earnedFiveNinesBadge: false, earnedSGradeBonus: false });
+  const [stage2UnlockBanner, setStage2UnlockBanner] = useState(false);
   const [slaBannerText, setSlaBannerText] = useState<string | null>(null);
   const [chainGlowIds, setChainGlowIds] = useState<Record<string, string>>({});
   const recordedOutcomeKeyRef = useRef<string | null>(null);
@@ -555,16 +561,22 @@ export function App() {
               );
             }
           } else {
+            const gradeReport =
+              state.result === 'VICTORY'
+                ? evaluateArchitectureGrade(state)
+                : undefined;
             setProgress((prev) => {
               const outcome = recordBattleOutcome(
                 prev,
                 state.stage,
                 state.result!,
-                state.slaPledgeSigned
+                state.slaPledgeSigned,
+                gradeReport?.grade
               );
               setLastOutcomeDelta({
                 trophyChange: outcome.trophyChange,
                 earnedFiveNinesBadge: outcome.earnedFiveNinesBadge,
+                earnedSGradeBonus: outcome.earnedSGradeBonus,
               });
               if (
                 state.result === 'VICTORY' &&
@@ -657,6 +669,31 @@ export function App() {
     return defender ? previewCombat(attacker, defender, state.board, state) : null;
   }, [state]);
 
+  const unlockedFeatures = useMemo(
+    () => getUnlockedFeatures(progress),
+    [progress]
+  );
+
+  const battleGradeReport = useMemo(
+    () => evaluateArchitectureGrade(state),
+    [state]
+  );
+
+  useEffect(() => {
+    if (
+      state.screen === 'COMBAT' &&
+      state.mode === 'CAMPAIGN' &&
+      state.stage === 2 &&
+      unlockedFeatures.archChain &&
+      !hasSeenStage2ChainHint()
+    ) {
+      markStage2ChainHintSeen();
+      setStage2UnlockBanner(true);
+      const t = window.setTimeout(() => setStage2UnlockBanner(false), 6500);
+      return () => window.clearTimeout(t);
+    }
+  }, [state.screen, state.mode, state.stage, unlockedFeatures.archChain]);
+
   const activeChain = useMemo(
     () => computeArchitectureChain(state.board),
     [state.board]
@@ -723,8 +760,9 @@ export function App() {
     setBossBubbleText(null);
     setIsPlayerAttacking(false);
     setNewlyUnlockedCardNames([]);
-    setLastOutcomeDelta({ trophyChange: 0, earnedFiveNinesBadge: false });
+    setLastOutcomeDelta({ trophyChange: 0, earnedFiveNinesBadge: false, earnedSGradeBonus: false });
     setSlaBannerText(null);
+    setStage2UnlockBanner(false);
     setCopiedReport(false);
     recordedOutcomeKeyRef.current = null;
     setLobbyTab(tab);
@@ -776,20 +814,30 @@ export function App() {
   };
 
   const handleOpenSpecSelect = () => {
-    const check = validateDeck(activeDeck);
-    if (!check.valid) {
-      setDeckWarning(check.reason ?? '牌組需滿 20 張才能出戰');
-      setLobbyTab('INTEL');
-      return;
+    const canCustom = unlockedFeatures.customDeck;
+    if (canCustom) {
+      const check = validateDeck(activeDeck);
+      if (!check.valid) {
+        setDeckWarning(check.reason ?? '牌組需滿 20 張才能出戰');
+        setLobbyTab('INTEL');
+        return;
+      }
     }
     setDeckWarning(null);
     setNewlyUnlockedCardNames([]);
-    setLastOutcomeDelta({ trophyChange: 0, earnedFiveNinesBadge: false });
+    setLastOutcomeDelta({ trophyChange: 0, earnedFiveNinesBadge: false, earnedSGradeBonus: false });
     setSlaBannerText(null);
     recordedOutcomeKeyRef.current = null;
-    setState((prev) =>
-      openSpecSelect(createInitialState(prev.stage, Date.now(), false, activeDeck))
-    );
+    const deckToUse = canCustom ? activeDeck : getRecommendedDeck(state.stage);
+    const skipSpec = !unlockedFeatures.specSelect;
+    setState((prev) => {
+      const fresh = createInitialState(prev.stage, Date.now(), skipSpec, deckToUse);
+      const withGate: GameState = {
+        ...fresh,
+        archChainEnabled: unlockedFeatures.archChain,
+      };
+      return skipSpec ? withGate : openSpecSelect(withGate);
+    });
   };
 
   const handleChooseSpec = (optionId: string) => {
@@ -856,7 +904,12 @@ export function App() {
       }, GAME_CONFIG.CLASH_IMPACT_MS);
     };
 
-    if (chainAttack && chainAttack.inChain && chainAttack.chain.nodes.length >= 2) {
+    if (
+      state.archChainEnabled !== false &&
+      chainAttack &&
+      chainAttack.inChain &&
+      chainAttack.chain.nodes.length >= 2
+    ) {
       const nodes = chainAttack.chain.nodes;
       nodes.forEach((node, stepIdx) => {
         setTimeout(() => {
@@ -1106,6 +1159,16 @@ export function App() {
       )}
 
       {/* Golden Combo Trigger Banner */}
+      {stage2UnlockBanner && (
+        <div
+          className="stage-unlock-hint-banner"
+          role="status"
+          onClick={() => setStage2UnlockBanner(false)}
+        >
+          <span>✨ 新機制解鎖：由左至右串接 T1→T5 架構鏈觸發倍率</span>
+        </div>
+      )}
+
       {comboBanner && (
         <div className="combo-banner">
           <Sparkles size={16} color="#fef08a" />
@@ -1328,49 +1391,51 @@ export function App() {
 
           <div className="arena-river" />
 
-          {/* Minimal Live Architecture Chain Indicator (lights up even on 1 card!) */}
-          <div className={`arch-chain-bar ${activeChain.isComplete ? 'complete' : ''}`}>
-            <span className="arch-chain-title">架構鏈</span>
-            <div className="arch-chain-dots">
-              {ARCH_TIERS.map((t, idx) => {
-                const inChain = activeChain.tiers.includes(t.tier);
-                const onBoard = state.board.some(
-                  (u) => !u.isDying && getUnitArchTier(u.templateId) === t.tier
-                );
-                return (
-                  <span key={t.tier} className="arch-chain-step">
-                    <span
-                      className={`arch-tier-pill ${
-                        inChain ? 'lit' : onBoard ? 'present' : ''
-                      }`}
-                    >
-                      T{t.tier} {t.shortLabel}
+          {/* Minimal Live Architecture Chain Indicator (hidden on Stage 1 until unlocked at Stage 2) */}
+          {state.archChainEnabled !== false && (
+            <div className={`arch-chain-bar ${activeChain.isComplete ? 'complete' : ''}`}>
+              <span className="arch-chain-title">架構鏈</span>
+              <div className="arch-chain-dots">
+                {ARCH_TIERS.map((t, idx) => {
+                  const inChain = activeChain.tiers.includes(t.tier);
+                  const onBoard = state.board.some(
+                    (u) => !u.isDying && getUnitArchTier(u.templateId) === t.tier
+                  );
+                  return (
+                    <span key={t.tier} className="arch-chain-step">
+                      <span
+                        className={`arch-tier-pill ${
+                          inChain ? 'lit' : onBoard ? 'present' : ''
+                        }`}
+                      >
+                        T{t.tier} {t.shortLabel}
+                      </span>
+                      {idx < ARCH_TIERS.length - 1 && (
+                        <span className={`arch-tier-arrow ${inChain ? 'lit' : ''}`}>→</span>
+                      )}
                     </span>
-                    {idx < ARCH_TIERS.length - 1 && (
-                      <span className={`arch-tier-arrow ${inChain ? 'lit' : ''}`}>→</span>
-                    )}
-                  </span>
-                );
-              })}
+                  );
+                })}
+              </div>
+              <span
+                className={`arch-chain-mult ${
+                  activeChain.length >= 2
+                    ? 'active'
+                    : activeChain.length === 1
+                      ? 'single'
+                      : ''
+                } ${activeChain.isComplete ? 'complete' : ''}`}
+              >
+                {activeChain.length >= 5
+                  ? '5連 ×2.5 完整架構!'
+                  : activeChain.length >= 2
+                    ? `${activeChain.length}連 ×${activeChain.multiplier.toFixed(1)}`
+                    : activeChain.length === 1
+                      ? `T${activeChain.tiers[0]} ${ARCH_TIERS[activeChain.tiers[0] - 1].shortLabel} ×1.0`
+                      : '由左至右遞增串接'}
+              </span>
             </div>
-            <span
-              className={`arch-chain-mult ${
-                activeChain.length >= 2
-                  ? 'active'
-                  : activeChain.length === 1
-                    ? 'single'
-                    : ''
-              } ${activeChain.isComplete ? 'complete' : ''}`}
-            >
-              {activeChain.length >= 5
-                ? '5連 ×2.5 完整架構!'
-                : activeChain.length >= 2
-                  ? `${activeChain.length}連 ×${activeChain.multiplier.toFixed(1)}`
-                  : activeChain.length === 1
-                    ? `T${activeChain.tiers[0]} ${ARCH_TIERS[activeChain.tiers[0] - 1].shortLabel} ×1.0`
-                    : '由左至右遞增串接'}
-            </span>
-          </div>
+          )}
 
           <section className="board-section player-board">
             {Array.from({ length: GAME_CONFIG.MAX_BOARD_SIZE }).map((_, idx) => {
@@ -1379,7 +1444,9 @@ export function App() {
                 return (
                   <div key={`p_empty_${idx}`} className="pedestal-empty">
                     <span>部署位 {idx + 1}</span>
-                    {idx === 0 && <small className="pedestal-hint">左→右遞增串接</small>}
+                    {idx === 0 && state.archChainEnabled !== false && (
+                      <small className="pedestal-hint">左→右遞增串接</small>
+                    )}
                   </div>
                 );
               }
@@ -1491,7 +1558,9 @@ export function App() {
                     {unitTierBadge && (
                       <span
                         className={`token-tier-badge ${
-                          activeChain.unitIds.includes(unit.instanceId) && activeChain.length >= 2
+                          state.archChainEnabled !== false &&
+                          activeChain.unitIds.includes(unit.instanceId) &&
+                          activeChain.length >= 2
                             ? 'in-chain'
                             : ''
                         }`}
@@ -1602,8 +1671,9 @@ export function App() {
         </div>
 
         <div className="hud-actions">
-          {state.turn >= GAME_CONFIG.SLA_SNAP_UNLOCK_TURN && (
-            <button
+          {unlockedFeatures.slaContract &&
+            state.turn >= GAME_CONFIG.SLA_SNAP_UNLOCK_TURN && (
+              <button
               className={`cr-btn sla-snap-btn ${
                 state.slaPledgeSigned ? 'signed' : ''
               }`}
@@ -1619,7 +1689,7 @@ export function App() {
                 ? '✅ 五個九契約生效'
                 : '📜 簽署 99.999% SLA（獎盃 ×2）'}
             </button>
-          )}
+            )}
 
           <div className="scale-up-wrap">
             <div className="scale-up-tooltip">
@@ -1890,7 +1960,7 @@ export function App() {
           onReturnMap={() => handleSelectStage(state.stage, 'STAGES')}
           onRetry={() => {
             recordedOutcomeKeyRef.current = null;
-            setLastOutcomeDelta({ trophyChange: 0, earnedFiveNinesBadge: false });
+            setLastOutcomeDelta({ trophyChange: 0, earnedFiveNinesBadge: false, earnedSGradeBonus: false });
             setSlaBannerText(null);
             setState(
               openSpecSelect(
@@ -1923,10 +1993,38 @@ export function App() {
                 戰後覆盤卡 · {state.boss.chapter} · 第 {state.turn} 回合
                 {state.result === 'VICTORY' ? ' · 已解鎖章節架構藍圖！' : ''}
               </div>
+              {state.result === 'VICTORY' && (
+                <div className="arch-grade-report-card">
+                  <div className={`grade-stamp-badge grade-${battleGradeReport.grade}`}>
+                    {battleGradeReport.grade}
+                  </div>
+                  <div className="grade-details-col">
+                    <div className="grade-header-row">
+                      <span>架構師評級報告</span>
+                      <strong className="arena-num">{battleGradeReport.totalScore} / 100</strong>
+                    </div>
+                    <div className="grade-breakdown-row">
+                      <span>可用性（SLA {Math.min(50, Math.max(0, state.sla))}/50）</span>
+                      <span>{battleGradeReport.availabilityScore} / 40</span>
+                    </div>
+                    <div className="grade-breakdown-row">
+                      <span>
+                        FinOps 成本（${battleGradeReport.totalBudgetSpent} / 標準 ${battleGradeReport.parBudget}）
+                      </span>
+                      <span>{battleGradeReport.finOpsScore} / 35</span>
+                    </div>
+                    <div className="grade-breakdown-row">
+                      <span>架構完整度（最高 {battleGradeReport.maxChainLength} 連）</span>
+                      <span>{battleGradeReport.archScore} / 25</span>
+                    </div>
+                  </div>
+                </div>
+              )}
               {state.result === 'VICTORY' && lastOutcomeDelta.trophyChange > 0 && (
                 <div className="trophy-earn-pill">
                   🏆 +{lastOutcomeDelta.trophyChange} 獎盃
                   {lastOutcomeDelta.earnedFiveNinesBadge ? '（99.999% 徽章解鎖！）' : ''}
+                  {lastOutcomeDelta.earnedSGradeBonus ? '（首次 S 級 +15！）' : ''}
                 </div>
               )}
               {state.result === 'VICTORY' && state.mode === 'DAILY' && state.dailyChallenge && (
