@@ -5800,3 +5800,210 @@ body.theme-matrix_green .minion-token.ready-attack {
     opacity: 0.95;
   }
 }
+
+
+/* === ONBOARDING SPOTLIGHT TUTORIAL & ENHANCED STORY BLUEPRINT === */
+.tutorial-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  pointer-events: auto;
+}
+
+.tutorial-spotlight-svg {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.tutorial-highlight-ring {
+  filter: drop-shadow(0 0 12px rgba(250, 204, 21, 0.85));
+  animation: tutRingPulse 1.5s ease-in-out infinite;
+}
+
+@keyframes tutRingPulse {
+  0%, 100% { stroke-opacity: 0.78; }
+  50% { stroke-opacity: 1; }
+}
+
+.tutorial-bubble {
+  position: fixed;
+  z-index: 310;
+  background: rgba(15, 23, 42, 0.96);
+  border: 2.5px solid #facc15;
+  border-radius: 18px;
+  padding: 14px 16px;
+  color: #f8fafc;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), 0 0 24px rgba(250, 204, 21, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tutorial-bubble-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tutorial-step-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.74rem;
+  font-weight: 900;
+  color: #fde047;
+}
+
+.tutorial-close-x {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  cursor: pointer;
+  padding: 2px;
+  display: inline-flex;
+}
+
+.tutorial-close-x:hover {
+  color: #f8fafc;
+}
+
+.tutorial-bubble-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 900;
+  color: #fff;
+}
+
+.tutorial-bubble-body {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: #cbd5e1;
+}
+
+.tutorial-dots-row {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.tutorial-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #334155;
+  transition: width 0.18s ease, background 0.18s ease;
+}
+
+.tutorial-dot.done {
+  background: #38bdf8;
+}
+
+.tutorial-dot.active {
+  width: 22px;
+  background: #facc15;
+}
+
+.tutorial-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.tutorial-skip-btn {
+  padding: 6px 12px;
+  font-size: 0.78rem;
+  background: #334155;
+  border-color: #64748b;
+  color: #e2e8f0;
+  box-shadow: 0 3px 0 #0f172a;
+}
+
+.tutorial-next-btn {
+  padding: 6px 14px;
+  font-size: 0.8rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: linear-gradient(180deg, #fde047, #f59e0b);
+  border-color: #1e1b4b;
+  color: #451a03;
+  box-shadow: 0 3px 0 #78350f;
+}
+
+/* Enhanced BlueprintViewer Manual-First Controls & Defense Drop-In */
+.bp-node-drop-in {
+  animation: bpNodeDropIn 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes bpNodeDropIn {
+  0% {
+    opacity: 0;
+    transform: translateY(-34px) scale(0.88);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(4px) scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.bp-flash-stroke {
+  animation: bpLightningFlash 0.9s steps(2, start) infinite;
+}
+
+@keyframes bpLightningFlash {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.story-transform-hint {
+  margin-left: 8px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: #7dd3fc;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  border-radius: 999px;
+  padding: 1px 7px;
+}
+
+.story-dwell-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  background: #38bdf8;
+  border-radius: 999px;
+  transition: width 0.1s linear;
+}
+
+.story-progress-track {
+  position: relative;
+}
+
+.story-ctrl-btn.autoplay-on {
+  background: linear-gradient(180deg, #38bdf8, #0284c7);
+  color: #fff;
+  border-color: #1e1b4b;
+}
+
+.story-next-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 12px;
+  font-size: 0.78rem;
+  font-weight: 900;
+  background: linear-gradient(180deg, #fde047, #f59e0b);
+  color: #451a03;
+  border-color: #1e1b4b;
+  box-shadow: 0 3px 0 #78350f;
+}

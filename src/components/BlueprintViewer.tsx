@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
   FastForward,
   Network,
   Pause,
@@ -9,7 +11,8 @@ import {
 } from 'lucide-react';
 import { sfx } from '../audio/sfx';
 import { CHAPTER_BLUEPRINTS } from '../data/learning';
-import { BlueprintNode, StageNumber } from '../types/game';
+import { BlueprintNode, IncidentVisualType, StageNumber } from '../types/game';
+import { computeStoryStepDwellMs } from '../utils/tutorial';
 
 interface Props {
   stage: StageNumber;
@@ -24,67 +27,320 @@ const NODE_COLORS: Record<BlueprintNode['kind'], string> = {
   async: '#c084fc',
 };
 
-const ACT1_MS = 3500;
-const ACT2_MS = 7200;
-const ACT3_MS = 3000;
-const TOTAL_MS = ACT1_MS + ACT2_MS + ACT3_MS; // 13.7s total cinematic story
+type StorySlide =
+  | { act: 'ACT1'; stepIdx: -1; label: string }
+  | { act: 'ACT2'; stepIdx: number; label: string }
+  | { act: 'ACT3'; stepIdx: number; label: string }
+  | { act: 'INTERACTIVE'; stepIdx: number; label: string };
 
-type StoryAct = 'ACT1' | 'ACT2' | 'ACT3' | 'INTERACTIVE';
+const IncidentSvgScene: React.FC<{ visualType: IncidentVisualType }> = ({
+  visualType,
+}) => {
+  if (visualType === 'HOTKEY_EXPLOSION') {
+    return (
+      <svg viewBox="0 0 520 175" className="blueprint-svg">
+        <text x="260" y="24" textAnchor="middle" fill="#fde047" fontSize="12" fontWeight="900">
+          🔥 頂流熱點磁吸：99% 連線灌爆單一節點
+        </text>
+        {/* Idle side nodes */}
+        <g opacity="0.6">
+          <rect x="40" y="106" width="84" height="44" rx="10" fill="#1e293b" stroke="#64748b" strokeWidth="2.5" />
+          <text x="82" y="126" textAnchor="middle" fill="#94a3b8" fontSize="10" fontWeight="800">Node B</text>
+          <text x="82" y="140" textAnchor="middle" fill="#64748b" fontSize="9" fontWeight="700">CPU 2% 閒置</text>
+        </g>
+        <g opacity="0.6">
+          <rect x="396" y="106" width="84" height="44" rx="10" fill="#1e293b" stroke="#64748b" strokeWidth="2.5" />
+          <text x="438" y="126" textAnchor="middle" fill="#94a3b8" fontSize="10" fontWeight="800">Node C</text>
+          <text x="438" y="140" textAnchor="middle" fill="#64748b" fontSize="9" fontWeight="700">CPU 1% 閒置</text>
+        </g>
+        {/* Giant pulsing Hotkey star magnetizing traffic */}
+        <g className="act1-server-shake">
+          <circle cx="260" cy="96" r="52" fill="rgba(239,68,68,0.22)" stroke="#f59e0b" strokeWidth="2.5" strokeDasharray="6 4" />
+          <polygon
+            points="260,36 274,70 310,72 282,96 290,132 260,113 230,132 238,96 210,72 246,70"
+            fill="#ef4444"
+            stroke="#fef08a"
+            strokeWidth="3"
+          />
+          <text x="260" y="92" textAnchor="middle" fill="#fff" fontSize="11" fontWeight="900">
+            HOTKEY
+          </text>
+          <text x="260" y="106" textAnchor="middle" fill="#fef08a" fontSize="9" fontWeight="900">
+            過熱 100%!
+          </text>
+        </g>
+        {/* All red beams converging onto center */}
+        {[
+          'M 40 42 L 236 86',
+          'M 130 34 L 246 78',
+          'M 480 42 L 284 86',
+          'M 390 34 L 274 78',
+          'M 260 170 L 260 120',
+        ].map((path, i) => (
+          <circle key={i} r="5.5" fill="#fb923c" stroke="#fef08a" strokeWidth="1.5">
+            <animateMotion dur="0.95s" begin={`${i * 0.16}s`} repeatCount="indefinite" path={path} />
+          </circle>
+        ))}
+      </svg>
+    );
+  }
+
+  if (visualType === 'SPLIT_BRAIN') {
+    return (
+      <svg viewBox="0 0 520 175" className="blueprint-svg">
+        <text x="260" y="22" textAnchor="middle" fill="#f87171" fontSize="12" fontWeight="900">
+          ⚡ 跨區斷線腦裂：兩邊各自寫入衝突數據
+        </text>
+        {/* Left DC */}
+        <rect x="44" y="54" width="144" height="92" rx="14" fill="#1e293b" stroke="#38bdf8" strokeWidth="3.5" />
+        <text x="116" y="80" textAnchor="middle" fill="#7dd3fc" fontSize="12" fontWeight="900">DC-A (Leader?)</text>
+        <rect x="68" y="92" width="96" height="32" rx="8" fill="#450a0a" stroke="#ef4444" strokeWidth="2" />
+        <text x="116" y="113" textAnchor="middle" fill="#fef08a" fontSize="12" fontWeight="900">寫入 X = 1</text>
+
+        {/* Right DC */}
+        <rect x="332" y="54" width="144" height="92" rx="14" fill="#1e293b" stroke="#fb923c" strokeWidth="3.5" />
+        <text x="404" y="80" textAnchor="middle" fill="#fdba74" fontSize="12" fontWeight="900">DC-B (Leader?)</text>
+        <rect x="356" y="92" width="96" height="32" rx="8" fill="#450a0a" stroke="#ef4444" strokeWidth="2" />
+        <text x="404" y="113" textAnchor="middle" fill="#fef08a" fontSize="12" fontWeight="900">寫入 X = 2</text>
+
+        {/* Lightning fissure down the middle */}
+        <polyline
+          points="266,34 246,72 272,88 242,126 268,162"
+          fill="none"
+          stroke="#facc15"
+          strokeWidth="5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="bp-flash-stroke"
+        />
+        <rect x="210" y="64" width="100" height="24" rx="8" fill="#dc2626" stroke="#1e1b4b" strokeWidth="2.5" />
+        <text x="260" y="80" textAnchor="middle" fill="#fff" fontSize="10" fontWeight="900">
+          SYNC ERR!
+        </text>
+      </svg>
+    );
+  }
+
+  if (visualType === 'DATA_BOTTLENECK') {
+    return (
+      <svg viewBox="0 0 520 175" className="blueprint-svg">
+        <text x="260" y="24" textAnchor="middle" fill="#fde047" fontSize="12" fontWeight="900">
+          🧱 管線塞爆：巨型任務卡死狹窄處理通道
+        </text>
+        {/* Funnel / narrow pipe */}
+        <polygon points="34,54 270,54 316,78 486,78 486,120 316,120 270,144 34,144" fill="#0f172a" stroke="#475569" strokeWidth="3" />
+        {/* Giant jammed block */}
+        <g className="act1-server-shake">
+          <rect x="252" y="60" width="84" height="78" rx="10" fill="#dc2626" stroke="#fef08a" strokeWidth="3" />
+          <text x="294" y="94" textAnchor="middle" fill="#fff" fontSize="11" fontWeight="900">4K / 2GB</text>
+          <text x="294" y="110" textAnchor="middle" fill="#fef08a" fontSize="9.5" fontWeight="900">BLOCKED!</text>
+        </g>
+        {/* Queued red blocks backing up */}
+        {[58, 96, 134, 172, 210].map((xPos, i) => (
+          <rect
+            key={xPos}
+            x={xPos}
+            y={76 - (i % 2) * 8}
+            width="28"
+            height="46"
+            rx="6"
+            fill={i >= 3 ? '#ef4444' : '#f97316'}
+            stroke="#1e1b4b"
+            strokeWidth="2"
+            opacity={0.92}
+          />
+        ))}
+        <text x="148" y="164" textAnchor="middle" fill="#f87171" fontSize="10.5" fontWeight="900">
+          ▲ 排隊佇列暴增溢位 (OOM / Timeout)
+        </text>
+        <text x="412" y="103" textAnchor="middle" fill="#64748b" fontSize="10" fontWeight="800">
+          下游卡住…
+        </text>
+      </svg>
+    );
+  }
+
+  if (visualType === 'SCOPE_CHAOS') {
+    const notes = [
+      { x: 56, y: 46, r: -10, txt: '改需求!' },
+      { x: 386, y: 44, r: 9, txt: 'QPS=??' },
+      { x: 46, y: 118, r: 7, txt: '明早上線' },
+      { x: 392, y: 118, r: -8, txt: 'P0 警報!' },
+    ];
+    return (
+      <svg viewBox="0 0 520 175" className="blueprint-svg">
+        <text x="260" y="22" textAnchor="middle" fill="#fde047" fontSize="12" fontWeight="900">
+          🌀 需求與容量失控：模糊規格四面湧來
+        </text>
+        {/* Jagged red lines targeting center */}
+        {[
+          [116, 60, 232, 86],
+          [388, 60, 288, 86],
+          [112, 130, 232, 108],
+          [392, 130, 288, 108],
+        ].map(([x1, y1, x2, y2], idx) => (
+          <line key={idx} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#ef4444" strokeWidth="2.5" strokeDasharray="5 4" />
+        ))}
+        {/* Panicked central architect node */}
+        <g className="act1-server-shake">
+          <circle cx="260" cy="96" r="36" fill="#334155" stroke="#facc15" strokeWidth="3.5" />
+          <text x="260" y="92" textAnchor="middle" fill="#fef08a" fontSize="22" fontWeight="900">?</text>
+          <text x="260" y="114" textAnchor="middle" fill="#f8fafc" fontSize="9.5" fontWeight="900">架構師崩潰</text>
+        </g>
+        {/* Flying sticky notes */}
+        {notes.map((n) => (
+          <g key={n.txt} transform={`translate(${n.x}, ${n.y}) rotate(${n.r})`}>
+            <rect width="84" height="32" rx="6" fill="#fef08a" stroke="#1e1b4b" strokeWidth="2.5" />
+            <text x="42" y="20" textAnchor="middle" fill="#991b1b" fontSize="11" fontWeight="900">
+              {n.txt}
+            </text>
+          </g>
+        ))}
+      </svg>
+    );
+  }
+
+  // Default: TRAFFIC_FLOOD
+  return (
+    <svg viewBox="0 0 520 175" className="blueprint-svg">
+      <g className="act1-server-shake">
+        <g className="act1-smoke">
+          <circle cx="330" cy="40" r="14" fill="#94a3b8" stroke="#1e1b4b" strokeWidth="2.5" opacity="0.9" />
+          <circle cx="352" cy="24" r="11" fill="#cbd5e1" stroke="#1e1b4b" strokeWidth="2" opacity="0.82" />
+          <circle cx="312" cy="22" r="9" fill="#64748b" stroke="#1e1b4b" strokeWidth="2" opacity="0.85" />
+        </g>
+        <rect x="284" y="56" width="96" height="92" rx="14" fill="#dc2626" stroke="#1e1b4b" strokeWidth="4" />
+        <rect x="298" y="72" width="68" height="14" rx="4" fill="#450a0a" />
+        <circle cx="310" cy="79" r="3.5" fill="#facc15" />
+        <rect x="298" y="96" width="68" height="14" rx="4" fill="#450a0a" />
+        <circle cx="310" cy="103" r="3.5" fill="#f87171" />
+        <text x="332" y="134" textAnchor="middle" fill="#fef08a" fontSize="12" fontWeight="900">
+          CPU 100%!
+        </text>
+      </g>
+      {[0, 0.25, 0.5, 0.75, 1.0, 1.25].map((delay, idx) => {
+        const yPos = 60 + idx * 17;
+        return (
+          <circle key={idx} r="8.5" fill="#ef4444" stroke="#fef08a" strokeWidth="2">
+            <animateMotion dur="1.1s" begin={`${delay}s`} repeatCount="indefinite" path={`M 26 ${yPos} L 284 102`} />
+          </circle>
+        );
+      })}
+      <text x="58" y="42" fill="#f87171" fontSize="13" fontWeight="900">
+        洪峰流量 10x 海嘯
+      </text>
+    </svg>
+  );
+};
 
 export const BlueprintViewer: React.FC<Props> = ({ stage, onClose }) => {
   const blueprint = CHAPTER_BLUEPRINTS[stage];
   const story = blueprint.story;
-  const stepCount = story?.resolutionSteps.length ?? 0;
 
-  const [elapsedMs, setElapsedMs] = useState(0);
-  const [playing, setPlaying] = useState(Boolean(story));
-  const [interactive, setInteractive] = useState(!story);
+  const slides: StorySlide[] = useMemo(() => {
+    if (!story) return [{ act: 'INTERACTIVE', stepIdx: -1, label: '互動藍圖' }];
+    const list: StorySlide[] = [{ act: 'ACT1', stepIdx: -1, label: 'Act 1 危機起因' }];
+    story.resolutionSteps.forEach((st, idx) => {
+      list.push({
+        act: 'ACT2',
+        stepIdx: idx,
+        label: `Act 2 Step ${idx + 1}/${story.resolutionSteps.length} · ${st.title}`,
+      });
+    });
+    list.push({ act: 'ACT3', stepIdx: story.resolutionSteps.length - 1, label: 'Act 3 戰後後續' });
+    list.push({ act: 'INTERACTIVE', stepIdx: story.resolutionSteps.length - 1, label: '互動藍圖模式' });
+    return list;
+  }, [story]);
+
+  const [slideIdx, setSlideIdx] = useState(0);
+  // Default MANUAL-FIRST reading pace — auto-play is opt-in!
+  const [autoPlay, setAutoPlay] = useState(false);
+  const [slideProgressPct, setSlideProgressPct] = useState(0);
   const [selectedNodeId, setSelectedNodeId] = useState<string>(
     blueprint.nodes[0]?.id ?? ''
   );
 
   const lastCueRef = useRef<string>('');
+  const currentSlide = slides[slideIdx] ?? slides[slides.length - 1];
+  const { act, stepIdx } = currentSlide;
+  const interactive = act === 'INTERACTIVE';
+  const stepCount = story?.resolutionSteps.length ?? 0;
 
-  const { act, stepIdx } = useMemo((): { act: StoryAct; stepIdx: number } => {
-    if (interactive || !story) return { act: 'INTERACTIVE', stepIdx: stepCount - 1 };
-    if (elapsedMs < ACT1_MS) return { act: 'ACT1', stepIdx: -1 };
-    if (elapsedMs < ACT1_MS + ACT2_MS) {
-      const ratio = (elapsedMs - ACT1_MS) / ACT2_MS;
-      const idx = Math.min(stepCount - 1, Math.floor(ratio * Math.max(1, stepCount)));
-      return { act: 'ACT2', stepIdx: idx };
+  const currentStep =
+    act === 'ACT2' && stepIdx >= 0 ? story?.resolutionSteps[stepIdx] ?? null : null;
+
+  const activeTextForDwell = useMemo(() => {
+    if (!story) return '';
+    if (act === 'ACT1') return `${story.incident.title}${story.incident.narration}${story.incident.realWorldCase}`;
+    if (act === 'ACT2' && currentStep) return `${currentStep.title}${currentStep.narration}`;
+    if (act === 'ACT3') return `${story.aftermath.statusLabel}${story.aftermath.narration}${story.aftermath.industryResult}`;
+    return '';
+  }, [act, story, currentStep]);
+
+  const dwellMs = useMemo(
+    () => computeStoryStepDwellMs(activeTextForDwell),
+    [activeTextForDwell]
+  );
+
+  const goNext = () => {
+    setSlideProgressPct(0);
+    setSlideIdx((i) => Math.min(slides.length - 1, i + 1));
+  };
+
+  const goPrev = () => {
+    setSlideProgressPct(0);
+    setSlideIdx((i) => Math.max(0, i - 1));
+  };
+
+  // Optional Auto-Play mode with generous dynamic dwell (6.5s - 9.5s per slide)
+  useEffect(() => {
+    if (!autoPlay || interactive || !story) {
+      setSlideProgressPct(0);
+      return;
     }
-    if (elapsedMs < TOTAL_MS) return { act: 'ACT3', stepIdx: stepCount - 1 };
-    return { act: 'INTERACTIVE', stepIdx: stepCount - 1 };
-  }, [elapsedMs, interactive, story, stepCount]);
-
-  // Smooth tick timer for cinematic playback
-  useEffect(() => {
-    if (!playing || interactive || !story) return;
-    const tick = setInterval(() => {
-      setElapsedMs((prev) => {
-        const next = prev + 100;
-        if (next >= TOTAL_MS) {
-          setPlaying(false);
-          setInteractive(true);
-          return TOTAL_MS;
-        }
-        return next;
-      });
+    const startAt = Date.now();
+    const timer = window.setInterval(() => {
+      const elapsed = Date.now() - startAt;
+      const pct = Math.min(100, (elapsed / dwellMs) * 100);
+      setSlideProgressPct(pct);
+      if (elapsed >= dwellMs) {
+        setSlideIdx((i) => {
+          const next = Math.min(slides.length - 1, i + 1);
+          if (slides[next]?.act === 'INTERACTIVE') setAutoPlay(false);
+          return next;
+        });
+      }
     }, 100);
-    return () => clearInterval(tick);
-  }, [playing, interactive, story]);
+    return () => window.clearInterval(timer);
+  }, [autoPlay, slideIdx, dwellMs, interactive, story, slides]);
 
-  // Trigger audio cues exactly once per act / step transition
+  // Keyboard shortcuts: Space / ArrowRight => Next, ArrowLeft => Prev, Esc => Close
   useEffect(() => {
-    if (!playing || !story) return;
-    const cueKey = act === 'ACT2' ? `ACT2_${stepIdx}` : act;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+      else if (!interactive && (e.key === 'ArrowRight' || e.key === ' ')) {
+        e.preventDefault();
+        goNext();
+      } else if (e.key === 'ArrowLeft' && slideIdx > 0) {
+        e.preventDefault();
+        goPrev();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [interactive, slideIdx, slides.length]);
+
+  // Audio cue per slide transition
+  useEffect(() => {
+    if (!story) return;
+    const cueKey = `${act}_${stepIdx}`;
     if (lastCueRef.current === cueKey) return;
     lastCueRef.current = cueKey;
 
     if (act === 'ACT1') sfx.playStoryAlert();
     else if (act === 'ACT2' && stepIdx >= 0) sfx.playStoryStep(stepIdx);
     else if (act === 'ACT3') sfx.playStoryAftermath();
-  }, [act, stepIdx, playing, story]);
+  }, [act, stepIdx, story]);
 
   // Compute lit nodes and edges up to current Act 2 step
   const { litNodeSet, activeNodeSet, litEdgeSet, activeEdgeSet } = useMemo(() => {
@@ -127,34 +383,28 @@ export const BlueprintViewer: React.FC<Props> = ({ stage, onClose }) => {
     };
   }, [story, act, stepIdx, blueprint.nodes, blueprint.edges]);
 
+  const jumpToAct = (target: 'ACT1' | 'ACT2' | 'ACT3') => {
+    const idx = slides.findIndex((s) => s.act === target);
+    if (idx >= 0) {
+      setSlideProgressPct(0);
+      setSlideIdx(idx);
+    }
+  };
+
   const handleReplay = () => {
     lastCueRef.current = '';
-    setInteractive(false);
-    setElapsedMs(0);
-    setPlaying(true);
+    setSlideProgressPct(0);
+    setSlideIdx(0);
   };
 
   const handleSkip = () => {
-    setPlaying(false);
-    setElapsedMs(TOTAL_MS);
-    setInteractive(true);
-  };
-
-  const jumpToAct = (target: 'ACT1' | 'ACT2' | 'ACT3') => {
-    lastCueRef.current = '';
-    setInteractive(false);
-    if (target === 'ACT1') setElapsedMs(0);
-    else if (target === 'ACT2') setElapsedMs(ACT1_MS + 50);
-    else setElapsedMs(ACT1_MS + ACT2_MS + 50);
-    setPlaying(true);
+    setAutoPlay(false);
+    setSlideProgressPct(0);
+    setSlideIdx(slides.length - 1);
   };
 
   const selectedNode = blueprint.nodes.find((n) => n.id === selectedNodeId);
-  const progressPct = interactive
-    ? 100
-    : Math.min(100, Math.round((elapsedMs / TOTAL_MS) * 100));
-
-  const currentStep = act === 'ACT2' && stepIdx >= 0 ? story?.resolutionSteps[stepIdx] : null;
+  const overallPct = Math.round(((slideIdx + 1) / slides.length) * 100);
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -200,7 +450,7 @@ export const BlueprintViewer: React.FC<Props> = ({ stage, onClose }) => {
             </button>
             {act === 'INTERACTIVE' && (
               <span className="story-act-pill is-now interactive">
-                🖱️ 互動藍圖模式（點擊節點複習）
+                🖱️ 互動藍圖（點擊節點複習）
               </span>
             )}
           </div>
@@ -211,58 +461,7 @@ export const BlueprintViewer: React.FC<Props> = ({ stage, onClose }) => {
           {act === 'ACT1' && story ? (
             <div className="story-act1-stage">
               <div className="act1-alarm-tag">🚨 P0 事故警報爆發！</div>
-              <svg viewBox="0 0 520 175" className="blueprint-svg">
-                {/* Smoking overloaded single server */}
-                <g className="act1-server-shake">
-                  <g className="act1-smoke">
-                    <circle cx="330" cy="40" r="14" fill="#94a3b8" stroke="#1e1b4b" strokeWidth="2.5" opacity="0.9" />
-                    <circle cx="352" cy="24" r="11" fill="#cbd5e1" stroke="#1e1b4b" strokeWidth="2" opacity="0.82" />
-                    <circle cx="312" cy="22" r="9" fill="#64748b" stroke="#1e1b4b" strokeWidth="2" opacity="0.85" />
-                  </g>
-                  <rect
-                    x="284"
-                    y="56"
-                    width="96"
-                    height="92"
-                    rx="14"
-                    fill="#dc2626"
-                    stroke="#1e1b4b"
-                    strokeWidth="4"
-                  />
-                  <rect x="298" y="72" width="68" height="14" rx="4" fill="#450a0a" />
-                  <circle cx="310" cy="79" r="3.5" fill="#facc15" />
-                  <rect x="298" y="96" width="68" height="14" rx="4" fill="#450a0a" />
-                  <circle cx="310" cy="103" r="3.5" fill="#f87171" />
-                  <text
-                    x="332"
-                    y="134"
-                    textAnchor="middle"
-                    fill="#fef08a"
-                    fontSize="12"
-                    fontWeight="900"
-                  >
-                    CPU 100%!
-                  </text>
-                </g>
-
-                {/* Red slamming traffic orbs */}
-                {[0, 0.35, 0.7, 1.05, 1.4].map((delay, idx) => {
-                  const yPos = 66 + idx * 18;
-                  return (
-                    <circle key={idx} r="9" fill="#ef4444" stroke="#fef08a" strokeWidth="2">
-                      <animateMotion
-                        dur="1.2s"
-                        begin={`${delay}s`}
-                        repeatCount="indefinite"
-                        path={`M 30 ${yPos} L 284 102`}
-                      />
-                    </circle>
-                  );
-                })}
-                <text x="58" y="44" fill="#991b1b" fontSize="13" fontWeight="900">
-                  洪峰流量 10x
-                </text>
-              </svg>
+              <IncidentSvgScene visualType={story.incident.visualType} />
             </div>
           ) : (
             <svg viewBox="0 0 520 210" className="blueprint-svg">
@@ -285,7 +484,7 @@ export const BlueprintViewer: React.FC<Props> = ({ stage, onClose }) => {
                   refY="3"
                   orient="auto"
                 >
-                  <path d="M0,0 L0,6 L8,3 z" fill="#ea580c" />
+                  <path d="M0,0 L0,6 L8,3 z" fill="#38bdf8" />
                 </marker>
               </defs>
 
@@ -298,11 +497,19 @@ export const BlueprintViewer: React.FC<Props> = ({ stage, onClose }) => {
                 const isActive = activeEdgeSet.has(edgeKey);
                 const mx = (from.x + to.x) / 2;
                 const my = (from.y + to.y) / 2 - 8;
-                const stroke = isActive ? '#ea580c' : isLit ? '#1e1b4b' : '#cbd5e1';
+                const stroke = isActive ? '#38bdf8' : isLit ? '#1e1b4b' : '#cbd5e1';
                 const showPacket = act === 'ACT2' ? isLit : act === 'ACT3';
+                const transformsTraffic =
+                  act === 'ACT2' && (activeNodeSet.has(edge.from) || activeNodeSet.has(edge.to));
+                const packetColor =
+                  act === 'ACT3'
+                    ? '#22c55e'
+                    : transformsTraffic && activeNodeSet.has(edge.to)
+                      ? '#ef4444'
+                      : '#38bdf8';
 
                 return (
-                  <g key={idx} opacity={isLit ? 1 : 0.25}>
+                  <g key={idx} opacity={isLit ? 1 : 0.22}>
                     <line
                       x1={from.x}
                       y1={from.y}
@@ -315,12 +522,12 @@ export const BlueprintViewer: React.FC<Props> = ({ stage, onClose }) => {
                     {showPacket && (
                       <circle
                         r={isActive ? 5.5 : 4.2}
-                        fill={act === 'ACT3' ? '#22c55e' : '#facc15'}
-                        stroke="#1e1b4b"
+                        fill={packetColor}
+                        stroke="#0f172a"
                         strokeWidth="1.5"
                       >
                         <animateMotion
-                          dur={isActive ? '0.95s' : '1.45s'}
+                          dur={isActive ? '1.15s' : '1.5s'}
                           repeatCount="indefinite"
                           path={`M ${from.x} ${from.y} L ${to.x} ${to.y}`}
                         />
@@ -350,9 +557,9 @@ export const BlueprintViewer: React.FC<Props> = ({ stage, onClose }) => {
 
                 return (
                   <g
-                    key={node.id}
-                    className={`bp-node-group ${isActive ? 'bp-node-pop' : ''}`}
-                    opacity={isLit ? 1 : 0.22}
+                    key={`${node.id}_${isActive ? `drop_${stepIdx}` : 'idle'}`}
+                    className={`bp-node-group ${isActive ? 'bp-node-drop-in' : ''}`}
+                    opacity={isLit ? 1 : 0.2}
                     onClick={() => {
                       if (interactive) setSelectedNodeId(node.id);
                     }}
@@ -366,9 +573,9 @@ export const BlueprintViewer: React.FC<Props> = ({ stage, onClose }) => {
                         height="54"
                         rx="15"
                         fill="none"
-                        stroke="#facc15"
+                        stroke="#38bdf8"
                         strokeWidth="4"
-                        opacity="0.9"
+                        opacity="0.92"
                       />
                     )}
                     <rect
@@ -418,6 +625,9 @@ export const BlueprintViewer: React.FC<Props> = ({ stage, onClose }) => {
             <>
               <div className="story-sub-title">
                 🛡️ Step {stepIdx + 1}/{stepCount} · {currentStep.title}
+                <span className="story-transform-hint">
+                  🔴 紅流 → 🔵 健康流量
+                </span>
               </div>
               <div>{currentStep.narration}</div>
             </>
@@ -441,55 +651,64 @@ export const BlueprintViewer: React.FC<Props> = ({ stage, onClose }) => {
           )}
         </div>
 
-        {/* Compact Player Controls */}
+        {/* Manual-First Player Controls + Optional Auto-Play */}
         {story && (
           <div className="story-controls-bar">
             <button
               className="cr-btn story-ctrl-btn"
-              onClick={() => {
-                if (interactive) handleReplay();
-                else setPlaying((p) => !p);
-              }}
+              disabled={slideIdx === 0}
+              onClick={goPrev}
+              title="上一步（左方向鍵）"
             >
-              {interactive ? (
-                <>
-                  <RotateCcw size={14} /> 重播故事
-                </>
-              ) : playing ? (
-                <>
-                  <Pause size={14} /> 暫停
-                </>
-              ) : (
-                <>
-                  <Play size={14} /> 播放
-                </>
-              )}
+              <ArrowLeft size={14} /> 上一步
             </button>
 
             <div className="story-progress-track">
               <div
                 className="story-progress-fill"
-                style={{ width: `${progressPct}%` }}
+                style={{ width: `${overallPct}%` }}
               />
-              <span
-                className="story-seg-dot"
-                style={{ left: `${(ACT1_MS / TOTAL_MS) * 100}%` }}
-                title="Act 2 架構反擊"
-              />
-              <span
-                className="story-seg-dot"
-                style={{ left: `${((ACT1_MS + ACT2_MS) / TOTAL_MS) * 100}%` }}
-                title="Act 3 戰後後續"
-              />
+              {autoPlay && !interactive && (
+                <div
+                  className="story-dwell-bar"
+                  style={{ width: `${slideProgressPct}%` }}
+                />
+              )}
             </div>
 
             {!interactive ? (
-              <button className="cr-btn story-skip-btn" onClick={handleSkip}>
-                <FastForward size={14} /> 跳過動畫
-              </button>
+              <>
+                <button
+                  className={`cr-btn story-ctrl-btn ${autoPlay ? 'autoplay-on' : ''}`}
+                  onClick={() => setAutoPlay((v) => !v)}
+                  title={
+                    autoPlay
+                      ? '關閉自動播放'
+                      : `開啟自動播放（本幕停留約 ${Math.round(dwellMs / 1000)} 秒）`
+                  }
+                >
+                  {autoPlay ? <Pause size={13} /> : <Play size={13} />}
+                  <span>{autoPlay ? '自動中' : '自動播放'}</span>
+                </button>
+                <button
+                  className="cr-btn story-next-btn"
+                  onClick={goNext}
+                  title="下一步（空白鍵 / 右方向鍵）"
+                >
+                  <span>下一步</span>
+                  <ArrowRight size={14} />
+                </button>
+                <button
+                  className="cr-btn story-skip-btn"
+                  onClick={handleSkip}
+                  title="直接跳到互動藍圖"
+                >
+                  <FastForward size={13} /> 跳過
+                </button>
+              </>
             ) : (
               <button className="cr-btn story-ctrl-btn" onClick={handleReplay}>
-                <RotateCcw size={14} /> 重溫
+                <RotateCcw size={14} /> 重播故事
               </button>
             )}
           </div>

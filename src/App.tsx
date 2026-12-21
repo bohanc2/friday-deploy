@@ -19,6 +19,7 @@ import { CardArt, EnemyCardBack } from './components/CardArt';
 import { DeckPile } from './components/DeckPile';
 import { EndlessRewardModal } from './components/EndlessRewardModal';
 import { HistoryBar } from './components/HistoryBar';
+import { OnboardingTutorial } from './components/OnboardingTutorial';
 import { KeywordBadge } from './components/KeywordBadge';
 import { P0IncidentModal } from './components/P0IncidentModal';
 import { PhysicalCard } from './components/PhysicalCard';
@@ -115,6 +116,10 @@ import {
 import { ShopThemeId } from './data/shop';
 import { buildDailyShareReport } from './utils/shareReport';
 import {
+  loadTutorialCompleted,
+  setTutorialCompleted,
+} from './utils/tutorial';
+import {
   CustomDeckSlot,
   DeckSlotId,
   addCardToDeck,
@@ -208,6 +213,7 @@ export function App() {
     earnedSGradeBonus: boolean;
   }>({ trophyChange: 0, earnedFiveNinesBadge: false, earnedSGradeBonus: false });
   const [stage2UnlockBanner, setStage2UnlockBanner] = useState(false);
+  const [showTutorial, setShowTutorial] = useState(false);
   const [slaBannerText, setSlaBannerText] = useState<string | null>(null);
   const [chainGlowIds, setChainGlowIds] = useState<Record<string, string>>({});
   const recordedOutcomeKeyRef = useRef<string | null>(null);
@@ -699,6 +705,17 @@ export function App() {
     if (
       state.screen === 'COMBAT' &&
       state.mode === 'CAMPAIGN' &&
+      state.stage === 1 &&
+      !loadTutorialCompleted()
+    ) {
+      setShowTutorial(true);
+    }
+  }, [state.screen, state.mode, state.stage]);
+
+  useEffect(() => {
+    if (
+      state.screen === 'COMBAT' &&
+      state.mode === 'CAMPAIGN' &&
       state.stage === 2 &&
       unlockedFeatures.archChain &&
       !hasSeenStage2ChainHint()
@@ -810,6 +827,20 @@ export function App() {
     sfx.playStartGame();
     const validCustom = validateDeck(activeDeck).valid ? activeDeck : undefined;
     setState(createDailyIncidentState(getTodayDateString(), validCustom));
+  };
+
+  const handleOpenTutorial = () => {
+    setHotfixMode(false);
+    setHoveredHandIdx(null);
+    const stage1Rec = getRecommendedDeck(1);
+    const fresh = createInitialState(1, Date.now(), true, stage1Rec);
+    setState({ ...fresh, archChainEnabled: unlockedFeatures.archChain });
+    setShowTutorial(true);
+  };
+
+  const handleCloseTutorial = () => {
+    setTutorialCompleted(true);
+    setShowTutorial(false);
   };
 
   const handleCopyDailyReport = async () => {
@@ -997,6 +1028,7 @@ export function App() {
           onStart={handleOpenSpecSelect}
           onStartEndless={handleStartEndless}
           onStartDaily={handleStartDaily}
+          onStartTutorial={handleOpenTutorial}
         />
         {activeToast && (
           <div className="achievement-toast" role="status">
@@ -1111,6 +1143,13 @@ export function App() {
           </span>
         </div>
         <div className="top-controls">
+          <button
+            className="cr-btn icon-btn"
+            onClick={() => setShowTutorial(true)}
+            title="重看互動式新手教學"
+          >
+            ❓ 教學
+          </button>
           <button
             className="cr-btn icon-btn"
             onClick={() => handleSelectStage(state.stage, 'INTEL')}
@@ -1872,14 +1911,16 @@ export function App() {
           })}
         </section>
 
-        <DeckPile
-          owner="PLAYER"
-          count={state.deck.length}
-          fatigueCount={state.fatigueCount}
-          pileRef={(el) => {
-            elementRefs.current['PLAYER_DECK'] = el;
-          }}
-        />
+        <div className="player-deck-spot">
+          <DeckPile
+            owner="PLAYER"
+            count={state.deck.length}
+            fatigueCount={state.fatigueCount}
+            pileRef={(el) => {
+              elementRefs.current['PLAYER_DECK'] = el;
+            }}
+          />
+        </div>
       </div>
 
       {/* 3-Phase Physical Card-Body Lunges */}
@@ -2170,6 +2211,12 @@ export function App() {
             </div>
           </div>
         )
+      )}
+      {showTutorial && (
+        <OnboardingTutorial
+          onComplete={handleCloseTutorial}
+          onSkip={handleCloseTutorial}
+        />
       )}
     </div>
   );

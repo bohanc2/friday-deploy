@@ -55,6 +55,7 @@ interface Props {
   onStart: () => void;
   onStartEndless: () => void;
   onStartDaily: () => void;
+  onStartTutorial: () => void;
 }
 
 export const StageBriefing: React.FC<Props> = ({
@@ -82,6 +83,7 @@ export const StageBriefing: React.FC<Props> = ({
   onStart,
   onStartEndless,
   onStartDaily,
+  onStartTutorial,
 }) => {
   const [tab, setTab] = useState<LobbyTab>(initialTab);
   const [blueprintStage, setBlueprintStage] = useState<StageNumber | null>(null);
@@ -192,6 +194,13 @@ export const StageBriefing: React.FC<Props> = ({
               <span className="arena-num">
                 {unlockedAchievements.length}/{ACHIEVEMENTS.length}
               </span>
+            </button>
+            <button
+              className="cr-btn lobby-ach-btn"
+              onClick={onStartTutorial}
+              title="重看互動式新手教學"
+            >
+              <span>❓ 教學</span>
             </button>
           </div>
         </header>
