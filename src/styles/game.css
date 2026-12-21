@@ -5584,3 +5584,219 @@ body.theme-matrix_green .minion-token.ready-attack {
   color: #7dd3fc;
   white-space: nowrap;
 }
+
+
+/* === DECK ARCHETYPES: FILTERS, DOMINANT STAT & BATTLEFIELD VFX === */
+.db-arch-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.db-arch-tab {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.db-arch-tab.arch-active.arch-ALL {
+  background: #334155;
+  color: #f8fafc;
+  border-color: #94a3b8;
+}
+
+.db-arch-tab.arch-active.arch-ZERO_DB {
+  background: rgba(14, 165, 233, 0.25);
+  color: #7dd3fc;
+  border-color: #38bdf8;
+}
+
+.db-arch-tab.arch-active.arch-EVENT_DRIVEN {
+  background: rgba(245, 158, 11, 0.24);
+  color: #fde68a;
+  border-color: #f59e0b;
+}
+
+.db-arch-tab.arch-active.arch-RESILIENCE {
+  background: rgba(16, 185, 129, 0.24);
+  color: #6ee7b7;
+  border-color: #10b981;
+}
+
+.intel-arch-chip {
+  font-size: 0.6rem;
+  font-weight: 800;
+  padding: 0 5px;
+  border-radius: 6px;
+  border: 1px solid currentColor;
+  white-space: nowrap;
+}
+
+.intel-arch-chip.arch-ZERO_DB {
+  color: #0284c7;
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.intel-arch-chip.arch-EVENT_DRIVEN {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.16);
+}
+
+.intel-arch-chip.arch-RESILIENCE {
+  color: #047857;
+  background: rgba(16, 185, 129, 0.16);
+}
+
+.db-dominant-arch {
+  border-radius: 10px;
+  padding: 7px 10px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  font-size: 0.74rem;
+  color: #cbd5e1;
+}
+
+.db-dominant-arch.arch-ZERO_DB {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(14, 165, 233, 0.12);
+}
+
+.db-dominant-arch.arch-EVENT_DRIVEN {
+  border-color: rgba(245, 158, 11, 0.55);
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.db-dominant-arch.arch-RESILIENCE {
+  border-color: rgba(16, 185, 129, 0.55);
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.db-dom-line {
+  font-weight: 900;
+  color: #f8fafc;
+}
+
+.db-dom-hint {
+  margin-top: 2px;
+  font-size: 0.66rem;
+  color: #cbd5e1;
+  line-height: 1.3;
+}
+
+/* Battlefield Archetype Resonance VFX (calm dark-tech, low glare, zero text obstruction) */
+.player-board {
+  position: relative;
+}
+
+.archetype-live-pill {
+  position: absolute;
+  top: -12px;
+  left: 10px;
+  z-index: 12;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.64rem;
+  font-weight: 900;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1.5px solid currentColor;
+  pointer-events: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+
+.archetype-live-pill.arch-ZERO_DB {
+  color: #7dd3fc;
+}
+
+.archetype-live-pill.arch-EVENT_DRIVEN {
+  color: #fde68a;
+}
+
+.archetype-live-pill.arch-RESILIENCE {
+  color: #6ee7b7;
+}
+
+/* ZERO_DB: Cyan hexagonal grid shield halo around player half-field */
+.player-board.arch-zero-db-active {
+  border-radius: 16px;
+  box-shadow:
+    inset 0 0 0 1.5px rgba(56, 189, 248, 0.55),
+    0 0 18px rgba(56, 189, 248, 0.22);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='35' viewBox='0 0 40 35'%3E%3Cpolygon points='20,1 38,10 38,25 20,34 2,25 2,10' fill='none' stroke='%2338bdf8' stroke-opacity='0.14' stroke-width='1'/%3E%3C/svg%3E");
+  background-size: 40px 35px;
+}
+
+/* EVENT_DRIVEN: Amber-gold high-speed data stream beam sweeping across river */
+.arena-river {
+  position: relative;
+  overflow: visible;
+}
+
+.event-stream-beam {
+  position: absolute;
+  top: -10px;
+  left: -30%;
+  width: 34%;
+  height: 22px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    rgba(245, 158, 11, 0) 0%,
+    rgba(251, 191, 36, 0.85) 50%,
+    rgba(254, 240, 138, 0.95) 65%,
+    rgba(245, 158, 11, 0) 100%
+  );
+  filter: blur(1px);
+  box-shadow: 0 0 22px rgba(245, 158, 11, 0.7);
+  pointer-events: none;
+  z-index: 60;
+  animation: eventStreamSweep 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes eventStreamSweep {
+  0% {
+    transform: translateX(0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateX(460%);
+    opacity: 0;
+  }
+}
+
+/* RESILIENCE: Emerald green SVG mesh pulsing behind live nodes */
+.resilience-mesh-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.resilience-mesh-line {
+  stroke: rgba(16, 185, 129, 0.58);
+  stroke-width: 1.6;
+  stroke-dasharray: 4 3;
+  animation: meshPulse 1.8s ease-in-out infinite;
+}
+
+.resilience-mesh-node {
+  fill: rgba(110, 231, 183, 0.65);
+  animation: meshPulse 1.8s ease-in-out infinite;
+}
+
+@keyframes meshPulse {
+  0%, 100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}

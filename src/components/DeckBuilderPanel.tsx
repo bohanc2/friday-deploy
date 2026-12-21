@@ -19,6 +19,8 @@ import {
   CARD_CATEGORY_LABELS,
   CardCategory,
   CardDef,
+  DECK_ARCHETYPE_META,
+  DeckArchetype,
   GAME_CONFIG,
   StageNumber,
 } from '../types/game';
@@ -43,6 +45,13 @@ const CATEGORY_TABS: Array<{ id: 'ALL' | CardCategory; label: string }> = [
 ];
 
 const CURVE_LABELS = ['1', '2', '3', '4', '5', '6+'];
+
+const ARCHETYPE_TABS: Array<{ id: 'ALL' | DeckArchetype; label: string }> = [
+  { id: 'ALL', label: '全部流派' },
+  { id: 'ZERO_DB', label: `${DECK_ARCHETYPE_META.ZERO_DB.icon} ${DECK_ARCHETYPE_META.ZERO_DB.name}` },
+  { id: 'EVENT_DRIVEN', label: `${DECK_ARCHETYPE_META.EVENT_DRIVEN.icon} ${DECK_ARCHETYPE_META.EVENT_DRIVEN.name}` },
+  { id: 'RESILIENCE', label: `${DECK_ARCHETYPE_META.RESILIENCE.icon} ${DECK_ARCHETYPE_META.RESILIENCE.name}` },
+];
 
 interface Props {
   selectedStage: StageNumber;
@@ -92,6 +101,7 @@ export const DeckBuilderPanel: React.FC<Props> = ({
   onClearDeck,
 }) => {
   const [category, setCategory] = useState<'ALL' | CardCategory>('ALL');
+  const [archetypeFilter, setArchetypeFilter] = useState<'ALL' | DeckArchetype>('ALL');
   const [viewBossIntel, setViewBossIntel] = useState(false);
   const [flippedIds, setFlippedIds] = useState<Record<string, boolean>>({});
 
@@ -102,10 +112,34 @@ export const DeckBuilderPanel: React.FC<Props> = ({
 
   const filteredCollection = useMemo(() => {
     const all = Object.values(PLAYER_CARD_CATALOG);
-    const list =
+    const byCat =
       category === 'ALL' ? all : all.filter((c) => c.category === category);
-    return list.sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name));
-  }, [category]);
+    const byArch =
+      archetypeFilter === 'ALL'
+        ? byCat
+        : byCat.filter((c) => c.archetype === archetypeFilter);
+    return byArch.sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name));
+  }, [category, archetypeFilter]);
+
+  const dominantArchetype = useMemo(() => {
+    const counts: Record<DeckArchetype, number> = {
+      ZERO_DB: 0,
+      EVENT_DRIVEN: 0,
+      RESILIENCE: 0,
+    };
+    for (const id of deckCards) {
+      const arch = PLAYER_CARD_CATALOG[id]?.archetype;
+      if (arch) counts[arch] += 1;
+    }
+    const entries = (Object.entries(counts) as Array<[DeckArchetype, number]>).sort(
+      (a, b) => b[1] - a[1]
+    );
+    if (entries[0][1] === 0) return null;
+    return {
+      meta: DECK_ARCHETYPE_META[entries[0][0]],
+      count: entries[0][1],
+    };
+  }, [deckCards]);
 
   const groupedDeck = useMemo(
     () => groupCards(deckCards, PLAYER_CARD_CATALOG),
@@ -164,6 +198,22 @@ export const DeckBuilderPanel: React.FC<Props> = ({
             <span>{viewBossIntel ? '返回卡牌庫' : `查看 ${boss.chapter} Boss 情報`}</span>
           </button>
         </div>
+
+        {!viewBossIntel && (
+          <div className="db-arch-tabs">
+            {ARCHETYPE_TABS.map((t) => (
+              <button
+                key={t.id}
+                className={`cr-btn db-arch-tab ${
+                  archetypeFilter === t.id ? `arch-active arch-${t.id}` : 'tab-idle'
+                }`}
+                onClick={() => setArchetypeFilter(t.id)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {!viewBossIntel && activeSynergies.length > 0 && (
           <div className="synergy-strip">
@@ -274,6 +324,15 @@ export const DeckBuilderPanel: React.FC<Props> = ({
                                   <span className="intel-tier-chip">{tb.label}</span>
                                 ) : null;
                               })()}
+                              {card.archetype && (
+                                <span
+                                  className={`intel-arch-chip arch-${card.archetype}`}
+                                  title={DECK_ARCHETYPE_META[card.archetype].bonusText}
+                                >
+                                  {DECK_ARCHETYPE_META[card.archetype].icon}{' '}
+                                  {DECK_ARCHETYPE_META[card.archetype].shortLabel}
+                                </span>
+                              )}
                               {isLocked ? (
                                 <span className="db-lock-chip">
                                   <Lock size={10} />{' '}
@@ -379,6 +438,25 @@ export const DeckBuilderPanel: React.FC<Props> = ({
           >
             {deckCards.length} / {GAME_CONFIG.DECK_SIZE}
           </span>
+        </div>
+
+        {/* Dominant Archetype Summary */}
+        <div
+          className={`db-dominant-arch ${
+            dominantArchetype ? `arch-${dominantArchetype.meta.id}` : ''
+          }`}
+        >
+          {dominantArchetype ? (
+            <>
+              <div className="db-dom-line">
+                主力流派：{dominantArchetype.meta.icon} {dominantArchetype.meta.name}（
+                {dominantArchetype.count}張）
+              </div>
+              <div className="db-dom-hint">{dominantArchetype.meta.bonusText}</div>
+            </>
+          ) : (
+            <div className="db-dom-line">主力流派：尚未配置流派核心卡</div>
+          )}
         </div>
 
         {/* Budget Cost Curve (1 ~ 6+) */}

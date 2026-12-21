@@ -49,6 +49,8 @@ import {
   getValidTargets,
   hasDyingUnits,
   isHotfixUnlocked,
+  isResilienceResonanceActive,
+  isZeroDbResonanceActive,
   openSpecSelect,
   peekNextEnemyAttack,
   pickEndlessRewardCard,
@@ -66,6 +68,7 @@ import {
   BoardUnit,
   CardInstance,
   CombatEvent,
+  DECK_ARCHETYPE_META,
   GAME_CONFIG,
   GameState,
   StageNumber,
@@ -80,7 +83,7 @@ import {
   loadUnlockedAchievements,
   mergeUnlockedAchievements,
 } from './utils/achievements';
-import { getCardsUnlockedAtStage } from './data/cards';
+import { PLAYER_CARD_CATALOG, getCardsUnlockedAtStage } from './data/cards';
 import { getTodayDateString } from './data/daily';
 import { RELIC_CATALOG } from './data/endless';
 import {
@@ -220,6 +223,7 @@ export function App() {
   const [shatterIds, setShatterIds] = useState<Record<string, boolean>>({});
   const [popups, setPopups] = useState<Record<string, CombatEvent>>({});
   const [comboBanner, setComboBanner] = useState<string | null>(null);
+  const [eventBeamActive, setEventBeamActive] = useState(false);
   const [cursorPos, setCursorPos] = useState<Point | null>(null);
   const [lunges, setLunges] = useState<LungeAnim[]>([]);
   const [sparks, setSparks] = useState<SparkAnim[]>([]);
@@ -494,6 +498,18 @@ export function App() {
           setComboBanner(evt.text);
           setTimeout(() => setComboBanner(null), 1500);
         }
+      } else if (evt.type === 'ARCHETYPE_RESONANCE') {
+        const text = evt.text ?? '流派共鳴觸發！';
+        if (text.includes('邊緣快取')) sfx.playArchetypeResonance('ZERO_DB');
+        else if (text.includes('非同步削峰')) {
+          sfx.playArchetypeResonance('EVENT_DRIVEN');
+          setEventBeamActive(true);
+          setTimeout(() => setEventBeamActive(false), 950);
+        } else {
+          sfx.playArchetypeResonance('RESILIENCE');
+        }
+        setComboBanner(text);
+        setTimeout(() => setComboBanner(null), 1900);
       }
 
       if (evt.targetId && evt.text) {
@@ -1389,7 +1405,9 @@ export function App() {
             })}
           </section>
 
-          <div className="arena-river" />
+          <div className="arena-river">
+            {eventBeamActive && <div className="event-stream-beam" aria-hidden="true" />}
+          </div>
 
           {/* Minimal Live Architecture Chain Indicator (hidden on Stage 1 until unlocked at Stage 2) */}
           {state.archChainEnabled !== false && (
@@ -1437,8 +1455,81 @@ export function App() {
             </div>
           )}
 
-          <section className="board-section player-board">
-            {Array.from({ length: GAME_CONFIG.MAX_BOARD_SIZE }).map((_, idx) => {
+          {(() => {
+            const zeroDbLit = isZeroDbResonanceActive(state.board);
+            const resilienceIndices = state.board
+              .map((u, i) =>
+                !u.isDying && PLAYER_CARD_CATALOG[u.templateId]?.archetype === 'RESILIENCE'
+                  ? i
+                  : -1
+              )
+              .filter((i) => i >= 0);
+            const resilienceLit = isResilienceResonanceActive(state.board);
+            const meshPairs: Array<[number, number]> = [];
+            if (resilienceLit) {
+              for (let a = 0; a < resilienceIndices.length - 1; a++) {
+                meshPairs.push([resilienceIndices[a], resilienceIndices[a + 1]]);
+              }
+              if (resilienceIndices.length >= 3) {
+                meshPairs.push([
+                  resilienceIndices[0],
+                  resilienceIndices[resilienceIndices.length - 1],
+                ]);
+              }
+            }
+            const activeMeta = state.activeArchetype
+              ? DECK_ARCHETYPE_META[state.activeArchetype]
+              : null;
+
+            return (
+              <section
+                className={`board-section player-board ${
+                  zeroDbLit ? 'arch-zero-db-active' : ''
+                } ${resilienceLit ? 'arch-resilience-active' : ''}`}
+              >
+                {activeMeta && (
+                  <div
+                    className={`archetype-live-pill arch-${activeMeta.id}`}
+                    title={activeMeta.bonusText}
+                  >
+                    {activeMeta.icon} {activeMeta.name}共鳴中
+                  </div>
+                )}
+
+                {resilienceLit && (
+                  <svg
+                    className="resilience-mesh-svg"
+                    viewBox="0 0 100 100"
+                    preserveAspectRatio="none"
+                    aria-hidden="true"
+                  >
+                    {meshPairs.map(([fromIdx, toIdx]) => {
+                      const x1 = (fromIdx + 0.5) * 20;
+                      const x2 = (toIdx + 0.5) * 20;
+                      return (
+                        <line
+                          key={`${fromIdx}-${toIdx}`}
+                          x1={x1}
+                          y1={50}
+                          x2={x2}
+                          y2={50}
+                          className="resilience-mesh-line"
+                        />
+                      );
+                    })}
+                    {resilienceIndices.map((idx) => (
+                      <circle
+                        key={`node_${idx}`}
+                        cx={(idx + 0.5) * 20}
+                        cy={50}
+                        r={2.2}
+                        className="resilience-mesh-node"
+                      />
+                    ))}
+                  </svg>
+                )}
+
+                {Array.from({ length: GAME_CONFIG.MAX_BOARD_SIZE }).map((_, idx) => {
               const unit = state.board[idx];
               if (!unit) {
                 return (
@@ -1599,7 +1690,9 @@ export function App() {
                 </div>
               );
             })}
-          </section>
+              </section>
+            );
+          })()}
         </div>
       </main>
 
