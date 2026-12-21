@@ -125,6 +125,38 @@ class SfxEngine {
     setTimeout(() => this.playTone(783.99, 1046.5, 0.24, 'sine', 0.15), 160);
   }
 
+  /**
+   * Balatro-style ascending musical chord sequence for Architecture Chain highlights:
+   * C5 -> E5 -> G5 -> B5 -> C6 climax burst.
+   */
+  playChainStep(stepIndex: number) {
+    const scale = [523.25, 659.25, 783.99, 987.77, 1046.5];
+    const idx = Math.max(0, Math.min(scale.length - 1, stepIndex));
+    const freq = scale[idx];
+    this.playTone(freq, freq * 1.015, 0.16, 'triangle', 0.16);
+    this.playTone(freq * 2, freq * 2.01, 0.1, 'sine', 0.08);
+    if (idx === 4) {
+      // 5-chain complete architecture chord burst!
+      setTimeout(() => {
+        this.playTone(523.25, 523.25, 0.28, 'triangle', 0.12);
+        this.playTone(659.25, 659.25, 0.28, 'triangle', 0.12);
+        this.playTone(1046.5, 1065, 0.34, 'sine', 0.14);
+      }, 45);
+    }
+  }
+
+  /**
+   * Heavy crimson rubber-stamp slam + metallic resonance for signing 99.999% SLA pledge.
+   */
+  playSlaStamp() {
+    this.playTone(135, 42, 0.24, 'sawtooth', 0.2);
+    this.playTone(440, 220, 0.14, 'square', 0.1);
+    setTimeout(() => {
+      this.playTone(880, 920, 0.22, 'triangle', 0.13);
+      this.playTone(1320, 1280, 0.2, 'sine', 0.09);
+    }, 60);
+  }
+
   playDefeat() {
     [330, 277.18, 220].forEach((f, idx) => {
       setTimeout(() => this.playTone(f, f * 0.85, 0.28, 'sawtooth', 0.12), idx * 140);
