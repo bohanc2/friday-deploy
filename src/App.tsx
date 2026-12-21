@@ -17,6 +17,7 @@ import { sfx } from './audio/sfx';
 import { BossAvatar } from './components/BossAvatar';
 import { CardArt, EnemyCardBack } from './components/CardArt';
 import { DeckPile } from './components/DeckPile';
+import { EndlessRewardModal } from './components/EndlessRewardModal';
 import { HistoryBar } from './components/HistoryBar';
 import { KeywordBadge } from './components/KeywordBadge';
 import { P0IncidentModal } from './components/P0IncidentModal';
@@ -38,6 +39,8 @@ import {
   canApplyHotfix,
   canPlayCard,
   canSignSlaPledge,
+  createDailyIncidentState,
+  createEndlessRunState,
   createInitialState,
   executeUnitAttack,
   getEffectiveCardCost,
@@ -46,6 +49,8 @@ import {
   isHotfixUnlocked,
   openSpecSelect,
   peekNextEnemyAttack,
+  pickEndlessRewardCard,
+  pickEndlessRewardRelic,
   playCard,
   previewCombat,
   purgeDeadUnits,
@@ -74,11 +79,24 @@ import {
   mergeUnlockedAchievements,
 } from './utils/achievements';
 import { getCardsUnlockedAtStage } from './data/cards';
+import { getTodayDateString } from './data/daily';
+import { RELIC_CATALOG } from './data/endless';
+import {
+  DailyProgress,
+  loadDailyProgress,
+  markDailyCompleted,
+} from './utils/dailyProgress';
+import {
+  EndlessProgress,
+  loadEndlessProgress,
+  recordEndlessRun,
+} from './utils/endlessProgress';
 import {
   CampaignProgress,
   loadProgress,
   recordBattleOutcome,
 } from './utils/progress';
+import { buildDailyShareReport } from './utils/shareReport';
 import {
   CustomDeckSlot,
   DeckSlotId,
@@ -147,13 +165,20 @@ function getElementCenter(el: HTMLElement | null | undefined): Point | null {
 
 export function App() {
   const [progress, setProgress] = useState<CampaignProgress>(() => loadProgress());
+  const [endlessProgress, setEndlessProgress] = useState<EndlessProgress>(() =>
+    loadEndlessProgress()
+  );
+  const [dailyProgress, setDailyProgress] = useState<DailyProgress>(() =>
+    loadDailyProgress()
+  );
+  const [copiedReport, setCopiedReport] = useState(false);
   const [unlockedAchievements, setUnlockedAchievements] = useState<AchievementId[]>(() =>
     loadUnlockedAchievements()
   );
   const [achievementQueue, setAchievementQueue] = useState<AchievementDef[]>([]);
   const [activeToast, setActiveToast] = useState<AchievementDef | null>(null);
   const [showTitle, setShowTitle] = useState(true);
-  const [lobbyTab, setLobbyTab] = useState<'BATTLE' | 'INTEL' | 'STAGES'>('BATTLE');
+  const [lobbyTab, setLobbyTab] = useState<'BATTLE' | 'INTEL' | 'STAGES' | 'ENDLESS'>('BATTLE');
   const [deckSlots, setDeckSlots] = useState<CustomDeckSlot[]>(() => loadDeckSlots());
   const [activeSlotId, setActiveSlotId] = useState<DeckSlotId>('slot1');
   const [deckWarning, setDeckWarning] = useState<string | null>(null);
@@ -488,33 +513,49 @@ export function App() {
     if (state.screen !== 'COMBAT' && state.screen !== 'GAME_OVER') return;
     if (state.phase === 'PLAYER_TURN' || state.phase === 'GAME_OVER') {
       if (state.result === 'VICTORY' || state.result === 'DEFEAT') {
-        const key = `${state.stage}_${state.turn}_${state.result}_${state.slaPledgeSigned ? 1 : 0}`;
+        const waveKey = state.endlessRun ? `_w${state.endlessRun.wave}` : '';
+        const key = `${state.mode}_${state.stage}${waveKey}_${state.turn}_${state.result}_${state.slaPledgeSigned ? 1 : 0}`;
         if (recordedOutcomeKeyRef.current !== key) {
           recordedOutcomeKeyRef.current = key;
           if (state.result === 'VICTORY') sfx.playVictory();
           else sfx.playDefeat();
-          setProgress((prev) => {
-            const outcome = recordBattleOutcome(
-              prev,
-              state.stage,
-              state.result!,
-              state.slaPledgeSigned
-            );
-            setLastOutcomeDelta({
-              trophyChange: outcome.trophyChange,
-              earnedFiveNinesBadge: outcome.earnedFiveNinesBadge,
-            });
-            if (
-              state.result === 'VICTORY' &&
-              outcome.progress.unlockedStage > prev.unlockedStage
-            ) {
-              const freshCards = getCardsUnlockedAtStage(
-                outcome.progress.unlockedStage
-              ).map((c) => c.name);
-              setNewlyUnlockedCardNames(freshCards);
+
+          if (state.mode === 'ENDLESS' && state.endlessRun) {
+            if (state.result === 'DEFEAT') {
+              setEndlessProgress((prev) =>
+                recordEndlessRun(prev, state.endlessRun!.wave)
+              );
             }
-            return outcome.progress;
-          });
+          } else if (state.mode === 'DAILY' && state.dailyChallenge) {
+            if (state.result === 'VICTORY') {
+              setDailyProgress((prev) =>
+                markDailyCompleted(prev, state.dailyChallenge!.dateStr)
+              );
+            }
+          } else {
+            setProgress((prev) => {
+              const outcome = recordBattleOutcome(
+                prev,
+                state.stage,
+                state.result!,
+                state.slaPledgeSigned
+              );
+              setLastOutcomeDelta({
+                trophyChange: outcome.trophyChange,
+                earnedFiveNinesBadge: outcome.earnedFiveNinesBadge,
+              });
+              if (
+                state.result === 'VICTORY' &&
+                outcome.progress.unlockedStage > prev.unlockedStage
+              ) {
+                const freshCards = getCardsUnlockedAtStage(
+                  outcome.progress.unlockedStage
+                ).map((c) => c.name);
+                setNewlyUnlockedCardNames(freshCards);
+              }
+              return outcome.progress;
+            });
+          }
         }
       }
       return;
@@ -637,7 +678,7 @@ export function App() {
 
   const handleSelectStage = (
     stage: StageNumber,
-    tab: 'BATTLE' | 'INTEL' | 'STAGES' = 'BATTLE'
+    tab: 'BATTLE' | 'INTEL' | 'STAGES' | 'ENDLESS' = 'BATTLE'
   ) => {
     setHotfixMode(false);
     setHoveredHandIdx(null);
@@ -646,11 +687,54 @@ export function App() {
     setNewlyUnlockedCardNames([]);
     setLastOutcomeDelta({ trophyChange: 0, earnedFiveNinesBadge: false });
     setSlaBannerText(null);
+    setCopiedReport(false);
     recordedOutcomeKeyRef.current = null;
     setLobbyTab(tab);
     tauntIdxRef.current = 0;
     const validCustom = validateDeck(activeDeck).valid ? activeDeck : undefined;
     setState(createInitialState(stage, Date.now(), false, validCustom));
+  };
+
+  const handleStartEndless = () => {
+    setHotfixMode(false);
+    setHoveredHandIdx(null);
+    setBossBubbleText(null);
+    setIsPlayerAttacking(false);
+    setSlaBannerText(null);
+    setCopiedReport(false);
+    recordedOutcomeKeyRef.current = null;
+    sfx.playStartGame();
+    setState(createEndlessRunState(Date.now()));
+  };
+
+  const handleStartDaily = () => {
+    setHotfixMode(false);
+    setHoveredHandIdx(null);
+    setBossBubbleText(null);
+    setIsPlayerAttacking(false);
+    setSlaBannerText(null);
+    setCopiedReport(false);
+    recordedOutcomeKeyRef.current = null;
+    sfx.playStartGame();
+    const validCustom = validateDeck(activeDeck).valid ? activeDeck : undefined;
+    setState(createDailyIncidentState(getTodayDateString(), validCustom));
+  };
+
+  const handleCopyDailyReport = async () => {
+    const dateStr = state.dailyChallenge?.dateStr ?? getTodayDateString();
+    const text = buildDailyShareReport(state, dateStr);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setCopiedReport(true);
+    setTimeout(() => setCopiedReport(false), 2200);
   };
 
   const handleOpenSpecSelect = () => {
@@ -784,6 +868,8 @@ export function App() {
         <StageBriefing
           selectedStage={state.stage}
           progress={progress}
+          endlessProgress={endlessProgress}
+          dailyProgress={dailyProgress}
           unlockedAchievements={unlockedAchievements}
           initialTab={lobbyTab}
           deckSlots={deckSlots}
@@ -797,6 +883,8 @@ export function App() {
           onApplyRecommended={handleApplyRecommended}
           onClearDeck={handleClearDeck}
           onStart={handleOpenSpecSelect}
+          onStartEndless={handleStartEndless}
+          onStartDaily={handleStartDaily}
         />
         {activeToast && (
           <div className="achievement-toast" role="status">
@@ -866,9 +954,33 @@ export function App() {
             FRIDAY DEPLOY
           </span>
           <span className="stage-pill">
-            Stage {state.stage} · {state.boss.chapter}
+            {state.mode === 'ENDLESS' && state.endlessRun
+              ? `🚀 IPO Wave ${state.endlessRun.wave} · ${state.endlessRun.availabilityLabel}`
+              : state.mode === 'DAILY' && state.dailyChallenge
+                ? `🔥 每日 P0 · ${state.dailyChallenge.dateStr}`
+                : `Stage ${state.stage} · ${state.boss.chapter}`}
           </span>
           <span className="turn-pill">第 {state.turn} 回合</span>
+          {state.mode === 'DAILY' && state.dailyChallenge && (
+            <span
+              className="daily-mod-pill"
+              title={state.dailyChallenge.modifier.description}
+            >
+              {state.dailyChallenge.modifier.badgeLabel}
+            </span>
+          )}
+          {state.mode === 'ENDLESS' &&
+            state.endlessRun &&
+            state.endlessRun.relics.length > 0 && (
+              <span
+                className="endless-relic-bar"
+                title={state.endlessRun.relics
+                  .map((r) => `${RELIC_CATALOG[r].name}：${RELIC_CATALOG[r].description}`)
+                  .join('\n')}
+              >
+                {state.endlessRun.relics.map((r) => RELIC_CATALOG[r].emoji).join(' ')}
+              </span>
+            )}
           {state.activeSpec && (
             <span className="active-spec-badge" title={state.activeSpec.summary}>
               {state.activeSpec.badgeLabel}
@@ -902,6 +1014,14 @@ export function App() {
           <button
             className="cr-btn icon-btn"
             onClick={() => {
+              if (state.mode === 'ENDLESS') {
+                handleStartEndless();
+                return;
+              }
+              if (state.mode === 'DAILY') {
+                handleStartDaily();
+                return;
+              }
               setHotfixMode(false);
               setBossBubbleText(null);
               const check = validateDeck(activeDeck);
@@ -1643,7 +1763,58 @@ export function App() {
         />
       )}
 
-      {state.phase === 'GAME_OVER' && state.result === 'DEFEAT' && state.slaPledgeSigned ? (
+      {state.screen === 'ENDLESS_REWARD' && state.endlessRun && (
+        <EndlessRewardModal
+          run={state.endlessRun}
+          slaAfterWave={state.sla}
+          maxSla={state.maxSla}
+          onPickCard={(tpl) => {
+            sfx.playDeploy();
+            recordedOutcomeKeyRef.current = null;
+            setState((prev) => pickEndlessRewardCard(prev, tpl, Date.now()));
+          }}
+          onPickRelic={(rid) => {
+            sfx.playCombo();
+            recordedOutcomeKeyRef.current = null;
+            setState((prev) => pickEndlessRewardRelic(prev, rid, Date.now()));
+          }}
+        />
+      )}
+
+      {state.phase === 'GAME_OVER' && state.result === 'DEFEAT' && state.mode === 'ENDLESS' && state.endlessRun ? (
+        <div className="modal-backdrop">
+          <div className="review-card endless-gameover-card">
+            <div className="review-title arena-num loss">
+              💥 新創公司止步於 Wave {state.endlessRun.wave}
+            </div>
+            <div className="endless-nearmiss-box">
+              <div>
+                達成可用性：<strong>{state.endlessRun.availabilityLabel}</strong>
+              </div>
+              <div className="nearmiss-hint">
+                距離下一個九（{state.endlessRun.nextAvailabilityLabel}）只差 1 波！
+              </div>
+              <div className="nearmiss-best">
+                歷史最高：Wave {endlessProgress.bestWave}（{endlessProgress.bestAvailability}）
+              </div>
+            </div>
+            <div className="review-actions">
+              <button
+                className="cr-btn restart-btn"
+                onClick={() => handleSelectStage(state.stage, 'ENDLESS')}
+              >
+                返回無盡大廳
+              </button>
+              <button
+                className="cr-btn endless-instant-btn"
+                onClick={handleStartEndless}
+              >
+                ⚡ 1 秒重開新創公司
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : state.phase === 'GAME_OVER' && state.result === 'DEFEAT' && state.slaPledgeSigned ? (
         <P0IncidentModal
           state={state}
           trophyLost={lastOutcomeDelta.trophyChange}
@@ -1665,6 +1836,7 @@ export function App() {
           }}
         />
       ) : (
+        state.screen === 'GAME_OVER' &&
         state.phase === 'GAME_OVER' &&
         state.result && (
           <div className="modal-backdrop">
@@ -1688,6 +1860,19 @@ export function App() {
                   {lastOutcomeDelta.earnedFiveNinesBadge ? '（99.999% 徽章解鎖！）' : ''}
                 </div>
               )}
+              {state.result === 'VICTORY' && state.mode === 'DAILY' && state.dailyChallenge && (
+                <div className="daily-share-box">
+                  <pre className="daily-report-preview">
+                    {buildDailyShareReport(state, state.dailyChallenge.dateStr)}
+                  </pre>
+                  <button
+                    className="cr-btn daily-copy-btn"
+                    onClick={handleCopyDailyReport}
+                  >
+                    {copiedReport ? '✅ 已複製！' : '📋 複製戰報分享'}
+                  </button>
+                </div>
+              )}
               <div className="review-summary">{generatePostBattleReview(state)}</div>
               {state.result === 'VICTORY' && newlyUnlockedCardNames.length > 0 && (
                 <div className="unlock-cards-banner">
@@ -1697,11 +1882,20 @@ export function App() {
               <div className="review-actions">
                 <button
                   className="cr-btn restart-btn"
-                  onClick={() => handleSelectStage(state.stage, 'STAGES')}
+                  onClick={() =>
+                    handleSelectStage(
+                      state.stage,
+                      state.mode === 'DAILY' ? 'BATTLE' : 'STAGES'
+                    )
+                  }
                 >
-                  {state.result === 'VICTORY' ? '看架構藍圖' : '返回地圖'}
+                  {state.mode === 'DAILY'
+                    ? '返回大廳'
+                    : state.result === 'VICTORY'
+                      ? '看架構藍圖'
+                      : '返回地圖'}
                 </button>
-                {state.result === 'VICTORY' && nextStage && (
+                {state.result === 'VICTORY' && state.mode === 'CAMPAIGN' && nextStage && (
                   <button
                     className="cr-btn next-stage-btn"
                     onClick={() => handleSelectStage(nextStage, 'BATTLE')}

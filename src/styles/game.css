@@ -4397,3 +4397,371 @@ body {
   font-size: 0.92rem;
   box-shadow: 0 5px 0 #7f1d1d;
 }
+
+/* === ENDLESS IPO & DAILY P0 INCIDENT === */
+.lobby-bottom-nav.lobby-bottom-nav-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.lobby-daily-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: linear-gradient(180deg, #fb923c 0%, #ea580c 55%, #b91c1c 100%);
+  color: #fff;
+  border: 3px solid var(--outline);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 0.78rem;
+  font-weight: 900;
+  box-shadow: 0 3px 0 #7f1d1d;
+  white-space: nowrap;
+}
+
+.lobby-daily-btn.done {
+  background: linear-gradient(180deg, #4ade80, #15803d);
+  box-shadow: 0 3px 0 #14532d;
+}
+
+.daily-streak-chip {
+  background: rgba(15, 23, 42, 0.45);
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-size: 0.7rem;
+  color: #fef08a;
+}
+
+.daily-mod-pill {
+  background: linear-gradient(180deg, #f97316, #b91c1c);
+  color: #fef08a;
+  border: 2px solid var(--outline);
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 0.7rem;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.endless-relic-bar {
+  background: rgba(15, 23, 42, 0.6);
+  border: 2px solid #fde047;
+  border-radius: 999px;
+  padding: 1px 9px;
+  font-size: 0.85rem;
+  letter-spacing: 0.12em;
+}
+
+/* Endless Lobby Card */
+.endless-lobby-card {
+  width: 100%;
+  max-width: 600px;
+  margin: 0 auto;
+  background: linear-gradient(180deg, #fef9c3 0%, #fde68a 100%);
+  color: #1e1b4b;
+  border: 4px solid var(--outline);
+  border-radius: 26px;
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+  box-shadow: 0 8px 0 #78350f, inset 0 3px 0 rgba(255, 255, 255, 0.8);
+}
+
+.endless-hero-badge {
+  background: linear-gradient(180deg, #1d4ed8, #1e1b4b);
+  color: #fef08a;
+  border: 3px solid var(--outline);
+  border-radius: 999px;
+  padding: 4px 16px;
+  font-size: 0.8rem;
+  font-weight: 900;
+}
+
+.endless-title {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+.endless-desc {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #334155;
+  line-height: 1.5;
+}
+
+.endless-records-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.endless-record-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #1e1b4b;
+  color: #fef08a;
+  border: 2.5px solid var(--outline);
+  border-radius: 999px;
+  padding: 5px 14px;
+  font-size: 0.82rem;
+  font-weight: 900;
+}
+
+.endless-starter-box {
+  width: 100%;
+  background: rgba(30, 27, 75, 0.08);
+  border: 2.5px dashed rgba(30, 27, 75, 0.3);
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+
+.endless-sub-label {
+  font-size: 0.74rem;
+  font-weight: 900;
+  color: #475569;
+  margin-bottom: 6px;
+}
+
+.endless-starter-chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.starter-chip {
+  background: #fff;
+  border: 2px solid var(--outline);
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 0.72rem;
+  font-weight: 900;
+  color: #1e1b4b;
+}
+
+.endless-relic-preview {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.relic-mini-tag {
+  background: linear-gradient(180deg, #dbeafe, #bfdbfe);
+  border: 2px solid #1e3a8a;
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: #1e3a8a;
+}
+
+.endless-start-btn {
+  margin-top: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: linear-gradient(180deg, #4ade80 0%, #22c55e 52%, #15803d 100%);
+  color: #fff;
+  padding: 13px 34px;
+  font-size: 1.12rem;
+  border-radius: 18px;
+  box-shadow: 0 6px 0 #14532d, 0 10px 20px rgba(0, 0, 0, 0.25);
+}
+
+/* Endless Reward Picker Modal */
+.reward-modal-card {
+  width: 100%;
+  max-width: 680px;
+  background: linear-gradient(180deg, #2563eb 0%, #1e3a8a 100%);
+  border: 4px solid var(--outline);
+  border-radius: 26px;
+  padding: 22px;
+  text-align: center;
+  box-shadow: 0 10px 0 var(--outline), 0 24px 48px rgba(0, 0, 0, 0.65);
+}
+
+.reward-wave-pill {
+  display: inline-block;
+  background: linear-gradient(180deg, #4ade80, #16a34a);
+  color: #fff;
+  border: 3px solid var(--outline);
+  border-radius: 999px;
+  padding: 4px 16px;
+  font-size: 0.84rem;
+  font-weight: 900;
+  margin-bottom: 10px;
+}
+
+.reward-title {
+  margin: 0 0 4px;
+  font-size: 1.32rem;
+  color: #fef08a;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.reward-subtitle {
+  margin: 0 0 16px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #e0f2fe;
+}
+
+.reward-cards-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.reward-card-choice {
+  background: rgba(15, 23, 42, 0.42);
+  border: 3px solid rgba(254, 240, 138, 0.5);
+  border-radius: 18px;
+  padding: 12px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease;
+}
+
+.reward-card-choice:hover {
+  transform: translateY(-6px);
+  border-color: #fde047;
+  background: rgba(30, 58, 138, 0.68);
+}
+
+.reward-card-hint {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #fef9c3;
+  line-height: 1.35;
+  min-height: 32px;
+}
+
+.reward-pick-pill {
+  background: linear-gradient(180deg, #fde047, #f59e0b);
+  color: #451a03;
+  text-shadow: none;
+  font-size: 0.78rem;
+  padding: 5px 14px;
+  border-radius: 999px;
+  box-shadow: 0 3px 0 #92400e;
+}
+
+.reward-relics-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.reward-relic-card {
+  background: linear-gradient(180deg, #fef9c3, #fde68a);
+  color: #1e1b4b;
+  text-shadow: none;
+  border: 3.5px solid var(--outline);
+  border-radius: 18px;
+  padding: 16px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  box-shadow: 0 5px 0 #78350f;
+}
+
+.relic-big-emoji {
+  font-size: 2.2rem;
+}
+
+.relic-name {
+  font-size: 0.92rem;
+  font-weight: 900;
+}
+
+.relic-desc {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #334155;
+  line-height: 1.4;
+}
+
+/* Endless Near-Miss Game Over */
+.endless-nearmiss-box {
+  background: #fef9c3;
+  color: #1e1b4b;
+  border: 3.5px solid var(--outline);
+  border-radius: 14px;
+  padding: 14px;
+  margin: 14px 0 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.92rem;
+  font-weight: 800;
+}
+
+.nearmiss-hint {
+  color: #b91c1c;
+  font-weight: 900;
+}
+
+.nearmiss-best {
+  font-size: 0.8rem;
+  color: #475569;
+}
+
+.endless-instant-btn {
+  background: linear-gradient(180deg, #fef08a 0%, #facc15 45%, #ea580c 100%);
+  color: #451a03;
+  text-shadow: none;
+  padding: 11px 22px;
+  font-size: 0.98rem;
+  box-shadow: 0 5px 0 #9a3412;
+}
+
+/* Wordle-Style Daily Share Report */
+.daily-share-box {
+  margin: 12px 0 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+}
+
+.daily-report-preview {
+  width: 100%;
+  margin: 0;
+  text-align: left;
+  white-space: pre-wrap;
+  background: #0f172a;
+  color: #fef08a;
+  border: 3px solid var(--outline);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.74rem;
+  line-height: 1.5;
+}
+
+.daily-copy-btn {
+  background: linear-gradient(180deg, #4ade80, #16a34a);
+  color: #fff;
+  padding: 9px 22px;
+  font-size: 0.9rem;
+  box-shadow: 0 4px 0 #14532d;
+}
+
+@media (max-width: 680px) {
+  .reward-cards-row,
+  .reward-relics-row {
+    grid-template-columns: 1fr;
+  }
+}

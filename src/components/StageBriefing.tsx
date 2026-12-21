@@ -4,27 +4,34 @@ import {
   ArrowLeft,
   BookOpen,
   CheckCircle2,
+  Flame,
   Lock,
   Map as MapIcon,
   Network,
+  Rocket,
   Swords,
   Trophy,
 } from 'lucide-react';
 import { ACHIEVEMENTS, AchievementId } from '../data/achievements';
 import { BOSS_CATALOG, STAGE_BRIEFINGS } from '../data/bosses';
 import { GAME_CONFIG, StageNumber } from '../types/game';
+import { DailyProgress, isDailyCompletedOn } from '../utils/dailyProgress';
 import { CustomDeckSlot, DeckSlotId } from '../utils/decks';
+import { EndlessProgress } from '../utils/endlessProgress';
 import { CampaignProgress, getTrophyCount } from '../utils/progress';
 import { AchievementModal } from './AchievementModal';
 import { BlueprintViewer } from './BlueprintViewer';
 import { BossAvatar } from './BossAvatar';
 import { DeckBuilderPanel } from './DeckBuilderPanel';
+import { EndlessPanel } from './EndlessPanel';
 
-type LobbyTab = 'BATTLE' | 'INTEL' | 'STAGES';
+type LobbyTab = 'BATTLE' | 'INTEL' | 'STAGES' | 'ENDLESS';
 
 interface Props {
   selectedStage: StageNumber;
   progress: CampaignProgress;
+  endlessProgress: EndlessProgress;
+  dailyProgress: DailyProgress;
   unlockedAchievements: AchievementId[];
   initialTab?: LobbyTab;
   deckSlots: CustomDeckSlot[];
@@ -38,11 +45,15 @@ interface Props {
   onApplyRecommended: () => void;
   onClearDeck: () => void;
   onStart: () => void;
+  onStartEndless: () => void;
+  onStartDaily: () => void;
 }
 
 export const StageBriefing: React.FC<Props> = ({
   selectedStage,
   progress,
+  endlessProgress,
+  dailyProgress,
   unlockedAchievements,
   initialTab = 'BATTLE',
   deckSlots,
@@ -56,6 +67,8 @@ export const StageBriefing: React.FC<Props> = ({
   onApplyRecommended,
   onClearDeck,
   onStart,
+  onStartEndless,
+  onStartDaily,
 }) => {
   const [tab, setTab] = useState<LobbyTab>(initialTab);
   const [blueprintStage, setBlueprintStage] = useState<StageNumber | null>(null);
@@ -79,6 +92,7 @@ export const StageBriefing: React.FC<Props> = ({
     deckSlots.find((s) => s.id === activeSlotId)?.cards ?? deckSlots[0]?.cards ?? [];
   const deckCount = activeDeck.length;
   const deckReady = deckCount === GAME_CONFIG.DECK_SIZE;
+  const dailyDone = isDailyCompletedOn(dailyProgress);
 
   return (
     <div className="lobby-backdrop">
@@ -103,6 +117,15 @@ export const StageBriefing: React.FC<Props> = ({
           </div>
 
           <div className="lobby-top-badges">
+            <button
+              className={`cr-btn lobby-daily-btn ${dailyDone ? 'done' : ''}`}
+              onClick={onStartDaily}
+              title="挑戰今日固定種子 P0 事故"
+            >
+              <Flame size={15} color={dailyDone ? '#bbf7d0' : '#fef08a'} />
+              <span>{dailyDone ? '每日已通關' : '每日 P0'}</span>
+              <span className="daily-streak-chip">🔥 {dailyProgress.streak}天</span>
+            </button>
             <div className="lobby-trophy-pill">
               <Trophy size={16} color="#fef08a" fill="#f59e0b" />
               <span className="arena-num">{trophies}</span>
@@ -278,9 +301,15 @@ export const StageBriefing: React.FC<Props> = ({
               </div>
             </div>
           )}
+          {tab === 'ENDLESS' && (
+            <EndlessPanel
+              progress={endlessProgress}
+              onStartEndless={onStartEndless}
+            />
+          )}
         </main>
 
-        <nav className="lobby-bottom-nav lobby-bottom-nav-2">
+        <nav className="lobby-bottom-nav lobby-bottom-nav-3">
           <button
             className={`cr-btn lobby-nav-btn ${
               tab === 'BATTLE' ? 'nav-active' : 'nav-idle'
@@ -298,6 +327,15 @@ export const StageBriefing: React.FC<Props> = ({
           >
             <MapIcon size={18} />
             <span>戰役地圖</span>
+          </button>
+          <button
+            className={`cr-btn lobby-nav-btn ${
+              tab === 'ENDLESS' ? 'nav-active' : 'nav-idle'
+            }`}
+            onClick={() => changeTab('ENDLESS')}
+          >
+            <Rocket size={18} />
+            <span>無盡 IPO</span>
           </button>
         </nav>
       </div>
