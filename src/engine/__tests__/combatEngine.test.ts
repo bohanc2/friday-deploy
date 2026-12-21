@@ -21,7 +21,11 @@ import {
 } from '../combatEngine';
 import { generatePostBattleReview } from '../reviewGenerator';
 import { BOSS_CATALOG, STAGE_BRIEFINGS } from '../../data/bosses';
-import { BOSS_CARD_CATALOG, PLAYER_CARD_CATALOG } from '../../data/cards';
+import {
+  BOSS_CARD_CATALOG,
+  PLAYER_CARD_CATALOG,
+  PLAYER_DECK_BY_STAGE,
+} from '../../data/cards';
 import {
   CARD_KNOWLEDGE,
   CHAPTER_BLUEPRINTS,
@@ -29,7 +33,12 @@ import {
   SYNERGY_DEFS,
   getCardKnowledge,
 } from '../../data/learning';
-import { GAME_CONFIG, GameState, StageNumber } from '../../types/game';
+import {
+  CardCategory,
+  GAME_CONFIG,
+  GameState,
+  StageNumber,
+} from '../../types/game';
 import {
   getDefaultProgress,
   getTrophyCount,
@@ -517,12 +526,14 @@ describe('Friday Deploy 16-Stage Engine & Deadlock Regression Tests', () => {
   it('enforces realistic cloud/architecture costs across low, mid, and high tiers', () => {
     // Low (1-2): lightweight algos / single node
     expect(PLAYER_CARD_CATALOG.token_bucket.cost).toBeLessThanOrEqual(2);
-    expect(PLAYER_CARD_CATALOG.sliding_window_log.cost).toBeLessThanOrEqual(2);
+    expect(PLAYER_CARD_CATALOG.fixed_window.cost).toBe(1);
+    expect(PLAYER_CARD_CATALOG.leaking_bucket.cost).toBe(2);
     expect(PLAYER_CARD_CATALOG.base62_encoder.cost).toBeLessThanOrEqual(2);
     expect(PLAYER_CARD_CATALOG.bloom_filter.cost).toBeLessThanOrEqual(2);
     expect(PLAYER_CARD_CATALOG.nginx_lb.cost).toBeLessThanOrEqual(2);
 
-    // Mid (3-4): standalone middleware / cache
+    // Mid (3-4): standalone middleware / cache / higher-memory exact algos
+    expect(PLAYER_CARD_CATALOG.sliding_window_log.cost).toBe(3);
     expect(PLAYER_CARD_CATALOG.redis.cost).toBeGreaterThanOrEqual(3);
     expect(PLAYER_CARD_CATALOG.redis.cost).toBeLessThanOrEqual(4);
     expect(PLAYER_CARD_CATALOG.kafka.cost).toBeGreaterThanOrEqual(3);
@@ -638,6 +649,40 @@ describe('Friday Deploy 16-Stage Engine & Deadlock Regression Tests', () => {
       ).toBe(false);
       seenPainPoints.add(kb.painPoint);
       seenTradeOffs.add(kb.tradeOff);
+    }
+
+    // Verify every player card belongs to a valid Deck Builder category
+    const validCategories = new Set<CardCategory>([
+      'CACHE',
+      'DATABASE',
+      'TRAFFIC',
+      'ASYNC',
+      'ALGO',
+      'DISTRIBUTED',
+    ]);
+    for (const card of Object.values(PLAYER_CARD_CATALOG)) {
+      expect(
+        card.category && validCategories.has(card.category),
+        `Invalid category on ${card.templateId}: ${String(card.category)}`
+      ).toBe(true);
+    }
+
+    // Verify every stage recommended deck is strictly 20 cards with max 3 copies each
+    for (let s = 1; s <= 16; s++) {
+      const deck = PLAYER_DECK_BY_STAGE[s as StageNumber];
+      expect(deck.length, `Stage ${s} deck must be 20 cards`).toBe(
+        GAME_CONFIG.DECK_SIZE
+      );
+      const counts = new Map<string, number>();
+      for (const id of deck) {
+        expect(PLAYER_CARD_CATALOG[id], `Unknown card ${id} in Stage ${s}`).toBeDefined();
+        const next = (counts.get(id) ?? 0) + 1;
+        expect(
+          next,
+          `Card ${id} exceeds max ${GAME_CONFIG.MAX_COPIES_PER_CARD} copies in Stage ${s}`
+        ).toBeLessThanOrEqual(GAME_CONFIG.MAX_COPIES_PER_CARD);
+        counts.set(id, next);
+      }
     }
   });
 
