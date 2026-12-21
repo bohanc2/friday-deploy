@@ -95,9 +95,17 @@ import {
 } from './utils/endlessProgress';
 import {
   CampaignProgress,
+  getTrophyCount,
   loadProgress,
   recordBattleOutcome,
 } from './utils/progress';
+import {
+  ShopState,
+  loadShopState,
+  purchaseOrSelectTheme,
+  purchaseShopCard,
+} from './utils/shopProgress';
+import { ShopThemeId } from './data/shop';
 import { buildDailyShareReport } from './utils/shareReport';
 import {
   CustomDeckSlot,
@@ -173,6 +181,7 @@ export function App() {
   const [dailyProgress, setDailyProgress] = useState<DailyProgress>(() =>
     loadDailyProgress()
   );
+  const [shop, setShop] = useState<ShopState>(() => loadShopState());
   const [copiedReport, setCopiedReport] = useState(false);
   const [unlockedAchievements, setUnlockedAchievements] = useState<AchievementId[]>(() =>
     loadUnlockedAchievements()
@@ -463,6 +472,16 @@ export function App() {
         setTimeout(() => setShaking(false), 450);
         setSlaBannerText('⚠️ 99.999% SLA 已簽署：風險與獎勵翻倍！');
         setTimeout(() => setSlaBannerText(null), 2600);
+      } else if (evt.type === 'SLA_CONTRACT_REWARD') {
+        sfx.playCombo();
+        setSlaBannerText('✅ SLA 契約達標！+2 Budget、全體節點 +1/+1');
+        setTimeout(() => setSlaBannerText(null), 2600);
+      } else if (evt.type === 'SLA_CONTRACT_PENALTY') {
+        sfx.playInvalid();
+        setShaking(true);
+        setTimeout(() => setShaking(false), 380);
+        setSlaBannerText('⚠️ SLA 違約罰款：下回合 Budget -1');
+        setTimeout(() => setSlaBannerText(null), 2400);
       } else if (evt.type === 'SYNERGY_TRIGGERED') {
         sfx.playCombo();
         if (evt.text) {
@@ -621,16 +640,22 @@ export function App() {
     [state]
   );
 
+  // Sync equipped Trophy Lab theme class onto document body
+  useEffect(() => {
+    document.body.classList.remove('theme-default', 'theme-aws_dark', 'theme-matrix_green');
+    document.body.classList.add(`theme-${shop.activeTheme}`);
+  }, [shop.activeTheme]);
+
   const activePreview = useMemo(() => {
     if (!state.selectedAttackerId || !state.hoveredTargetId) return null;
     const attacker = state.board.find((u) => u.instanceId === state.selectedAttackerId);
     if (!attacker) return null;
     if (state.hoveredTargetId === 'BOSS') {
-      return previewCombat(attacker, 'BOSS', state.board);
+      return previewCombat(attacker, 'BOSS', state.board, state);
     }
     const defender = state.boss.board.find((u) => u.instanceId === state.hoveredTargetId);
-    return defender ? previewCombat(attacker, defender, state.board) : null;
-  }, [state.selectedAttackerId, state.hoveredTargetId, state.board, state.boss.board]);
+    return defender ? previewCombat(attacker, defender, state.board, state) : null;
+  }, [state]);
 
   const activeChain = useMemo(
     () => computeArchitectureChain(state.board),
@@ -663,8 +688,18 @@ export function App() {
 
   const handleAddCard = (templateId: string) => {
     updateActiveSlotCards((cards) =>
-      addCardToDeck(cards, templateId, progress.unlockedStage)
+      addCardToDeck(cards, templateId, progress.unlockedStage, shop.unlockedCardIds)
     );
+  };
+
+  const handleBuyShopCard = (templateId: string) => {
+    sfx.playAchievement();
+    setShop((prev) => purchaseShopCard(prev, getTrophyCount(progress), templateId));
+  };
+
+  const handleSelectOrBuyTheme = (themeId: ShopThemeId) => {
+    sfx.playHotfix();
+    setShop((prev) => purchaseOrSelectTheme(prev, getTrophyCount(progress), themeId));
   };
 
   const handleRemoveCard = (templateId: string) => {
@@ -873,6 +908,7 @@ export function App() {
           progress={progress}
           endlessProgress={endlessProgress}
           dailyProgress={dailyProgress}
+          shop={shop}
           unlockedAchievements={unlockedAchievements}
           initialTab={lobbyTab}
           autoOpenBlueprintStage={autoOpenBlueprintStage}
@@ -887,6 +923,8 @@ export function App() {
           onRemoveCard={handleRemoveCard}
           onApplyRecommended={handleApplyRecommended}
           onClearDeck={handleClearDeck}
+          onBuyShopCard={handleBuyShopCard}
+          onSelectOrBuyTheme={handleSelectOrBuyTheme}
           onStart={handleOpenSpecSelect}
           onStartEndless={handleStartEndless}
           onStartDaily={handleStartDaily}
@@ -1559,8 +1597,8 @@ export function App() {
           >
             <Zap size={12} color="#facc15" />
             {state.slaPledgeSigned
-              ? '99.999% 契約生效'
-              : `熔斷 ${state.circuitBreakerTriggered ? '已觸發' : '待機(<30)'}`}
+              ? `99.999% 契約 (${state.slaCleanTurnsStreak}/2 無傷)`
+              : `熔斷 ${state.circuitBreakerTriggered ? '已觸發' : `待機(<${GAME_CONFIG.CIRCUIT_BREAKER_THRESHOLD})`}`}
           </span>
         </div>
 

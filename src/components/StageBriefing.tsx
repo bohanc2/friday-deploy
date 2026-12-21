@@ -19,11 +19,14 @@ import { DailyProgress, isDailyCompletedOn } from '../utils/dailyProgress';
 import { CustomDeckSlot, DeckSlotId } from '../utils/decks';
 import { EndlessProgress } from '../utils/endlessProgress';
 import { CampaignProgress, getTrophyCount } from '../utils/progress';
+import { ShopState, getAvailableTrophies } from '../utils/shopProgress';
+import { ShopThemeId } from '../data/shop';
 import { AchievementModal } from './AchievementModal';
 import { BlueprintViewer } from './BlueprintViewer';
 import { BossAvatar } from './BossAvatar';
 import { DeckBuilderPanel } from './DeckBuilderPanel';
 import { EndlessPanel } from './EndlessPanel';
+import { TrophyLabModal } from './TrophyLabModal';
 
 type LobbyTab = 'BATTLE' | 'INTEL' | 'STAGES' | 'ENDLESS';
 
@@ -32,6 +35,7 @@ interface Props {
   progress: CampaignProgress;
   endlessProgress: EndlessProgress;
   dailyProgress: DailyProgress;
+  shop: ShopState;
   unlockedAchievements: AchievementId[];
   initialTab?: LobbyTab;
   autoOpenBlueprintStage?: StageNumber | null;
@@ -46,6 +50,8 @@ interface Props {
   onRemoveCard: (templateId: string) => void;
   onApplyRecommended: () => void;
   onClearDeck: () => void;
+  onBuyShopCard: (templateId: string) => void;
+  onSelectOrBuyTheme: (themeId: ShopThemeId) => void;
   onStart: () => void;
   onStartEndless: () => void;
   onStartDaily: () => void;
@@ -56,6 +62,7 @@ export const StageBriefing: React.FC<Props> = ({
   progress,
   endlessProgress,
   dailyProgress,
+  shop,
   unlockedAchievements,
   initialTab = 'BATTLE',
   autoOpenBlueprintStage = null,
@@ -70,6 +77,8 @@ export const StageBriefing: React.FC<Props> = ({
   onRemoveCard,
   onApplyRecommended,
   onClearDeck,
+  onBuyShopCard,
+  onSelectOrBuyTheme,
   onStart,
   onStartEndless,
   onStartDaily,
@@ -77,6 +86,7 @@ export const StageBriefing: React.FC<Props> = ({
   const [tab, setTab] = useState<LobbyTab>(initialTab);
   const [blueprintStage, setBlueprintStage] = useState<StageNumber | null>(null);
   const [showAchievements, setShowAchievements] = useState(false);
+  const [showShop, setShowShop] = useState(false);
 
   useEffect(() => {
     setTab(initialTab);
@@ -137,10 +147,15 @@ export const StageBriefing: React.FC<Props> = ({
               <span>{dailyDone ? '每日已通關' : '每日 P0'}</span>
               <span className="daily-streak-chip">🔥 {dailyProgress.streak}天</span>
             </button>
-            <div className="lobby-trophy-pill">
+            <button
+              className="cr-btn lobby-trophy-pill lobby-trophy-btn"
+              onClick={() => setShowShop(true)}
+              title="開啟架構師商店 Trophy Lab"
+            >
               <Trophy size={16} color="#fef08a" fill="#f59e0b" />
-              <span className="arena-num">{trophies}</span>
-            </div>
+              <span className="arena-num">{getAvailableTrophies(trophies, shop)}</span>
+              <span className="trophy-shop-tag">商店</span>
+            </button>
             <button
               className="cr-btn lobby-ach-btn"
               onClick={() => setShowAchievements(true)}
@@ -236,6 +251,7 @@ export const StageBriefing: React.FC<Props> = ({
               <DeckBuilderPanel
                 selectedStage={selectedStage}
                 unlockedStage={progress.unlockedStage}
+                shopUnlockedCardIds={shop.unlockedCardIds}
                 slots={deckSlots}
                 activeSlotId={activeSlotId}
                 onSelectSlot={onSelectSlot}
@@ -362,6 +378,16 @@ export const StageBriefing: React.FC<Props> = ({
         <AchievementModal
           unlockedIds={unlockedAchievements}
           onClose={() => setShowAchievements(false)}
+        />
+      )}
+
+      {showShop && (
+        <TrophyLabModal
+          totalTrophies={trophies}
+          shop={shop}
+          onBuyCard={onBuyShopCard}
+          onSelectOrBuyTheme={onSelectOrBuyTheme}
+          onClose={() => setShowShop(false)}
         />
       )}
     </div>

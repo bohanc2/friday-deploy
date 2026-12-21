@@ -47,6 +47,7 @@ const CURVE_LABELS = ['1', '2', '3', '4', '5', '6+'];
 interface Props {
   selectedStage: StageNumber;
   unlockedStage: StageNumber;
+  shopUnlockedCardIds: string[];
   slots: CustomDeckSlot[];
   activeSlotId: DeckSlotId;
   onSelectSlot: (slotId: DeckSlotId) => void;
@@ -81,6 +82,7 @@ function groupCards(
 export const DeckBuilderPanel: React.FC<Props> = ({
   selectedStage,
   unlockedStage,
+  shopUnlockedCardIds,
   slots,
   activeSlotId,
   onSelectSlot,
@@ -232,11 +234,19 @@ export const DeckBuilderPanel: React.FC<Props> = ({
               })
             : filteredCollection.map((card) => {
                 const reqStage = card.unlockStage ?? 1;
-                const isLocked = reqStage > unlockedStage;
+                const shopLocked =
+                  Boolean(card.shopExclusive) &&
+                  !shopUnlockedCardIds.includes(card.templateId);
+                const isLocked = shopLocked || reqStage > unlockedStage;
                 const copies = countCopies(deckCards, card.templateId);
                 const addable =
                   !isLocked &&
-                  canAddCardToDeck(deckCards, card.templateId, unlockedStage);
+                  canAddCardToDeck(
+                    deckCards,
+                    card.templateId,
+                    unlockedStage,
+                    shopUnlockedCardIds
+                  );
                 const isFlipped = Boolean(flippedIds[card.templateId]);
                 const kb = getCardKnowledge(card.templateId);
 
@@ -266,7 +276,8 @@ export const DeckBuilderPanel: React.FC<Props> = ({
                               })()}
                               {isLocked ? (
                                 <span className="db-lock-chip">
-                                  <Lock size={10} /> 解鎖 Ch. {reqStage} 取得
+                                  <Lock size={10} />{' '}
+                                  {shopLocked ? '架構師商店解鎖' : `解鎖 Ch. ${reqStage} 取得`}
                                 </span>
                               ) : (
                                 copies > 0 && (
@@ -328,11 +339,13 @@ export const DeckBuilderPanel: React.FC<Props> = ({
                     >
                       {isLocked ? <Lock size={13} /> : <Plus size={14} />}
                       <span>
-                        {isLocked
-                          ? `Ch.${reqStage}`
-                          : copies >= GAME_CONFIG.MAX_COPIES_PER_CARD
-                            ? '已滿'
-                            : '加入'}
+                        {shopLocked
+                          ? '商店'
+                          : isLocked
+                            ? `Ch.${reqStage}`
+                            : copies >= GAME_CONFIG.MAX_COPIES_PER_CARD
+                              ? '已滿'
+                              : '加入'}
                       </span>
                     </button>
                   </div>

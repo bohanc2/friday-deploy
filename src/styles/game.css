@@ -5136,3 +5136,238 @@ body {
 .phys-spell-footer {
   color: #fde047;
 }
+
+/* === TROPHY LAB SHOP & UNLOCKABLE BATTLEGROUND THEMES === */
+.lobby-trophy-btn {
+  padding: 4px 12px;
+  cursor: pointer;
+}
+
+.trophy-shop-tag {
+  background: rgba(15, 23, 42, 0.45);
+  color: #fef9c3;
+  border-radius: 999px;
+  padding: 1px 6px;
+  font-size: 0.66rem;
+  font-weight: 900;
+}
+
+.trophy-lab-modal {
+  width: 100%;
+  max-width: 660px;
+  max-height: 88dvh;
+  overflow-y: auto;
+  background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+  border: 2px solid rgba(250, 204, 21, 0.55);
+  border-radius: 22px;
+  padding: 20px;
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.7);
+}
+
+.lab-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lab-balance-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(250, 204, 21, 0.16);
+  color: #fde047;
+  border: 1px solid rgba(250, 204, 21, 0.5);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 0.84rem;
+  font-weight: 900;
+}
+
+.lab-balance-pill small {
+  color: #cbd5e1;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.lab-section {
+  margin-top: 14px;
+}
+
+.lab-sec-title {
+  margin: 0 0 8px;
+  font-size: 0.86rem;
+  font-weight: 900;
+  color: #f8fafc;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lab-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lab-item-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: rgba(30, 41, 59, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+
+.lab-item-card.owned,
+.lab-item-card.active-theme {
+  border-color: rgba(250, 204, 21, 0.6);
+  background: rgba(30, 41, 59, 0.92);
+}
+
+.lab-art-thumb {
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 2px solid rgba(250, 204, 21, 0.55);
+  flex-shrink: 0;
+}
+
+.lab-art-thumb .card-art-frame {
+  border: none;
+  border-radius: 0;
+}
+
+.lab-theme-swatch {
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  flex-shrink: 0;
+}
+
+.lab-item-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.lab-item-name {
+  font-size: 0.9rem;
+  font-weight: 900;
+  color: #f8fafc;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.lab-cost-chip {
+  background: rgba(250, 204, 21, 0.2);
+  color: #fde047;
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  border-radius: 999px;
+  padding: 0 7px;
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+.lab-item-desc {
+  margin-top: 2px;
+  font-size: 0.74rem;
+  color: #cbd5e1;
+  font-weight: 700;
+}
+
+.lab-buy-btn {
+  flex-shrink: 0;
+  padding: 7px 13px;
+  font-size: 0.76rem;
+  border-radius: 10px;
+  white-space: nowrap;
+}
+
+.lab-buy-btn.can-buy {
+  background: linear-gradient(180deg, #fde047, #d97706);
+  color: #451a03;
+  text-shadow: none;
+  box-shadow: 0 3px 0 #78350f;
+}
+
+.lab-buy-btn.is-owned {
+  background: rgba(34, 197, 94, 0.2);
+  border-color: #22c55e;
+  color: #86efac;
+  text-shadow: none;
+  box-shadow: none;
+}
+
+.lab-buy-btn.cant-buy {
+  background: rgba(51, 65, 85, 0.7);
+  border-color: rgba(148, 163, 184, 0.3);
+  color: #94a3b8;
+  text-shadow: none;
+  box-shadow: none;
+}
+
+/* === THEME 1: AWS CONSOLE DARK MODE === */
+body.theme-aws_dark {
+  background-color: #161e2e;
+  background-image:
+    linear-gradient(rgba(255, 153, 0, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 153, 0, 0.045) 1px, transparent 1px),
+    radial-gradient(circle at 50% 0%, #232f3e 0%, #161e2e 75%);
+}
+
+body.theme-aws_dark .battlefield-wrap {
+  border-color: rgba(255, 153, 0, 0.38);
+  background: rgba(22, 30, 46, 0.78);
+}
+
+body.theme-aws_dark .arena-river {
+  background: linear-gradient(90deg, transparent, #ff9900, transparent);
+}
+
+body.theme-aws_dark .pedestal-empty {
+  border-color: rgba(255, 153, 0, 0.32);
+}
+
+body.theme-aws_dark .minion-token.ready-attack {
+  border-color: #ff9900;
+  box-shadow: 0 0 0 3px rgba(255, 153, 0, 0.45);
+}
+
+/* === THEME 2: MATRIX TERMINAL GREEN MODE === */
+body.theme-matrix_green {
+  background-color: #020804;
+  background-image:
+    linear-gradient(rgba(34, 197, 94, 0.09) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(34, 197, 94, 0.09) 1px, transparent 1px),
+    radial-gradient(circle at 50% 0%, #052e16 0%, #020804 75%);
+}
+
+body.theme-matrix_green .top-bar,
+body.theme-matrix_green .player-hud,
+body.theme-matrix_green .history-bar {
+  background: rgba(2, 12, 6, 0.88);
+  border-color: rgba(34, 197, 94, 0.45);
+}
+
+body.theme-matrix_green .battlefield-wrap {
+  border-color: rgba(34, 197, 94, 0.42);
+  background: rgba(2, 12, 6, 0.75);
+}
+
+body.theme-matrix_green .arena-river {
+  background: linear-gradient(90deg, transparent, #22c55e, transparent);
+}
+
+body.theme-matrix_green .pedestal-empty {
+  border-color: rgba(34, 197, 94, 0.35);
+  color: rgba(134, 239, 172, 0.72);
+}
+
+body.theme-matrix_green .minion-token.ready-attack {
+  border-color: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.5), 0 0 16px rgba(34, 197, 94, 0.45);
+}
