@@ -943,7 +943,7 @@ export const CHAPTER_BLUEPRINTS: Record<StageNumber, ChapterBlueprint> = {
     ],
     story: {
       incident: {
-        title: '沒問需求就開幹的專案灾难',
+        title: '沒問需求就開幹的專案災難',
         visualType: 'SCOPE_CHAOS',
         narration: '開會五分鐘就急著寫微服務，做到第三個月才發現大家以為的需求跟 SLA 目標完全不一樣。',
         realWorldCase: '2012 年 Knight Capital 軟體部署缺乏核對與監控，45 分鐘內蒸發 4.4 億美元',

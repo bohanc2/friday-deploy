@@ -39,7 +39,7 @@ const IncidentSvgScene: React.FC<{ visualType: IncidentVisualType }> = ({
   if (visualType === 'HOTKEY_EXPLOSION') {
     return (
       <svg viewBox="0 0 520 175" className="blueprint-svg">
-        <text x="260" y="24" textAnchor="middle" fill="#fde047" fontSize="12" fontWeight="900">
+        <text x="260" y="20" textAnchor="middle" fill="#991b1b" fontSize="12" fontWeight="900">
           🔥 頂流熱點磁吸：99% 連線灌爆單一節點
         </text>
         {/* Idle side nodes */}
@@ -88,7 +88,7 @@ const IncidentSvgScene: React.FC<{ visualType: IncidentVisualType }> = ({
   if (visualType === 'SPLIT_BRAIN') {
     return (
       <svg viewBox="0 0 520 175" className="blueprint-svg">
-        <text x="260" y="22" textAnchor="middle" fill="#f87171" fontSize="12" fontWeight="900">
+        <text x="260" y="20" textAnchor="middle" fill="#991b1b" fontSize="12" fontWeight="900">
           ⚡ 跨區斷線腦裂：兩邊各自寫入衝突數據
         </text>
         {/* Left DC */}
@@ -124,7 +124,7 @@ const IncidentSvgScene: React.FC<{ visualType: IncidentVisualType }> = ({
   if (visualType === 'DATA_BOTTLENECK') {
     return (
       <svg viewBox="0 0 520 175" className="blueprint-svg">
-        <text x="260" y="24" textAnchor="middle" fill="#fde047" fontSize="12" fontWeight="900">
+        <text x="260" y="20" textAnchor="middle" fill="#991b1b" fontSize="12" fontWeight="900">
           🧱 管線塞爆：巨型任務卡死狹窄處理通道
         </text>
         {/* Funnel / narrow pipe */}
@@ -169,7 +169,7 @@ const IncidentSvgScene: React.FC<{ visualType: IncidentVisualType }> = ({
     ];
     return (
       <svg viewBox="0 0 520 175" className="blueprint-svg">
-        <text x="260" y="22" textAnchor="middle" fill="#fde047" fontSize="12" fontWeight="900">
+        <text x="260" y="20" textAnchor="middle" fill="#991b1b" fontSize="12" fontWeight="900">
           🌀 需求與容量失控：模糊規格四面湧來
         </text>
         {/* Jagged red lines targeting center */}
@@ -226,7 +226,7 @@ const IncidentSvgScene: React.FC<{ visualType: IncidentVisualType }> = ({
           </circle>
         );
       })}
-      <text x="58" y="42" fill="#f87171" fontSize="13" fontWeight="900">
+      <text x="58" y="34" fill="#991b1b" fontSize="13" fontWeight="900">
         洪峰流量 10x 海嘯
       </text>
     </svg>
