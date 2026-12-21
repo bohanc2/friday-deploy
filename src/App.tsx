@@ -19,17 +19,25 @@ import { CardArt, EnemyCardBack } from './components/CardArt';
 import { DeckPile } from './components/DeckPile';
 import { HistoryBar } from './components/HistoryBar';
 import { KeywordBadge } from './components/KeywordBadge';
+import { P0IncidentModal } from './components/P0IncidentModal';
 import { PhysicalCard } from './components/PhysicalCard';
 import { SpecSelectModal } from './components/SpecSelectModal';
 import { StageBriefing } from './components/StageBriefing';
 import { TargetingOverlay } from './components/TargetingOverlay';
 import { TitleScreen } from './components/TitleScreen';
 import {
+  ARCH_TIERS,
+  computeArchitectureChain,
+  getStepMultiplierLabel,
+  getUnitChainAttackInfo,
+} from './engine/architectureChain';
+import {
   advanceEnemyPhase,
   applyHotfix,
   applySpecDecision,
   canApplyHotfix,
   canPlayCard,
+  canSignSlaPledge,
   createInitialState,
   executeUnitAttack,
   getEffectiveCardCost,
@@ -43,6 +51,7 @@ import {
   purgeDeadUnits,
   selectAttacker,
   setHoveredTarget,
+  signSlaPledge,
   startEndTurn,
 } from './engine/combatEngine';
 import { generatePostBattleReview } from './engine/reviewGenerator';
@@ -68,7 +77,7 @@ import { getCardsUnlockedAtStage } from './data/cards';
 import {
   CampaignProgress,
   loadProgress,
-  markStageCleared,
+  recordBattleOutcome,
 } from './utils/progress';
 import {
   CustomDeckSlot,
@@ -149,6 +158,13 @@ export function App() {
   const [activeSlotId, setActiveSlotId] = useState<DeckSlotId>('slot1');
   const [deckWarning, setDeckWarning] = useState<string | null>(null);
   const [newlyUnlockedCardNames, setNewlyUnlockedCardNames] = useState<string[]>([]);
+  const [lastOutcomeDelta, setLastOutcomeDelta] = useState<{
+    trophyChange: number;
+    earnedFiveNinesBadge: boolean;
+  }>({ trophyChange: 0, earnedFiveNinesBadge: false });
+  const [slaBannerText, setSlaBannerText] = useState<string | null>(null);
+  const [chainGlowIds, setChainGlowIds] = useState<Record<string, string>>({});
+  const recordedOutcomeKeyRef = useRef<string | null>(null);
   const [state, setState] = useState<GameState>(() =>
     createInitialState(loadProgress().unlockedStage)
   );
@@ -413,6 +429,12 @@ export function App() {
         nextPopups['PLAYER_SLA'] = evt;
       } else if (evt.type === 'HOTFIX_APPLIED') {
         sfx.playHotfix();
+      } else if (evt.type === 'SLA_PLEDGE_SIGNED') {
+        sfx.playSlaStamp();
+        setShaking(true);
+        setTimeout(() => setShaking(false), 450);
+        setSlaBannerText('⚠️ 99.999% SLA 已簽署：風險與獎勵翻倍！');
+        setTimeout(() => setSlaBannerText(null), 2600);
       } else if (evt.type === 'SYNERGY_TRIGGERED') {
         sfx.playCombo();
         if (evt.text) {
@@ -465,20 +487,36 @@ export function App() {
   useEffect(() => {
     if (state.screen !== 'COMBAT' && state.screen !== 'GAME_OVER') return;
     if (state.phase === 'PLAYER_TURN' || state.phase === 'GAME_OVER') {
-      if (state.result === 'VICTORY') {
-        sfx.playVictory();
-        setProgress((prev) => {
-          const updated = markStageCleared(prev, state.stage);
-          if (updated.unlockedStage > prev.unlockedStage) {
-            const freshCards = getCardsUnlockedAtStage(updated.unlockedStage).map(
-              (c) => c.name
+      if (state.result === 'VICTORY' || state.result === 'DEFEAT') {
+        const key = `${state.stage}_${state.turn}_${state.result}_${state.slaPledgeSigned ? 1 : 0}`;
+        if (recordedOutcomeKeyRef.current !== key) {
+          recordedOutcomeKeyRef.current = key;
+          if (state.result === 'VICTORY') sfx.playVictory();
+          else sfx.playDefeat();
+          setProgress((prev) => {
+            const outcome = recordBattleOutcome(
+              prev,
+              state.stage,
+              state.result!,
+              state.slaPledgeSigned
             );
-            setNewlyUnlockedCardNames(freshCards);
-          }
-          return updated;
-        });
+            setLastOutcomeDelta({
+              trophyChange: outcome.trophyChange,
+              earnedFiveNinesBadge: outcome.earnedFiveNinesBadge,
+            });
+            if (
+              state.result === 'VICTORY' &&
+              outcome.progress.unlockedStage > prev.unlockedStage
+            ) {
+              const freshCards = getCardsUnlockedAtStage(
+                outcome.progress.unlockedStage
+              ).map((c) => c.name);
+              setNewlyUnlockedCardNames(freshCards);
+            }
+            return outcome.progress;
+          });
+        }
       }
-      if (state.result === 'DEFEAT') sfx.playDefeat();
       return;
     }
 
@@ -543,10 +581,17 @@ export function App() {
     if (!state.selectedAttackerId || !state.hoveredTargetId) return null;
     const attacker = state.board.find((u) => u.instanceId === state.selectedAttackerId);
     if (!attacker) return null;
-    if (state.hoveredTargetId === 'BOSS') return previewCombat(attacker, 'BOSS');
+    if (state.hoveredTargetId === 'BOSS') {
+      return previewCombat(attacker, 'BOSS', state.board);
+    }
     const defender = state.boss.board.find((u) => u.instanceId === state.hoveredTargetId);
-    return defender ? previewCombat(attacker, defender) : null;
+    return defender ? previewCombat(attacker, defender, state.board) : null;
   }, [state.selectedAttackerId, state.hoveredTargetId, state.board, state.boss.board]);
+
+  const activeChain = useMemo(
+    () => computeArchitectureChain(state.board),
+    [state.board]
+  );
 
   const activeDeck =
     deckSlots.find((s) => s.id === activeSlotId)?.cards ?? deckSlots[0]?.cards ?? [];
@@ -599,6 +644,9 @@ export function App() {
     setBossBubbleText(null);
     setIsPlayerAttacking(false);
     setNewlyUnlockedCardNames([]);
+    setLastOutcomeDelta({ trophyChange: 0, earnedFiveNinesBadge: false });
+    setSlaBannerText(null);
+    recordedOutcomeKeyRef.current = null;
     setLobbyTab(tab);
     tauntIdxRef.current = 0;
     const validCustom = validateDeck(activeDeck).valid ? activeDeck : undefined;
@@ -614,6 +662,9 @@ export function App() {
     }
     setDeckWarning(null);
     setNewlyUnlockedCardNames([]);
+    setLastOutcomeDelta({ trophyChange: 0, earnedFiveNinesBadge: false });
+    setSlaBannerText(null);
+    recordedOutcomeKeyRef.current = null;
     setState((prev) =>
       openSpecSelect(createInitialState(prev.stage, Date.now(), false, activeDeck))
     );
@@ -649,7 +700,7 @@ export function App() {
     setState((prev) => selectAttacker(prev, unitId));
   };
 
-  // Two-stage player attack: 0–380ms lunge while target stays alive → 380ms commit damage & mark isDying!
+  // Two-stage player attack: optional Balatro chain sequential glow (~140ms/step) → 380ms lunge → commit damage!
   const handleTargetClick = (targetId: string) => {
     if (
       !state.selectedAttackerId ||
@@ -666,14 +717,43 @@ export function App() {
       return;
     }
 
+    const attackerUnit = state.board.find((u) => u.instanceId === attackerId);
+    const chainAttack = attackerUnit
+      ? getUnitChainAttackInfo(state.board, attackerUnit)
+      : null;
+
     setState((prev) => selectAttacker(prev, null));
     setIsPlayerAttacking(true);
-    launchLungeVisual(attackerId, targetId, `p_${Date.now()}`);
 
-    setTimeout(() => {
-      setState((prev) => executeUnitAttack(prev, attackerId, targetId));
-      setIsPlayerAttacking(false);
-    }, GAME_CONFIG.CLASH_IMPACT_MS);
+    const runLungeAndCommit = () => {
+      setChainGlowIds({});
+      launchLungeVisual(attackerId, targetId, `p_${Date.now()}`);
+      setTimeout(() => {
+        setState((prev) => executeUnitAttack(prev, attackerId, targetId));
+        setIsPlayerAttacking(false);
+      }, GAME_CONFIG.CLASH_IMPACT_MS);
+    };
+
+    if (chainAttack && chainAttack.inChain && chainAttack.chain.nodes.length >= 2) {
+      const nodes = chainAttack.chain.nodes;
+      nodes.forEach((node, stepIdx) => {
+        setTimeout(() => {
+          sfx.playChainStep(stepIdx);
+          setChainGlowIds((cur) => ({
+            ...cur,
+            [node.instanceId]: getStepMultiplierLabel(stepIdx),
+          }));
+        }, stepIdx * GAME_CONFIG.CHAIN_STEP_MS);
+      });
+      setTimeout(runLungeAndCommit, nodes.length * GAME_CONFIG.CHAIN_STEP_MS + 140);
+    } else {
+      runLungeAndCommit();
+    }
+  };
+
+  const handleSignSlaPledge = () => {
+    if (!canSignSlaPledge(state) || isPlayerAttacking || dyingNow) return;
+    setState((prev) => signSlaPledge(prev));
   };
 
   const handleEndTurn = () => {
@@ -852,6 +932,13 @@ export function App() {
             🏆 隱藏成就解鎖：{activeToast.title}
           </div>
           <div className="ach-toast-desc">{activeToast.realWorldEvent}</div>
+        </div>
+      )}
+
+      {/* 99.999% SLA Signed Crimson-Gold Banner */}
+      {slaBannerText && (
+        <div className="sla-snap-banner" role="alert">
+          {slaBannerText}
         </div>
       )}
 
@@ -1078,6 +1165,37 @@ export function App() {
 
           <div className="arena-river" />
 
+          {/* Minimal Live Architecture Chain Indicator (Balatro Style) */}
+          <div className={`arch-chain-bar ${activeChain.isComplete ? 'complete' : ''}`}>
+            <span className="arch-chain-title">架構鏈</span>
+            <div className="arch-chain-dots">
+              {ARCH_TIERS.map((t, idx) => {
+                const lit = activeChain.tiers.includes(t.tier);
+                return (
+                  <span key={t.tier} className="arch-chain-step">
+                    <span className={`arch-tier-pill ${lit ? 'lit' : ''}`}>
+                      {t.shortLabel}
+                    </span>
+                    {idx < ARCH_TIERS.length - 1 && (
+                      <span className={`arch-tier-arrow ${lit ? 'lit' : ''}`}>→</span>
+                    )}
+                  </span>
+                );
+              })}
+            </div>
+            <span
+              className={`arch-chain-mult ${
+                activeChain.length >= 2 ? 'active' : ''
+              } ${activeChain.isComplete ? 'complete' : ''}`}
+            >
+              {activeChain.length >= 5
+                ? '5連 ×2.5 完整架構!'
+                : activeChain.length >= 2
+                  ? `${activeChain.length}連 ×${activeChain.multiplier.toFixed(1)}`
+                  : '待串接'}
+            </span>
+          </div>
+
           <section className="board-section player-board">
             {Array.from({ length: GAME_CONFIG.MAX_BOARD_SIZE }).map((_, idx) => {
               const unit = state.board[idx];
@@ -1120,6 +1238,8 @@ export function App() {
                   } ${ready && !hotfixMode ? 'ready-attack' : ''} ${
                     isSelected ? 'selected-attacker' : ''
                   } ${isHotfixTarget ? 'hotfix-target' : ''} ${
+                    chainGlowIds[unit.instanceId] ? 'chain-highlight' : ''
+                  } ${
                     unit.silencedTurns > 0 ? 'silenced' : ''
                   } ${impactIds[unit.instanceId] ? 'impact-shake' : ''} ${
                     unit.isDying ? 'dying-shatter' : ''
@@ -1130,6 +1250,11 @@ export function App() {
                   }`}
                 >
                   <div className="phys-tooltip">{unit.shortHint}</div>
+                  {chainGlowIds[unit.instanceId] && (
+                    <div className="chain-mult-pop">
+                      {chainGlowIds[unit.instanceId]}
+                    </div>
+                  )}
                   {slamRings[unit.instanceId] && (
                     <div className="slam-dust-ring" />
                   )}
@@ -1275,13 +1400,38 @@ export function App() {
             </div>
           </div>
 
-          <span className="cb-chip">
+          <span
+            className={`cb-chip ${
+              state.slaPledgeSigned ? 'pledged' : ''
+            }`}
+          >
             <Zap size={12} color="#facc15" />
-            熔斷 {state.circuitBreakerTriggered ? '已觸發' : '待機(<30)'}
+            {state.slaPledgeSigned
+              ? '99.999% 契約生效'
+              : `熔斷 ${state.circuitBreakerTriggered ? '已觸發' : '待機(<30)'}`}
           </span>
         </div>
 
         <div className="hud-actions">
+          {state.turn >= GAME_CONFIG.SLA_SNAP_UNLOCK_TURN && (
+            <button
+              className={`cr-btn sla-snap-btn ${
+                state.slaPledgeSigned ? 'signed' : ''
+              }`}
+              disabled={isResolving || isPlayerAttacking || state.slaPledgeSigned}
+              onClick={handleSignSlaPledge}
+              title={
+                state.circuitBreakerTriggered
+                  ? '簽署後 Boss 攻擊 +1，贏得雙倍獎盃，落敗扣 60 獎盃！'
+                  : '簽署後停用熔斷保護，贏得雙倍獎盃，落敗扣 60 獎盃！'
+              }
+            >
+              {state.slaPledgeSigned
+                ? '✅ 五個九契約生效'
+                : '📜 簽署 99.999% SLA（獎盃 ×2）'}
+            </button>
+          )}
+
           <div className="scale-up-wrap">
             <div className="scale-up-tooltip">
               垂直擴容：幫單一節點加 CPU/RAM，+2/+2 並補滿快取
@@ -1493,46 +1643,76 @@ export function App() {
         />
       )}
 
-      {state.phase === 'GAME_OVER' && state.result && (
-        <div className="modal-backdrop">
-          <div className="review-card">
-            <div
-              className={`review-title arena-num ${
-                state.result === 'VICTORY' ? 'win' : 'loss'
-              }`}
-            >
-              {state.result === 'VICTORY'
-                ? `🏆 Stage ${state.stage} 通關！`
-                : '💥 系統雪崩！SLA 歸零'}
-            </div>
-            <div style={{ color: '#fde68a', fontSize: '0.86rem', fontWeight: 800 }}>
-              戰後覆盤卡 · {state.boss.chapter} · 第 {state.turn} 回合
-              {state.result === 'VICTORY' ? ' · 已解鎖章節架構藍圖！' : ''}
-            </div>
-            <div className="review-summary">{generatePostBattleReview(state)}</div>
-            {state.result === 'VICTORY' && newlyUnlockedCardNames.length > 0 && (
-              <div className="unlock-cards-banner">
-                🎉 解鎖新卡牌：{newlyUnlockedCardNames.join('、')}
-              </div>
-            )}
-            <div className="review-actions">
-              <button
-                className="cr-btn restart-btn"
-                onClick={() => handleSelectStage(state.stage, 'STAGES')}
+      {state.phase === 'GAME_OVER' && state.result === 'DEFEAT' && state.slaPledgeSigned ? (
+        <P0IncidentModal
+          state={state}
+          trophyLost={lastOutcomeDelta.trophyChange}
+          onReturnMap={() => handleSelectStage(state.stage, 'STAGES')}
+          onRetry={() => {
+            recordedOutcomeKeyRef.current = null;
+            setLastOutcomeDelta({ trophyChange: 0, earnedFiveNinesBadge: false });
+            setSlaBannerText(null);
+            setState(
+              openSpecSelect(
+                createInitialState(
+                  state.stage,
+                  Date.now(),
+                  false,
+                  validateDeck(activeDeck).valid ? activeDeck : undefined
+                )
+              )
+            );
+          }}
+        />
+      ) : (
+        state.phase === 'GAME_OVER' &&
+        state.result && (
+          <div className="modal-backdrop">
+            <div className="review-card">
+              <div
+                className={`review-title arena-num ${
+                  state.result === 'VICTORY' ? 'win' : 'loss'
+                }`}
               >
-                {state.result === 'VICTORY' ? '看架構藍圖' : '返回地圖'}
-              </button>
-              {state.result === 'VICTORY' && nextStage && (
-                <button
-                  className="cr-btn next-stage-btn"
-                  onClick={() => handleSelectStage(nextStage, 'BATTLE')}
-                >
-                  下一關（Stage {nextStage}）
-                </button>
+                {state.result === 'VICTORY'
+                  ? `🏆 Stage ${state.stage} 通關！`
+                  : '💥 系統雪崩！SLA 歸零'}
+              </div>
+              <div style={{ color: '#fde68a', fontSize: '0.86rem', fontWeight: 800 }}>
+                戰後覆盤卡 · {state.boss.chapter} · 第 {state.turn} 回合
+                {state.result === 'VICTORY' ? ' · 已解鎖章節架構藍圖！' : ''}
+              </div>
+              {state.result === 'VICTORY' && lastOutcomeDelta.trophyChange > 0 && (
+                <div className="trophy-earn-pill">
+                  🏆 +{lastOutcomeDelta.trophyChange} 獎盃
+                  {lastOutcomeDelta.earnedFiveNinesBadge ? '（99.999% 徽章解鎖！）' : ''}
+                </div>
               )}
+              <div className="review-summary">{generatePostBattleReview(state)}</div>
+              {state.result === 'VICTORY' && newlyUnlockedCardNames.length > 0 && (
+                <div className="unlock-cards-banner">
+                  🎉 解鎖新卡牌：{newlyUnlockedCardNames.join('、')}
+                </div>
+              )}
+              <div className="review-actions">
+                <button
+                  className="cr-btn restart-btn"
+                  onClick={() => handleSelectStage(state.stage, 'STAGES')}
+                >
+                  {state.result === 'VICTORY' ? '看架構藍圖' : '返回地圖'}
+                </button>
+                {state.result === 'VICTORY' && nextStage && (
+                  <button
+                    className="cr-btn next-stage-btn"
+                    onClick={() => handleSelectStage(nextStage, 'BATTLE')}
+                  >
+                    下一關（Stage {nextStage}）
+                  </button>
+                )}
+              </div>
             </div>
           </div>
-        </div>
+        )
       )}
     </div>
   );

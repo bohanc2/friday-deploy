@@ -74,9 +74,20 @@ export const TargetingOverlay: React.FC<Props> = ({
           style={{ left: `${labelX}px`, top: `${labelY}px` }}
         >
           {preview.isBossTarget ? (
-            <span className="pv-boss">直擊 Boss -{preview.defenderDamageTaken} HP</span>
+            <span className="pv-boss">
+              直擊 Boss -{preview.defenderDamageTaken} HP
+              {preview.chainMultiplier && preview.chainMultiplier > 1
+                ? ` (×${preview.chainMultiplier.toFixed(1)})`
+                : ''}
+            </span>
           ) : (
             <>
+              {preview.chainMultiplier && preview.chainMultiplier > 1 && (
+                <>
+                  <span className="pv-chain">×{preview.chainMultiplier.toFixed(1)}</span>
+                  <span className="pv-sep">|</span>
+                </>
+              )}
               <span className={preview.attackerDies ? 'pv-die' : 'pv-ok'}>
                 我方：
                 {formatOutcome(

@@ -219,6 +219,7 @@ export const StageBriefing: React.FC<Props> = ({
                 {STAGE_BRIEFINGS.map((b) => {
                   const unlocked = b.stage <= progress.unlockedStage;
                   const cleared = progress.clearedStages.includes(b.stage);
+                  const hasFiveNines = (progress.fiveNinesStages ?? []).includes(b.stage);
                   const isCurrent = b.stage === selectedStage;
                   return (
                     <div
@@ -255,6 +256,11 @@ export const StageBriefing: React.FC<Props> = ({
                         <span className="node-title">
                           {unlocked ? b.shortTitle : '未解鎖'}
                         </span>
+                        {hasFiveNines && (
+                          <span className="five-nines-map-badge" title="已於 99.999% SLA 契約下通關">
+                            99.999%
+                          </span>
+                        )}
                       </button>
 
                       {cleared && (
