@@ -6304,25 +6304,196 @@ body.theme-matrix_green .minion-token.ready-attack {
   box-shadow: 0 2px 0 #78350f;
 }
 
-/* Overflow safeguards for longer English labels */
-.lobby-nav-btn,
+/* Overflow safeguards & single-line alignment for both EN and zh-TW at 1280px+ */
+.top-bar {
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+.brand {
+  min-width: 0;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  gap: 6px;
+}
+
+.stage-pill,
+.turn-pill,
+.daily-mod-pill,
+.active-spec-badge,
+.endless-relic-bar {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.phase-hint-pill {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.top-controls {
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.top-controls .icon-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  font-size: 0.72rem;
+  line-height: 1;
+}
+
+.hud-actions {
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+}
+
 .sla-snap-btn,
 .hotfix-btn,
-.end-turn-btn,
-.arch-tier-pill,
-.token-tier-badge,
-.card-tier-badge,
-.keyword-badge {
+.end-turn-btn {
   white-space: nowrap;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 34px;
+  line-height: 1;
 }
 
 .sla-snap-btn {
+  font-size: 0.72rem;
+  padding: 0 10px;
+}
+
+.hotfix-btn {
   font-size: 0.74rem;
-  padding: 6px 10px;
+  padding: 0 10px;
+}
+
+.end-turn-btn {
+  font-size: 0.8rem;
+  padding: 0 14px;
+}
+
+.arch-chain-bar {
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.arch-chain-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.arch-chain-title,
+.arch-chain-dots,
+.arch-chain-step,
+.arch-tier-pill,
+.arch-chain-mult {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.arch-tier-pill {
+  font-size: 0.65rem;
+  padding: 2px 6px;
+}
+
+.arch-chain-mult {
+  font-size: 0.68rem;
+}
+
+.lobby-top-bar {
+  flex-wrap: nowrap;
+  gap: 10px;
+}
+
+.lobby-progress-pill,
+.lobby-progress-label,
+.lobby-top-badges,
+.lobby-daily-btn,
+.lobby-trophy-btn,
+.lobby-ach-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.lobby-daily-btn,
+.lobby-trophy-btn,
+.lobby-ach-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 34px;
+  line-height: 1;
+  font-size: 0.75rem;
 }
 
 .lobby-nav-btn {
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   font-size: 0.82rem;
-  padding-left: 10px;
-  padding-right: 10px;
+  padding: 0 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lobby-battle-btn,
+.lobby-intel-btn,
+.db-slot-btn,
+.token-tier-badge,
+.card-tier-badge,
+.phys-spell-badge,
+.keyword-badge,
+.counter-chip {
+  white-space: nowrap;
+}
+
+.phys-spell-badge {
+  font-size: 0.56rem;
+  padding: 1px 5px;
+}
+
+.card-tier-badge {
+  font-size: 0.52rem;
+  padding: 1px 4px;
+}
+
+.token-tier-badge {
+  font-size: 0.52rem;
+  padding: 1px 4px;
+}
+
+.cb-chip {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.budget-caption {
+  white-space: nowrap;
+}
+
+.review-title,
+.p0-title {
+  line-height: 1.25;
 }
