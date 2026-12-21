@@ -510,6 +510,44 @@ export function hasDyingUnits(state: GameState): boolean {
   );
 }
 
+function recordSlaBreachIfNeeded(
+  state: Pick<
+    GameState,
+    'slaPledgeSigned' | 'slaDamagedThisTurn' | 'slaCleanTurnsStreak' | 'slaPenaltyPending'
+  >,
+  prevSla: number,
+  nextSla: number,
+  events: CombatEvent[],
+  phase: GameState['phase'],
+  nextIdRef: { value: number }
+): {
+  slaDamagedThisTurn: boolean;
+  slaCleanTurnsStreak: number;
+  slaPenaltyPending: boolean;
+} {
+  if (!state.slaPledgeSigned || nextSla >= prevSla) {
+    return {
+      slaDamagedThisTurn: state.slaDamagedThisTurn,
+      slaCleanTurnsStreak: state.slaCleanTurnsStreak,
+      slaPenaltyPending: state.slaPenaltyPending,
+    };
+  }
+  if (!state.slaDamagedThisTurn) {
+    events.push({
+      id: `evt_${nextIdRef.value++}`,
+      phase,
+      type: 'SLA_CONTRACT_PENALTY',
+      targetId: 'PLAYER_SLA',
+      text: '⚠️ SLA 違約罰款：下回合 Budget -1',
+    });
+  }
+  return {
+    slaDamagedThisTurn: true,
+    slaCleanTurnsStreak: 0,
+    slaPenaltyPending: true,
+  };
+}
+
 function checkCircuitBreaker(
   state: {
     sla: number;
@@ -648,6 +686,10 @@ export function createInitialState(
     activeStrategies: [],
     slaPledgeSigned: false,
     slaPledgeBossBuffed: false,
+    slaCleanTurnsStreak: 0,
+    slaDamagedThisTurn: false,
+    slaContractRewardsCount: 0,
+    slaPenaltyPending: false,
     sla: GAME_CONFIG.INITIAL_SLA,
     maxSla: GAME_CONFIG.MAX_SLA,
     circuitBreakerTriggered: false,
@@ -809,6 +851,26 @@ export function playCard(state: GameState, cardInstanceId: string): GameState {
       targetId: unit.instanceId,
       text: card.name,
     });
+
+    // Trophy Lab Legendary: Envoy Proxy grants cache shield to adjacent neighbors!
+    if (card.templateId === 'envoy_proxy') {
+      const deployedIdx = nextBoard.length - 1;
+      const defaultShieldMax = state.activeSpec?.effects.doubleCacheShield ? 2 : 1;
+      [deployedIdx - 1, deployedIdx + 1].forEach((nIdx) => {
+        if (nIdx >= 0 && nIdx < nextBoard.length && !nextBoard[nIdx].isDying) {
+          const neighbor = nextBoard[nIdx];
+          const nextMax = Math.max(neighbor.maxShield, defaultShieldMax);
+          nextBoard[nIdx] = { ...neighbor, maxShield: nextMax, shield: nextMax };
+          events.push({
+            id: `evt_${nextIdRef.value++}`,
+            phase: 'PLAYER_TURN',
+            type: 'AUTO_SCALING_BUFF',
+            targetId: neighbor.instanceId,
+            text: 'Sidecar 護盾!',
+          });
+        }
+      });
+    }
 
     // Combo 8: Base62 + Redis -> Base62 gets +1/+2
     if (
@@ -1130,6 +1192,28 @@ export function playCard(state: GameState, cardInstanceId: string): GameState {
         text: `+${heal} SLA`,
       });
       doDraw(drawCount);
+    } else if (eff.type === 'DISPEL_AND_PIERCE') {
+      // Trophy Lab Legendary: eBPF / Cilium strips all enemy ATK buffs & pierces shields!
+      const pierceDmg = eff.value;
+      nextBossBoard = nextBossBoard.map((eUnit) => {
+        if (eUnit.isDying) return eUnit;
+        const stripped = {
+          ...eUnit,
+          atk: Math.min(eUnit.atk, eUnit.baseAtk),
+          shield: 0,
+        };
+        const calc = computeSingleHit(stripped, pierceDmg);
+        const applied = applyHitCalc(
+          stripped,
+          calc,
+          events,
+          nextTags,
+          'PLAYER_TURN',
+          nextIdRef
+        );
+        nextTags = applied.tags;
+        return applied.unit;
+      });
     }
 
     // Combo 3: Hybrid Fanout announcement when playing Fanout-on-Write / Read Strategy
@@ -1417,14 +1501,40 @@ export function getValidTargets(state: GameState, attackerId: string): string[] 
   return [...liveEnemy.map((u) => u.instanceId), 'BOSS'];
 }
 
+function getBossChainArmorReduction(
+  state: GameState | undefined,
+  defender: BoardUnit | 'BOSS',
+  inChain: boolean
+): number {
+  if (!state || inChain || defender === 'BOSS') return 0;
+  if (defender.maxDef < 5) return 0;
+  if (
+    state.mode === 'DAILY' ||
+    (state.mode === 'CAMPAIGN' && state.stage >= 10) ||
+    (state.mode === 'ENDLESS' && (state.endlessRun?.wave ?? 1) >= 4)
+  ) {
+    return 2;
+  }
+  if (
+    (state.mode === 'CAMPAIGN' && state.stage >= 5) ||
+    (state.mode === 'ENDLESS' && (state.endlessRun?.wave ?? 1) >= 2)
+  ) {
+    return 1;
+  }
+  return 0;
+}
+
 export function previewCombat(
   attacker: BoardUnit,
   defender: BoardUnit | 'BOSS',
-  playerBoard?: BoardUnit[]
+  playerBoard?: BoardUnit[],
+  state?: GameState
 ): CombatPreview {
   const chainInfo = playerBoard
     ? getUnitChainAttackInfo(playerBoard, attacker)
-    : { damage: attacker.atk, multiplier: 1.0 };
+    : { damage: attacker.atk, multiplier: 1.0, inChain: false };
+  const armorReduce = getBossChainArmorReduction(state, defender, chainInfo.inChain);
+  const finalDmg = Math.max(1, chainInfo.damage - armorReduce);
 
   if (defender === 'BOSS') {
     return {
@@ -1445,7 +1555,7 @@ export function previewCombat(
     };
   }
 
-  const defHit = computeSingleHit(defender, chainInfo.damage);
+  const defHit = computeSingleHit(defender, finalDmg);
   const atkHit = computeSingleHit(attacker, defender.atk);
 
   return {
@@ -1610,7 +1720,9 @@ export function executeUnitAttack(
 
   const defenderIdx = nextBossBoard.findIndex((u) => u.instanceId === targetId);
   const defender = nextBossBoard[defenderIdx];
-  const defCalc = computeSingleHit(defender, scaledAtk);
+  const armorReduce = getBossChainArmorReduction(state, defender, chainInfo.inChain);
+  const unitClashDmg = Math.max(1, scaledAtk - armorReduce);
+  const defCalc = computeSingleHit(defender, unitClashDmg);
   const atkCalc = computeSingleHit(attacker, defender.atk);
 
   events.push({
@@ -1798,25 +1910,37 @@ export function startEndTurn(state: GameState): GameState {
     });
   }
 
-  // Debt (Read Replica replication lag) — reduced by 2 per trigger if holding PagerDuty relic
+  // Debt (Read Replica replication lag) — Google Spanner immunizes board from Debt!
+  const hasSpanner = hasBoardTemplate(nextBoard, 'google_spanner');
   const pagerDutyReduce = hasRelic(clean, 'pagerduty_alerts') ? 2 : 0;
   let debtDamage = 0;
-  for (const unit of nextBoard) {
-    if (!unit.isDying && unit.keyword === 'Debt') {
-      const dmg = Math.max(0, GAME_CONFIG.DEBT_SLA_PENALTY - pagerDutyReduce);
-      debtDamage += dmg;
-      events.push({
-        id: `evt_${nextIdRef.value++}`,
-        phase: 'PLAYER_TURN',
-        type: 'DEBT_TRIGGERED',
-        targetId: unit.instanceId,
-        value: dmg,
-        text: dmg > 0 ? `複製延遲 -${dmg}` : 'PagerDuty 擋債!',
-      });
+  if (!hasSpanner) {
+    for (const unit of nextBoard) {
+      if (!unit.isDying && unit.keyword === 'Debt') {
+        const dmg = Math.max(0, GAME_CONFIG.DEBT_SLA_PENALTY - pagerDutyReduce);
+        debtDamage += dmg;
+        events.push({
+          id: `evt_${nextIdRef.value++}`,
+          phase: 'PLAYER_TURN',
+          type: 'DEBT_TRIGGERED',
+          targetId: unit.instanceId,
+          value: dmg,
+          text: dmg > 0 ? `複製延遲 -${dmg}` : 'PagerDuty 擋債!',
+        });
+      }
     }
   }
 
+  const prevSlaBeforeDebt = nextSla;
   nextSla = Math.max(0, nextSla - debtDamage);
+  const debtBreach = recordSlaBreachIfNeeded(
+    clean,
+    prevSlaBeforeDebt,
+    nextSla,
+    events,
+    'PLAYER_TURN',
+    nextIdRef
+  );
   if (debtDamage > 0) {
     events.push({
       id: `evt_${nextIdRef.value++}`,
@@ -1876,6 +2000,9 @@ export function startEndTurn(state: GameState): GameState {
     deck: cb.deck,
     hand: cb.hand,
     circuitBreakerTriggered: cb.circuitBreakerTriggered,
+    slaDamagedThisTurn: debtBreach.slaDamagedThisTurn,
+    slaCleanTurnsStreak: debtBreach.slaCleanTurnsStreak,
+    slaPenaltyPending: debtBreach.slaPenaltyPending,
     pendingBonusMana: cb.pendingBonusMana,
     unspentManaLastTurn: unspentMana,
     selectedHandCardId: null,
@@ -2201,8 +2328,9 @@ export function advanceEnemyPhase(state: GameState): GameState {
           }
           let bestIdx = -1;
           for (let i = 0; i < nextPlayerBoard.length; i++) {
-            if (nextPlayerBoard[i].isDying) continue;
-            if (bestIdx === -1 || nextPlayerBoard[i].atk > nextPlayerBoard[bestIdx].atk) {
+            const u = nextPlayerBoard[i];
+            if (u.isDying || u.templateId === 'google_spanner') continue;
+            if (bestIdx === -1 || u.atk > nextPlayerBoard[bestIdx].atk) {
               bestIdx = i;
             }
           }
@@ -2226,6 +2354,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
       }
     }
 
+    const prevSlaBeforePlay = state.sla;
     const cb = checkCircuitBreaker(
       {
         sla: nextSla,
@@ -2237,6 +2366,14 @@ export function advanceEnemyPhase(state: GameState): GameState {
         pendingBonusMana: state.pendingBonusMana,
         actionTags: nextTags,
       },
+      events,
+      'ENEMY_PLAY_RESOLVE',
+      nextIdRef
+    );
+    const playBreach = recordSlaBreachIfNeeded(
+      state,
+      prevSlaBeforePlay,
+      cb.sla,
       events,
       'ENEMY_PLAY_RESOLVE',
       nextIdRef
@@ -2291,6 +2428,9 @@ export function advanceEnemyPhase(state: GameState): GameState {
       deck: cb.deck,
       hand: cb.hand,
       circuitBreakerTriggered: cb.circuitBreakerTriggered,
+      slaDamagedThisTurn: playBreach.slaDamagedThisTurn,
+      slaCleanTurnsStreak: playBreach.slaCleanTurnsStreak,
+      slaPenaltyPending: playBreach.slaPenaltyPending,
       pendingBonusMana: cb.pendingBonusMana,
       board: nextPlayerBoard,
       boss: {
@@ -2440,11 +2580,16 @@ export function advanceEnemyPhase(state: GameState): GameState {
       .filter(({ u }) => !u.isDying);
     const tauntEntries = livePlayer.filter(({ u }) => u.keyword === 'Taunt');
 
+    const bypassWithoutTaunt =
+      state.mode === 'DAILY' ||
+      state.mode === 'ENDLESS' ||
+      (state.mode === 'CAMPAIGN' && state.stage >= 3);
+
     let targetPlayerIdx = -1;
     if (tauntEntries.length > 0) {
       targetPlayerIdx = tauntEntries[0].i;
       nextTags = addTag(nextTags, 'TAUNT_ABSORBED');
-    } else if (livePlayer.length > 0) {
+    } else if (!bypassWithoutTaunt && livePlayer.length > 0) {
       const killEntry = livePlayer.find(
         ({ u }) => u.def <= incomingAtk && u.shield === 0
       );
@@ -2541,6 +2686,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
       });
     }
 
+    const prevSlaBeforeAtk = state.sla;
     const cb = checkCircuitBreaker(
       {
         sla: nextSla,
@@ -2552,6 +2698,14 @@ export function advanceEnemyPhase(state: GameState): GameState {
         pendingBonusMana: nextBonusMana,
         actionTags: nextTags,
       },
+      events,
+      'ENEMY_ATTACK',
+      nextIdRef
+    );
+    const atkBreach = recordSlaBreachIfNeeded(
+      state,
+      prevSlaBeforeAtk,
+      cb.sla,
       events,
       'ENEMY_ATTACK',
       nextIdRef
@@ -2598,6 +2752,9 @@ export function advanceEnemyPhase(state: GameState): GameState {
       deck: cb.deck,
       hand: cb.hand,
       circuitBreakerTriggered: cb.circuitBreakerTriggered,
+      slaDamagedThisTurn: atkBreach.slaDamagedThisTurn,
+      slaCleanTurnsStreak: atkBreach.slaCleanTurnsStreak,
+      slaPenaltyPending: atkBreach.slaPenaltyPending,
       pendingBonusMana: cb.pendingBonusMana,
       board: nextPlayerBoard,
       boss: { ...state.boss, board: nextBossBoard },
@@ -2615,7 +2772,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
     const nextTurn = state.turn + 1;
     const cap = getEffectiveMaxManaCap(state);
     const nextMaxMana = Math.min(cap, state.maxMana + 1);
-    const nextMana = Math.min(12, nextMaxMana + state.pendingBonusMana);
+    const penalty = state.slaPenaltyPending ? -1 : 0;
     const drawn = drawCards(state.deck, state.hand, 1);
     const fat = applyFatigue(
       state.sla,
@@ -2628,6 +2785,43 @@ export function advanceEnemyPhase(state: GameState): GameState {
       hasRelic(state, 'pagerduty_alerts') ? 2 : 0
     );
 
+    // Check SLA breach from fatigue draw before evaluating clean-turn contract streak
+    const fatBreach = recordSlaBreachIfNeeded(
+      state,
+      state.sla,
+      fat.hp,
+      events,
+      'NEXT_TURN',
+      nextIdRef
+    );
+
+    // Dynamic 99.999% SLA Contract: 2 consecutive clean turns => +2 Budget & +1/+1 all!
+    let nextCleanStreak = fatBreach.slaCleanTurnsStreak;
+    let nextRewardsCount = state.slaContractRewardsCount;
+    let contractBonusMana = 0;
+    let contractBoardBuff = 0;
+    if (state.slaPledgeSigned && !fatBreach.slaDamagedThisTurn) {
+      nextCleanStreak += 1;
+      if (nextCleanStreak >= 2) {
+        nextCleanStreak = 0;
+        nextRewardsCount += 1;
+        contractBonusMana = 2;
+        contractBoardBuff = 1;
+        events.push({
+          id: `evt_${nextIdRef.value++}`,
+          phase: 'NEXT_TURN',
+          type: 'SLA_CONTRACT_REWARD',
+          targetId: 'PLAYER_SLA',
+          text: '✅ SLA 契約達標！+2 金幣、全體 +1/+1',
+        });
+      }
+    }
+
+    const nextMana = Math.max(
+      1,
+      Math.min(12, nextMaxMana + state.pendingBonusMana + penalty + contractBonusMana)
+    );
+
     // Daily Modifier: FLAKY_NETWORK forces a 1-turn Network Partition every 3 turns
     let forcedPartitionIdx = -1;
     if (
@@ -2636,7 +2830,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
     ) {
       let maxAtk = -1;
       state.board.forEach((u, i) => {
-        if (!u.isDying && u.atk > maxAtk) {
+        if (!u.isDying && u.templateId !== 'google_spanner' && u.atk > maxAtk) {
           maxAtk = u.atk;
           forcedPartitionIdx = i;
         }
@@ -2674,8 +2868,12 @@ export function advanceEnemyPhase(state: GameState): GameState {
               text: 'Combo! 增量護盾補回',
             });
           }
+          const buff = isPlayer ? contractBoardBuff : 0;
           return {
             ...u,
+            atk: u.atk + buff,
+            def: u.def + buff,
+            maxDef: u.maxDef + buff,
             silencedTurns: nextSilenced,
             canAttack: nextSilenced === 0,
             attacksLeft: nextSilenced === 0 ? 1 : 0,
@@ -2724,6 +2922,10 @@ export function advanceEnemyPhase(state: GameState): GameState {
       sla: cb.sla,
       fatigueCount: cb.fatigueCount,
       circuitBreakerTriggered: cb.circuitBreakerTriggered,
+      slaCleanTurnsStreak: nextCleanStreak,
+      slaDamagedThisTurn: false,
+      slaContractRewardsCount: nextRewardsCount,
+      slaPenaltyPending: false,
       resolutionStep: nextStep,
       maxMana: nextMaxMana,
       mana: nextMana,
@@ -2844,7 +3046,7 @@ export function advanceEndlessToNextWave(
 
   const turn1Mana =
     GAME_CONFIG.INITIAL_MANA + (relics.includes('aws_free_tier') ? 1 : 0);
-  const healedSla = Math.min(state.maxSla, state.sla + 25);
+  const healedSla = Math.min(state.maxSla, state.sla + GAME_CONFIG.ENDLESS_WAVE_HEAL);
   const avail = getAvailabilityInfo(nextWave);
 
   return {
@@ -2861,6 +3063,10 @@ export function advanceEndlessToNextWave(
     activeStrategies: [],
     slaPledgeSigned: false,
     slaPledgeBossBuffed: false,
+    slaCleanTurnsStreak: 0,
+    slaDamagedThisTurn: false,
+    slaContractRewardsCount: 0,
+    slaPenaltyPending: false,
     sla: healedSla,
     circuitBreakerTriggered: false,
     mana: turn1Mana,
