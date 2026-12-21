@@ -5,10 +5,19 @@ import {
   computeEffectiveSfxGain,
 } from '../utils/audioSettings';
 
+export const BGM_COMPRESSOR_CONFIG = {
+  threshold: -14,
+  knee: 12,
+  ratio: 4,
+  attack: 0.01,
+  release: 0.15,
+} as const;
+
 class AudioMixer {
   private ctx: AudioContext | null = null;
   private sfxGain: GainNode | null = null;
   private bgmGain: GainNode | null = null;
+  private bgmCompressor: DynamicsCompressorNode | null = null;
   private settings: AudioSettings = { ...DEFAULT_AUDIO_SETTINGS };
 
   public getSettings(): AudioSettings {
@@ -31,7 +40,20 @@ class AudioMixer {
 
       this.bgmGain = this.ctx.createGain();
       this.bgmGain.gain.value = computeEffectiveBgmGain(this.settings);
-      this.bgmGain.connect(this.ctx.destination);
+
+      if (typeof this.ctx.createDynamicsCompressor === 'function') {
+        const comp = this.ctx.createDynamicsCompressor();
+        comp.threshold.value = BGM_COMPRESSOR_CONFIG.threshold;
+        comp.knee.value = BGM_COMPRESSOR_CONFIG.knee;
+        comp.ratio.value = BGM_COMPRESSOR_CONFIG.ratio;
+        comp.attack.value = BGM_COMPRESSOR_CONFIG.attack;
+        comp.release.value = BGM_COMPRESSOR_CONFIG.release;
+        this.bgmCompressor = comp;
+        this.bgmGain.connect(comp);
+        comp.connect(this.ctx.destination);
+      } else {
+        this.bgmGain.connect(this.ctx.destination);
+      }
     }
     if (this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
@@ -47,6 +69,19 @@ class AudioMixer {
   public getBgmGain(): GainNode | null {
     this.ensureContext();
     return this.bgmGain;
+  }
+
+  public getBgmCompressor(): DynamicsCompressorNode | null {
+    this.ensureContext();
+    return this.bgmCompressor;
+  }
+
+  public resetForTests(): void {
+    this.ctx = null;
+    this.sfxGain = null;
+    this.bgmGain = null;
+    this.bgmCompressor = null;
+    this.settings = { ...DEFAULT_AUDIO_SETTINGS };
   }
 
   public applySettings(next: AudioSettings): void {

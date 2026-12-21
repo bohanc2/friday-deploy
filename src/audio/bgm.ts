@@ -11,6 +11,22 @@ type BaseTrackId = 'LOBBY' | 'COMBAT';
 export const BGM_FADE_OUT_SEC = 0.55;
 export const BGM_FADE_IN_SEC = 0.75;
 
+/**
+ * Per-mode target track gain calibration to normalize perceived RMS loudness:
+ * - LOBBY uses gentle sine pads + single triangle arp (low raw energy) -> boosted slightly.
+ * - COMBAT layers detuned saw strings + heroic brass + timpani/snare -> attenuated.
+ * - HIGH_TENSION adds 16th-note strings, extra kicks & 3-voice choir -> attenuated further.
+ */
+export const BGM_TRACK_TARGET_GAIN: Record<BgmMode, number> = {
+  LOBBY: 1.35,
+  COMBAT: 0.42,
+  HIGH_TENSION: 0.36,
+};
+
+export function getTrackTargetGain(mode: BgmMode): number {
+  return BGM_TRACK_TARGET_GAIN[mode];
+}
+
 // =========================================================================
 // TRACK 1: LOBBY / TITLE — 100 BPM Calm Bright Tech Exploration (C major)
 // Soft electric-piano pads + airy triangle arpeggios. ZERO hi-hats.
@@ -128,8 +144,19 @@ class BgmEngine {
     const prevBase = getBaseTrackForMode(prevMode);
     const nextBase = getBaseTrackForMode(nextMode);
 
-    // Same base track (COMBAT <-> HIGH_TENSION): seamlessly toggle choir & extra drums in-place!
-    if (prevBase === nextBase && this.activeTrack) return;
+    // Same base track (COMBAT <-> HIGH_TENSION): seamlessly toggle choir & extra drums in-place
+    // and smoothly compensate gain so perceived loudness stays balanced!
+    if (prevBase === nextBase && this.activeTrack) {
+      const ctx = audioMixer.ensureContext();
+      if (ctx) {
+        const now = ctx.currentTime;
+        const g = this.activeTrack.gainNode.gain;
+        g.cancelScheduledValues(now);
+        g.setValueAtTime(g.value, now);
+        g.setTargetAtTime(getTrackTargetGain(nextMode), now, 0.25);
+      }
+      return;
+    }
 
     this.transitionToTrack(nextBase);
   }
@@ -218,8 +245,9 @@ class BgmEngine {
 
     const gainNode = ctx.createGain();
     const now = ctx.currentTime;
+    const targetGain = getTrackTargetGain(this.mode);
     gainNode.gain.setValueAtTime(0, now);
-    gainNode.gain.linearRampToValueAtTime(1, now + BGM_FADE_IN_SEC);
+    gainNode.gain.linearRampToValueAtTime(targetGain, now + BGM_FADE_IN_SEC);
     gainNode.connect(masterBgm);
 
     const runner: ActiveTrackRunner = {
