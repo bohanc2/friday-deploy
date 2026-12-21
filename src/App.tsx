@@ -20,6 +20,7 @@ import { DeckPile } from './components/DeckPile';
 import { EndlessRewardModal } from './components/EndlessRewardModal';
 import { HistoryBar } from './components/HistoryBar';
 import { OnboardingTutorial } from './components/OnboardingTutorial';
+import { SettingsModal } from './components/SettingsModal';
 import { KeywordBadge } from './components/KeywordBadge';
 import { P0IncidentModal } from './components/P0IncidentModal';
 import { PhysicalCard } from './components/PhysicalCard';
@@ -116,6 +117,13 @@ import {
 import { ShopThemeId } from './data/shop';
 import { buildDailyShareReport } from './utils/shareReport';
 import {
+  DEFAULT_PLAYER_NAME,
+  PlayerSettings,
+  loadPlayerSettings,
+  resetAllGameProgress,
+  savePlayerSettings,
+} from './utils/settings';
+import {
   loadTutorialCompleted,
   setTutorialCompleted,
 } from './utils/tutorial';
@@ -187,6 +195,8 @@ function getElementCenter(el: HTMLElement | null | undefined): Point | null {
 
 export function App() {
   const [progress, setProgress] = useState<CampaignProgress>(() => loadProgress());
+  const [settings, setSettings] = useState<PlayerSettings>(() => loadPlayerSettings());
+  const [showSettings, setShowSettings] = useState(false);
   const [endlessProgress, setEndlessProgress] = useState<EndlessProgress>(() =>
     loadEndlessProgress()
   );
@@ -843,9 +853,40 @@ export function App() {
     setShowTutorial(false);
   };
 
+  const handleSavePlayerName = (rawName: string) => {
+    setSettings(savePlayerSettings({ playerName: rawName }));
+  };
+
+  const handleResetProgress = (keepPlayerName: boolean) => {
+    resetAllGameProgress({ keepPlayerName });
+    if (!keepPlayerName) {
+      setSettings({ playerName: DEFAULT_PLAYER_NAME });
+    }
+    setProgress(loadProgress());
+    setEndlessProgress(loadEndlessProgress());
+    setDailyProgress(loadDailyProgress());
+    setShop(loadShopState());
+    setUnlockedAchievements(loadUnlockedAchievements());
+    const freshSlots = loadDeckSlots();
+    setDeckSlots(freshSlots);
+    setActiveSlotId(freshSlots[0].id);
+    setDeckWarning(null);
+    setNewlyUnlockedCardNames([]);
+    setLastOutcomeDelta({ trophyChange: 0, earnedFiveNinesBadge: false, earnedSGradeBonus: false });
+    setSlaBannerText(null);
+    setStage2UnlockBanner(false);
+    setHotfixMode(false);
+    setShowTutorial(false);
+    setShowSettings(false);
+    setLobbyTab('BATTLE');
+    recordedOutcomeKeyRef.current = null;
+    setState(createInitialState(1));
+    setShowTitle(true);
+  };
+
   const handleCopyDailyReport = async () => {
     const dateStr = state.dailyChallenge?.dateStr ?? getTodayDateString();
-    const text = buildDailyShareReport(state, dateStr);
+    const text = buildDailyShareReport(state, dateStr, settings.playerName);
     try {
       await navigator.clipboard.writeText(text);
     } catch {
@@ -1005,6 +1046,7 @@ export function App() {
       <>
         <StageBriefing
           selectedStage={state.stage}
+          playerName={settings.playerName}
           progress={progress}
           endlessProgress={endlessProgress}
           dailyProgress={dailyProgress}
@@ -1029,7 +1071,16 @@ export function App() {
           onStartEndless={handleStartEndless}
           onStartDaily={handleStartDaily}
           onStartTutorial={handleOpenTutorial}
+          onOpenSettings={() => setShowSettings(true)}
         />
+        {showSettings && (
+          <SettingsModal
+            playerName={settings.playerName}
+            onSaveName={handleSavePlayerName}
+            onResetProgress={handleResetProgress}
+            onClose={() => setShowSettings(false)}
+          />
+        )}
         {activeToast && (
           <div className="achievement-toast" role="status">
             <div className="ach-toast-title">
@@ -1149,6 +1200,13 @@ export function App() {
             title="重看互動式新手教學"
           >
             ❓ 教學
+          </button>
+          <button
+            className="cr-btn icon-btn"
+            onClick={() => setShowSettings(true)}
+            title={`系統設定（${settings.playerName}）`}
+          >
+            ⚙️ 設定
           </button>
           <button
             className="cr-btn icon-btn"
@@ -2090,6 +2148,7 @@ export function App() {
       ) : state.phase === 'GAME_OVER' && state.result === 'DEFEAT' && state.slaPledgeSigned ? (
         <P0IncidentModal
           state={state}
+          playerName={settings.playerName}
           trophyLost={lastOutcomeDelta.trophyChange}
           onReturnMap={() => handleSelectStage(state.stage, 'STAGES')}
           onRetry={() => {
@@ -2164,7 +2223,7 @@ export function App() {
               {state.result === 'VICTORY' && state.mode === 'DAILY' && state.dailyChallenge && (
                 <div className="daily-share-box">
                   <pre className="daily-report-preview">
-                    {buildDailyShareReport(state, state.dailyChallenge.dateStr)}
+                    {buildDailyShareReport(state, state.dailyChallenge.dateStr, settings.playerName)}
                   </pre>
                   <button
                     className="cr-btn daily-copy-btn"
@@ -2216,6 +2275,14 @@ export function App() {
         <OnboardingTutorial
           onComplete={handleCloseTutorial}
           onSkip={handleCloseTutorial}
+        />
+      )}
+      {showSettings && (
+        <SettingsModal
+          playerName={settings.playerName}
+          onSaveName={handleSavePlayerName}
+          onResetProgress={handleResetProgress}
+          onClose={() => setShowSettings(false)}
         />
       )}
     </div>

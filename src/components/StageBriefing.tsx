@@ -32,6 +32,7 @@ type LobbyTab = 'BATTLE' | 'INTEL' | 'STAGES' | 'ENDLESS';
 
 interface Props {
   selectedStage: StageNumber;
+  playerName: string;
   progress: CampaignProgress;
   endlessProgress: EndlessProgress;
   dailyProgress: DailyProgress;
@@ -56,10 +57,12 @@ interface Props {
   onStartEndless: () => void;
   onStartDaily: () => void;
   onStartTutorial: () => void;
+  onOpenSettings: () => void;
 }
 
 export const StageBriefing: React.FC<Props> = ({
   selectedStage,
+  playerName,
   progress,
   endlessProgress,
   dailyProgress,
@@ -84,6 +87,7 @@ export const StageBriefing: React.FC<Props> = ({
   onStartEndless,
   onStartDaily,
   onStartTutorial,
+  onOpenSettings,
 }) => {
   const [tab, setTab] = useState<LobbyTab>(initialTab);
   const [blueprintStage, setBlueprintStage] = useState<StageNumber | null>(null);
@@ -201,6 +205,13 @@ export const StageBriefing: React.FC<Props> = ({
               title="重看互動式新手教學"
             >
               <span>❓ 教學</span>
+            </button>
+            <button
+              className="cr-btn lobby-ach-btn"
+              onClick={onOpenSettings}
+              title={`設定（目前玩家：${playerName}）`}
+            >
+              <span>⚙️ {playerName}</span>
             </button>
           </div>
         </header>

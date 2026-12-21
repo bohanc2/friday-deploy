@@ -55,7 +55,8 @@ export function determineDailyTitle(state: GameState): string {
 
 export function buildDailyShareReport(
   state: GameState,
-  dateStr: string
+  dateStr: string,
+  playerName?: string
 ): string {
   const nodes = state.matchStats.bestChainNames;
   const chainLine =
@@ -70,12 +71,14 @@ export function buildDailyShareReport(
 
   const title = determineDailyTitle(state);
   const gradeReport = evaluateArchitectureGrade(state);
-  return [
+  const lines = [
     `🔥 Friday Deploy Daily #${dateStr}`,
+    ...(playerName ? [`👨‍💻 值班工程師：${playerName}`] : []),
     `📊 SLA: ${state.sla}/${state.maxSla} | 💰 總花費: $${state.matchStats.totalBudgetSpent} | ⏱️ ${state.turn} 回合解決`,
     `🏗️ 核心架構鏈：${chainLine}`,
     `🏅 評級：${gradeReport.grade} (${gradeReport.totalScore}分)`,
     `🏆 稱號：${title}`,
     '🔗 https://bohanc2.github.io/friday-deploy/',
-  ].join('\n');
+  ];
+  return lines.join('\n');
 }

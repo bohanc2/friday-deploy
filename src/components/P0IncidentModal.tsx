@@ -4,6 +4,7 @@ import { GameState } from '../types/game';
 
 interface Props {
   state: GameState;
+  playerName: string;
   trophyLost: number;
   onReturnMap: () => void;
   onRetry: () => void;
@@ -29,6 +30,7 @@ function getIncidentCause(state: GameState): string {
 
 export const P0IncidentModal: React.FC<Props> = ({
   state,
+  playerName,
   trophyLost,
   onReturnMap,
   onRetry,
@@ -79,7 +81,7 @@ export const P0IncidentModal: React.FC<Props> = ({
         </div>
 
         <div className="p0-sign-note">
-          備註：由於您於第 3 回合後自信簽下五個九並放棄熔斷保護，值班工程師與咖啡機已提出聯合抗議。
+          簽署負責人：<strong>{playerName}</strong> ｜ 備註：由於您於第 3 回合後自信簽下五個九並放棄熔斷保護，值班團隊與咖啡機已提出聯合抗議。
         </div>
 
         <div className="review-actions">
