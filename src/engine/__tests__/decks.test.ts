@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { PLAYER_CARD_CATALOG } from '../../data/cards';
-import { GAME_CONFIG } from '../../types/game';
+import {
+  BOSS_CARD_CATALOG,
+  PLAYER_CARD_CATALOG,
+  PLAYER_DECK_BY_STAGE,
+  getCardsUnlockedAtStage,
+  getUnlockedPlayerCards,
+} from '../../data/cards';
+import { BRAND_SLUGS, CARD_VISUAL_KEYS } from '../../components/CardArt';
+import { GAME_CONFIG, StageNumber } from '../../types/game';
 import {
   addCardToDeck,
   canAddCardToDeck,
@@ -11,7 +18,7 @@ import {
   removeCardFromDeck,
   validateDeck,
 } from '../../utils/decks';
-import { createInitialState } from '../combatEngine';
+import { createInitialState, playCard } from '../combatEngine';
 
 describe('20-Card Custom Deck Builder Rules', () => {
   it('enforces exact 20-card deck size and max 3 copies per card', () => {
@@ -92,5 +99,110 @@ describe('20-Card Custom Deck Builder Rules', () => {
     expect(slots.length).toBe(3);
     expect(validateDeck(slots[0].cards).valid).toBe(true);
     expect(Object.keys(PLAYER_CARD_CATALOG).length).toBeGreaterThanOrEqual(35);
+  });
+
+  it('unlocks at least 9 distinct cards at Stage 1 and enforces chapter progression locks', () => {
+    const stage1Cards = getUnlockedPlayerCards(1);
+    expect(stage1Cards.length).toBeGreaterThanOrEqual(9);
+    // Max possible deck size with Stage 1 cards must be >= 20
+    expect(stage1Cards.length * GAME_CONFIG.MAX_COPIES_PER_CARD).toBeGreaterThanOrEqual(
+      GAME_CONFIG.DECK_SIZE
+    );
+
+    // Every stage has valid unlockStage (1..16) and recommended decks only use unlocked cards
+    for (let s = 1; s <= 16; s++) {
+      const stage = s as StageNumber;
+      const unlockedHere = getCardsUnlockedAtStage(stage);
+      expect(unlockedHere.length, `Stage ${s} should unlock at least 1 card`).toBeGreaterThanOrEqual(1);
+      for (const id of PLAYER_DECK_BY_STAGE[stage]) {
+        const card = PLAYER_CARD_CATALOG[id];
+        expect(
+          (card.unlockStage ?? 1) <= stage,
+          `Stage ${s} deck uses locked card ${id} (unlockStage=${card.unlockStage})`
+        ).toBe(true);
+      }
+    }
+
+    // Cannot add a Stage 4 card (token_bucket) while unlockedStage === 1
+    expect(canAddCardToDeck([], 'token_bucket', 1)).toBe(false);
+    expect(addCardToDeck([], 'token_bucket', 1)).toEqual([]);
+    // Can add once Stage 4 is unlocked
+    expect(canAddCardToDeck([], 'token_bucket', 4)).toBe(true);
+    expect(addCardToDeck([], 'token_bucket', 4)).toEqual(['token_bucket']);
+  });
+
+  it('guarantees strictly unique icons and brand logos across all player and boss cards', () => {
+    const allCards = [
+      ...Object.values(PLAYER_CARD_CATALOG),
+      ...Object.values(BOSS_CARD_CATALOG),
+    ];
+    const seenKeys = new Set<string>();
+    for (const card of allCards) {
+      const key = CARD_VISUAL_KEYS[card.templateId];
+      expect(key, `Missing CARD_VISUAL_KEYS entry for ${card.templateId}`).toBeDefined();
+      expect(
+        seenKeys.has(key),
+        `Duplicate icon key "${key}" detected on ${card.templateId}`
+      ).toBe(false);
+      seenKeys.add(key);
+    }
+
+    // Ensure every real product brand slug is also strictly unique
+    const slugs = Object.values(BRAND_SLUGS);
+    expect(new Set(slugs).size).toBe(slugs.length);
+  });
+
+  it('marks all algorithms and protocols as Strategy SPELL cards and records them in activeStrategies', () => {
+    const mustBeSpells = [
+      'fixed_window',
+      'token_bucket',
+      'leaking_bucket',
+      'sliding_window_log',
+      'bloom_filter',
+      'consistent_hashing',
+      'virtual_nodes',
+      'quorum_consensus',
+      'gossip_protocol',
+      'merkle_tree',
+      'hinted_handoff',
+      'uuid_v4',
+      'snowflake_id',
+      'base62_encoder',
+      'heartbeat_mgr',
+      'fanout_write',
+      'fanout_read',
+      'delta_sync',
+      'backpressure',
+      'trie_tree',
+      'abr_hls',
+      'qps_calculator',
+      'api_contract',
+      'k8s_hpa',
+    ];
+    for (const id of mustBeSpells) {
+      const card = PLAYER_CARD_CATALOG[id];
+      expect(card.kind, `${id} must be SPELL (Strategy)`).toBe('SPELL');
+      expect(card.atk).toBe(0);
+      expect(card.def).toBe(0);
+      expect(card.spellEffect).toBeDefined();
+    }
+
+    // All ALGO category cards must be Strategy spells
+    for (const card of Object.values(PLAYER_CARD_CATALOG)) {
+      if (card.category === 'ALGO') {
+        expect(card.kind, `ALGO card ${card.templateId} must be SPELL`).toBe('SPELL');
+      }
+    }
+
+    // Casting a Strategy card activates it in state.activeStrategies for combos
+    let state = createInitialState(5, 42, true);
+    state = {
+      ...state,
+      mana: 10,
+      hand: [{ ...PLAYER_CARD_CATALOG.consistent_hashing, instanceId: 'ch_1' }],
+    };
+    state = playCard(state, 'ch_1');
+    expect(state.board.length).toBe(0);
+    expect(state.activeStrategies).toContain('consistent_hashing');
   });
 });

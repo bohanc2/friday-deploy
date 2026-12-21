@@ -168,6 +168,7 @@ export const StageBriefing: React.FC<Props> = ({
           {tab === 'INTEL' && (
             <DeckBuilderPanel
               selectedStage={selectedStage}
+              unlockedStage={progress.unlockedStage}
               slots={deckSlots}
               activeSlotId={activeSlotId}
               onSelectSlot={onSelectSlot}

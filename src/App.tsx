@@ -63,6 +63,7 @@ import {
   loadUnlockedAchievements,
   mergeUnlockedAchievements,
 } from './utils/achievements';
+import { getCardsUnlockedAtStage } from './data/cards';
 import {
   CampaignProgress,
   loadProgress,
@@ -145,6 +146,7 @@ export function App() {
   const [deckSlots, setDeckSlots] = useState<CustomDeckSlot[]>(() => loadDeckSlots());
   const [activeSlotId, setActiveSlotId] = useState<DeckSlotId>('slot1');
   const [deckWarning, setDeckWarning] = useState<string | null>(null);
+  const [newlyUnlockedCardNames, setNewlyUnlockedCardNames] = useState<string[]>([]);
   const [state, setState] = useState<GameState>(() =>
     createInitialState(loadProgress().unlockedStage)
   );
@@ -463,7 +465,16 @@ export function App() {
     if (state.phase === 'PLAYER_TURN' || state.phase === 'GAME_OVER') {
       if (state.result === 'VICTORY') {
         sfx.playVictory();
-        setProgress((prev) => markStageCleared(prev, state.stage));
+        setProgress((prev) => {
+          const updated = markStageCleared(prev, state.stage);
+          if (updated.unlockedStage > prev.unlockedStage) {
+            const freshCards = getCardsUnlockedAtStage(updated.unlockedStage).map(
+              (c) => c.name
+            );
+            setNewlyUnlockedCardNames(freshCards);
+          }
+          return updated;
+        });
       }
       if (state.result === 'DEFEAT') sfx.playDefeat();
       return;
@@ -560,7 +571,9 @@ export function App() {
   };
 
   const handleAddCard = (templateId: string) => {
-    updateActiveSlotCards((cards) => addCardToDeck(cards, templateId));
+    updateActiveSlotCards((cards) =>
+      addCardToDeck(cards, templateId, progress.unlockedStage)
+    );
   };
 
   const handleRemoveCard = (templateId: string) => {
@@ -583,6 +596,7 @@ export function App() {
     setHoveredHandIdx(null);
     setBossBubbleText(null);
     setIsPlayerAttacking(false);
+    setNewlyUnlockedCardNames([]);
     setLobbyTab(tab);
     tauntIdxRef.current = 0;
     const validCustom = validateDeck(activeDeck).valid ? activeDeck : undefined;
@@ -597,6 +611,7 @@ export function App() {
       return;
     }
     setDeckWarning(null);
+    setNewlyUnlockedCardNames([]);
     setState((prev) =>
       openSpecSelect(createInitialState(prev.stage, Date.now(), false, activeDeck))
     );
@@ -772,8 +787,8 @@ export function App() {
               ? '⚠️ CP 分區鎖定：本回合無法出牌'
               : state.phase === 'PLAYER_TURN'
                 ? state.selectedAttackerId
-                  ? '點敵方隨從或 Boss（右鍵取消）'
-                  : '點綠框隨從攻擊目標'
+                  ? '點敵方節點或 Boss（右鍵取消）'
+                  : '點綠框節點攻擊目標'
                 : state.phase === 'ENEMY_PLAY_REVEAL'
                   ? '對手出牌中...'
                   : '對手行動中...'}
@@ -1483,6 +1498,11 @@ export function App() {
               {state.result === 'VICTORY' ? ' · 已解鎖章節架構藍圖！' : ''}
             </div>
             <div className="review-summary">{generatePostBattleReview(state)}</div>
+            {state.result === 'VICTORY' && newlyUnlockedCardNames.length > 0 && (
+              <div className="unlock-cards-banner">
+                🎉 解鎖新卡牌：{newlyUnlockedCardNames.join('、')}
+              </div>
+            )}
             <div className="review-actions">
               <button
                 className="cr-btn restart-btn"

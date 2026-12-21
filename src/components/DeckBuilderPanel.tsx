@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Coins,
+  Lock,
   Minus,
   Plus,
   RotateCw,
@@ -44,6 +45,7 @@ const CURVE_LABELS = ['1', '2', '3', '4', '5', '6+'];
 
 interface Props {
   selectedStage: StageNumber;
+  unlockedStage: StageNumber;
   slots: CustomDeckSlot[];
   activeSlotId: DeckSlotId;
   onSelectSlot: (slotId: DeckSlotId) => void;
@@ -77,6 +79,7 @@ function groupCards(
 
 export const DeckBuilderPanel: React.FC<Props> = ({
   selectedStage,
+  unlockedStage,
   slots,
   activeSlotId,
   onSelectSlot,
@@ -203,7 +206,7 @@ export const DeckBuilderPanel: React.FC<Props> = ({
                               <Shield size={11} color="#16a34a" /> {card.def}
                             </span>
                           ) : (
-                            <span className="intel-spell-pill">法術</span>
+                            <span className="intel-spell-pill">策略</span>
                           )}
                           <RotateCw size={10} color="#64748b" />
                         </div>
@@ -227,13 +230,20 @@ export const DeckBuilderPanel: React.FC<Props> = ({
                 );
               })
             : filteredCollection.map((card) => {
+                const reqStage = card.unlockStage ?? 1;
+                const isLocked = reqStage > unlockedStage;
                 const copies = countCopies(deckCards, card.templateId);
-                const addable = canAddCardToDeck(deckCards, card.templateId);
+                const addable =
+                  !isLocked &&
+                  canAddCardToDeck(deckCards, card.templateId, unlockedStage);
                 const isFlipped = Boolean(flippedIds[card.templateId]);
                 const kb = getCardKnowledge(card.templateId);
 
                 return (
-                  <div key={card.templateId} className="db-card-item">
+                  <div
+                    key={card.templateId}
+                    className={`db-card-item ${isLocked ? 'is-locked' : ''}`}
+                  >
                     <div
                       className={`flip-card-scene ${isFlipped ? 'is-flipped' : ''}`}
                       onClick={() => toggleFlip(card.templateId)}
@@ -247,10 +257,16 @@ export const DeckBuilderPanel: React.FC<Props> = ({
                           <div className="intel-card-info">
                             <div className="intel-card-head">
                               <span className="intel-card-name">{card.name}</span>
-                              {copies > 0 && (
-                                <span className="intel-copy-count">
-                                  {copies}/{GAME_CONFIG.MAX_COPIES_PER_CARD}
+                              {isLocked ? (
+                                <span className="db-lock-chip">
+                                  <Lock size={10} /> 解鎖 Ch. {reqStage} 取得
                                 </span>
+                              ) : (
+                                copies > 0 && (
+                                  <span className="intel-copy-count">
+                                    {copies}/{GAME_CONFIG.MAX_COPIES_PER_CARD}
+                                  </span>
+                                )
                               )}
                               {card.keyword && <KeywordBadge keyword={card.keyword} />}
                             </div>
@@ -266,7 +282,7 @@ export const DeckBuilderPanel: React.FC<Props> = ({
                                 <Shield size={11} color="#16a34a" /> {card.def}
                               </span>
                             ) : (
-                              <span className="intel-spell-pill">法術</span>
+                              <span className="intel-spell-pill">策略</span>
                             )}
                             <RotateCw size={10} color="#64748b" />
                           </div>
@@ -294,16 +310,22 @@ export const DeckBuilderPanel: React.FC<Props> = ({
                       disabled={!addable}
                       onClick={() => onAddCard(card.templateId)}
                       title={
-                        deckCards.length >= GAME_CONFIG.DECK_SIZE
-                          ? '牌組已滿 20 張'
-                          : copies >= GAME_CONFIG.MAX_COPIES_PER_CARD
-                            ? '同名卡上限 3 張'
-                            : '加入牌組'
+                        isLocked
+                          ? `需先解鎖 Ch. ${reqStage}`
+                          : deckCards.length >= GAME_CONFIG.DECK_SIZE
+                            ? '牌組已滿 20 張'
+                            : copies >= GAME_CONFIG.MAX_COPIES_PER_CARD
+                              ? '同名卡上限 3 張'
+                              : '加入牌組'
                       }
                     >
-                      <Plus size={14} />
+                      {isLocked ? <Lock size={13} /> : <Plus size={14} />}
                       <span>
-                        {copies >= GAME_CONFIG.MAX_COPIES_PER_CARD ? '已滿' : '加入'}
+                        {isLocked
+                          ? `Ch.${reqStage}`
+                          : copies >= GAME_CONFIG.MAX_COPIES_PER_CARD
+                            ? '已滿'
+                            : '加入'}
                       </span>
                     </button>
                   </div>

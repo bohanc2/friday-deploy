@@ -65,15 +65,25 @@ export function countCopies(cards: string[], templateId: string): number {
   return c;
 }
 
-export function canAddCardToDeck(cards: string[], templateId: string): boolean {
-  if (!PLAYER_CARD_CATALOG[templateId]) return false;
+export function canAddCardToDeck(
+  cards: string[],
+  templateId: string,
+  maxUnlockedStage: StageNumber = 16
+): boolean {
+  const def = PLAYER_CARD_CATALOG[templateId];
+  if (!def) return false;
+  if ((def.unlockStage ?? 1) > maxUnlockedStage) return false;
   if (cards.length >= GAME_CONFIG.DECK_SIZE) return false;
   if (countCopies(cards, templateId) >= GAME_CONFIG.MAX_COPIES_PER_CARD) return false;
   return true;
 }
 
-export function addCardToDeck(cards: string[], templateId: string): string[] {
-  if (!canAddCardToDeck(cards, templateId)) return cards;
+export function addCardToDeck(
+  cards: string[],
+  templateId: string,
+  maxUnlockedStage: StageNumber = 16
+): string[] {
+  if (!canAddCardToDeck(cards, templateId, maxUnlockedStage)) return cards;
   return [...cards, templateId];
 }
 
