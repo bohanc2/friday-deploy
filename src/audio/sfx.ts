@@ -178,6 +178,21 @@ class SfxEngine {
     });
   }
 
+  /** Distinct tactile audio cue for each of the 3 Deck Archetype Resonances */
+  playArchetypeResonance(archetype: 'ZERO_DB' | 'EVENT_DRIVEN' | 'RESILIENCE') {
+    if (archetype === 'ZERO_DB') {
+      this.playTone(987.77, 1318.5, 0.14, 'sine', 0.14);
+      setTimeout(() => this.playTone(1318.5, 1567.98, 0.18, 'triangle', 0.1), 55);
+    } else if (archetype === 'EVENT_DRIVEN') {
+      this.playTone(392, 783.99, 0.11, 'sawtooth', 0.11);
+      setTimeout(() => this.playTone(587.33, 1174.66, 0.14, 'triangle', 0.14), 50);
+    } else {
+      [523.25, 659.25, 783.99, 987.77].forEach((f, idx) => {
+        setTimeout(() => this.playTone(f, f * 1.02, 0.16, 'triangle', 0.11), idx * 45);
+      });
+    }
+  }
+
   playDefeat() {
     [330, 277.18, 220].forEach((f, idx) => {
       setTimeout(() => this.playTone(f, f * 0.85, 0.28, 'sawtooth', 0.12), idx * 140);

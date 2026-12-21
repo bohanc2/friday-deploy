@@ -146,12 +146,51 @@ export interface SpellEffect {
   secondaryValue?: number;
 }
 
+export type DeckArchetype = 'ZERO_DB' | 'EVENT_DRIVEN' | 'RESILIENCE';
+
+export interface DeckArchetypeMeta {
+  id: DeckArchetype;
+  name: string;
+  shortLabel: string;
+  icon: string;
+  color: string;
+  bonusText: string;
+}
+
+export const DECK_ARCHETYPE_META: Record<DeckArchetype, DeckArchetypeMeta> = {
+  ZERO_DB: {
+    id: 'ZERO_DB',
+    name: '邊緣快取流',
+    shortLabel: '邊緣快取',
+    icon: '🟦',
+    color: '#38bdf8',
+    bonusText: '場上 ≥2 帶盾邊緣快取節點：敵方每回合首攻傷害 -2',
+  },
+  EVENT_DRIVEN: {
+    id: 'EVENT_DRIVEN',
+    name: '非同步削峰流',
+    shortLabel: '非同步削峰',
+    icon: '🟨',
+    color: '#f59e0b',
+    bonusText: '單回合打出第 3 張牌：抽 1 張並造成 2 穿透傷（每回合 1 次）',
+  },
+  RESILIENCE: {
+    id: 'RESILIENCE',
+    name: '高可用多活流',
+    shortLabel: '高可用多活',
+    icon: '🟩',
+    color: '#10b981',
+    bonusText: '場上 ≥2 多活節點：SLA 受傷未死回 2 SLA 且全體 +1 ATK（每回合上限 2 次）',
+  },
+};
+
 export interface CardDef {
   templateId: string;
   name: string;
   kind: CardKind;
   faction: CardFaction;
   category?: CardCategory;
+  archetype?: DeckArchetype;
   cost: number;
   atk: number;
   def: number;
@@ -338,6 +377,7 @@ export type CombatEventType =
   | 'SLA_PLEDGE_SIGNED'
   | 'SLA_CONTRACT_REWARD'
   | 'SLA_CONTRACT_PENALTY'
+  | 'ARCHETYPE_RESONANCE'
   | 'INVALID_TARGET'
   | 'SCREEN_SHAKE';
 
@@ -602,6 +642,18 @@ export interface GameState {
   pendingEnemyPlayCardId: string | null;
   pendingEvents: CombatEvent[];
   actionTags: BattleActionTag[];
+  /** Current live archetype resonance active on board/deck */
+  activeArchetype: DeckArchetype | null;
+  /** Number of cards played by the player in the current turn */
+  cardsPlayedThisTurn: number;
+  /** True once ZERO_DB首攻減傷(-2) has triggered during the current enemy turn */
+  zeroDbMitigatedThisTurn: boolean;
+  /** True once EVENT_DRIVEN 3-card surge triggered this player turn */
+  eventDrivenTriggeredThisTurn: boolean;
+  /** Number of RESILIENCE self-heal triggers fired this turn (max 2) */
+  resilienceTriggersThisTurn: number;
+  /** True if player's deck or board contains at least one EVENT_DRIVEN card */
+  hasEventDrivenCard: boolean;
   /** Per-match telemetry for evaluating Hidden Achievements */
   matchStats: MatchStats;
   /** Turn-by-turn combat history rendered in the left HistoryBar */
