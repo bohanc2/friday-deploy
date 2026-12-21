@@ -1,4 +1,5 @@
 import { GameState } from '../types/game';
+import { evaluateArchitectureGrade } from '../engine/gradeEvaluator';
 
 const TIER_EMOJI: Record<number, string> = {
   1: '🟦',
@@ -68,10 +69,12 @@ export function buildDailyShareReport(
       : '單機硬扛流';
 
   const title = determineDailyTitle(state);
+  const gradeReport = evaluateArchitectureGrade(state);
   return [
     `🔥 Friday Deploy Daily #${dateStr}`,
     `📊 SLA: ${state.sla}/${state.maxSla} | 💰 總花費: $${state.matchStats.totalBudgetSpent} | ⏱️ ${state.turn} 回合解決`,
     `🏗️ 核心架構鏈：${chainLine}`,
+    `🏅 評級：${gradeReport.grade} (${gradeReport.totalScore}分)`,
     `🏆 稱號：${title}`,
     '🔗 https://bohanc2.github.io/friday-deploy/',
   ].join('\n');

@@ -673,6 +673,7 @@ export function createInitialState(
     mode: 'CAMPAIGN',
     stage,
     screen: skipBriefing ? 'COMBAT' : 'BRIEFING',
+    archChainEnabled: true,
     endlessRun: null,
     dailyChallenge: null,
     turn: 1,
@@ -741,6 +742,7 @@ export function createInitialState(
       survivedThunderingHerd: false,
       blockedEdgeSpikeDualLimit: false,
       totalBudgetSpent: 0,
+      maxChainLength: 0,
       bestChainNames: [],
     },
     battleLog: [],
@@ -952,6 +954,7 @@ export function playCard(state: GameState, cardInstanceId: string): GameState {
         ...state.matchStats,
         maxPlayerBoardCount: Math.max(state.matchStats.maxPlayerBoardCount, curLiveCount),
         hadMemcacheTriad: hadTriad,
+        maxChainLength: Math.max(state.matchStats.maxChainLength, curChain.length),
         bestChainNames: nextBestChain,
       },
     };
@@ -1506,7 +1509,7 @@ function getBossChainArmorReduction(
   defender: BoardUnit | 'BOSS',
   inChain: boolean
 ): number {
-  if (!state || inChain || defender === 'BOSS') return 0;
+  if (!state || state.archChainEnabled === false || inChain || defender === 'BOSS') return 0;
   if (defender.maxDef < 5) return 0;
   if (
     state.mode === 'DAILY' ||
@@ -1530,9 +1533,10 @@ export function previewCombat(
   playerBoard?: BoardUnit[],
   state?: GameState
 ): CombatPreview {
-  const chainInfo = playerBoard
-    ? getUnitChainAttackInfo(playerBoard, attacker)
-    : { damage: attacker.atk, multiplier: 1.0, inChain: false };
+  const chainInfo =
+    playerBoard && state?.archChainEnabled !== false
+      ? getUnitChainAttackInfo(playerBoard, attacker)
+      : { damage: attacker.atk, multiplier: 1.0, inChain: false };
   const armorReduce = getBossChainArmorReduction(state, defender, chainInfo.inChain);
   const finalDmg = Math.max(1, chainInfo.damage - armorReduce);
 
@@ -1600,7 +1604,10 @@ export function executeUnitAttack(
 
   const attackerIdx = state.board.findIndex((u) => u.instanceId === attackerId);
   const attacker = state.board[attackerIdx];
-  const chainInfo = getUnitChainAttackInfo(state.board, attacker);
+  const chainInfo =
+    state.archChainEnabled !== false
+      ? getUnitChainAttackInfo(state.board, attacker)
+      : { damage: attacker.atk, multiplier: 1.0, inChain: false };
   const scaledAtk = chainInfo.damage;
   const chainTag =
     chainInfo.multiplier > 1 ? ` (架構鏈 ×${chainInfo.multiplier.toFixed(1)})` : '';
