@@ -278,7 +278,18 @@ describe('50 SLA Rebalance, Dynamic SLA Contract & Trophy Lab Shop', () => {
     expect(afterDebt.sla).toBe(40);
 
     // eBPF / Cilium strips ATK buffs AND ignores shield to deal 4 piercing damage (5 -> 1)
-    const beforeDispel = { ...s, sla: 40, mana: 10, phase: 'PLAYER_TURN' as const };
+    const beforeDispel = {
+      ...s,
+      sla: 40,
+      mana: 10,
+      phase: 'PLAYER_TURN' as const,
+      hasEventDrivenCard: false,
+      cardsPlayedThisTurn: 0,
+      boss: {
+        ...s.boss,
+        board: [{ ...s.boss.board[0], atk: 6, def: 5, maxDef: 5, shield: 1, maxShield: 1 }],
+      },
+    };
     const afterEbpf = playCard(beforeDispel, 'eb_1');
     expect(afterEbpf.boss.board[0].atk).toBe(3); // stripped back to baseAtk
     expect(afterEbpf.boss.board[0].shield).toBe(0);
