@@ -14,6 +14,7 @@ import {
 import { BOSS_CATALOG } from '../data/bosses';
 import { BOSS_CARD_CATALOG, PLAYER_CARD_CATALOG } from '../data/cards';
 import { getCardKnowledge, SYNERGY_DEFS } from '../data/learning';
+import { getArchTierBadge } from '../engine/architectureChain';
 import {
   CARD_CATEGORY_LABELS,
   CardCategory,
@@ -257,6 +258,12 @@ export const DeckBuilderPanel: React.FC<Props> = ({
                           <div className="intel-card-info">
                             <div className="intel-card-head">
                               <span className="intel-card-name">{card.name}</span>
+                              {card.kind === 'MINION' && (() => {
+                                const tb = getArchTierBadge(card.templateId);
+                                return tb ? (
+                                  <span className="intel-tier-chip">{tb.label}</span>
+                                ) : null;
+                              })()}
                               {isLocked ? (
                                 <span className="db-lock-chip">
                                   <Lock size={10} /> 解鎖 Ch. {reqStage} 取得

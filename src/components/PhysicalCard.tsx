@@ -1,6 +1,7 @@
 import React from 'react';
 import { Shield, Sparkles, Swords } from 'lucide-react';
 import { CardInstance } from '../types/game';
+import { getArchTierBadge } from '../engine/architectureChain';
 import { CardArt } from './CardArt';
 import { KeywordBadge } from './KeywordBadge';
 
@@ -35,6 +36,10 @@ export const PhysicalCard: React.FC<Props> = ({
   onMouseLeave,
 }) => {
   const rarity = getCardRarityClass(card);
+  const tierBadge =
+    card.faction === 'PLAYER' && card.kind === 'MINION'
+      ? getArchTierBadge(card.templateId)
+      : null;
 
   return (
     <div
@@ -52,6 +57,13 @@ export const PhysicalCard: React.FC<Props> = ({
       <div className="budget-coin-gem">
         <span className="budget-coin-text">{card.cost}</span>
       </div>
+
+      {/* Top-Right Architecture Chain Tier Badge (Node cards only) */}
+      {tierBadge && (
+        <div className="card-tier-badge" title="架構鏈層級（由左至右遞增串接）">
+          {tierBadge.label}
+        </div>
+      )}
 
       {/* Top Name Banner */}
       <div className="phys-name">{card.name}</div>

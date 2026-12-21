@@ -29,7 +29,9 @@ import { TitleScreen } from './components/TitleScreen';
 import {
   ARCH_TIERS,
   computeArchitectureChain,
+  getArchTierBadge,
   getStepMultiplierLabel,
+  getUnitArchTier,
   getUnitChainAttackInfo,
 } from './engine/architectureChain';
 import {
@@ -1288,19 +1290,26 @@ export function App() {
 
           <div className="arena-river" />
 
-          {/* Minimal Live Architecture Chain Indicator (Balatro Style) */}
+          {/* Minimal Live Architecture Chain Indicator (lights up even on 1 card!) */}
           <div className={`arch-chain-bar ${activeChain.isComplete ? 'complete' : ''}`}>
             <span className="arch-chain-title">架構鏈</span>
             <div className="arch-chain-dots">
               {ARCH_TIERS.map((t, idx) => {
-                const lit = activeChain.tiers.includes(t.tier);
+                const inChain = activeChain.tiers.includes(t.tier);
+                const onBoard = state.board.some(
+                  (u) => !u.isDying && getUnitArchTier(u.templateId) === t.tier
+                );
                 return (
                   <span key={t.tier} className="arch-chain-step">
-                    <span className={`arch-tier-pill ${lit ? 'lit' : ''}`}>
-                      {t.shortLabel}
+                    <span
+                      className={`arch-tier-pill ${
+                        inChain ? 'lit' : onBoard ? 'present' : ''
+                      }`}
+                    >
+                      T{t.tier} {t.shortLabel}
                     </span>
                     {idx < ARCH_TIERS.length - 1 && (
-                      <span className={`arch-tier-arrow ${lit ? 'lit' : ''}`}>→</span>
+                      <span className={`arch-tier-arrow ${inChain ? 'lit' : ''}`}>→</span>
                     )}
                   </span>
                 );
@@ -1308,14 +1317,20 @@ export function App() {
             </div>
             <span
               className={`arch-chain-mult ${
-                activeChain.length >= 2 ? 'active' : ''
+                activeChain.length >= 2
+                  ? 'active'
+                  : activeChain.length === 1
+                    ? 'single'
+                    : ''
               } ${activeChain.isComplete ? 'complete' : ''}`}
             >
               {activeChain.length >= 5
                 ? '5連 ×2.5 完整架構!'
                 : activeChain.length >= 2
                   ? `${activeChain.length}連 ×${activeChain.multiplier.toFixed(1)}`
-                  : '待串接'}
+                  : activeChain.length === 1
+                    ? `T${activeChain.tiers[0]} ${ARCH_TIERS[activeChain.tiers[0] - 1].shortLabel} ×1.0`
+                    : '由左至右遞增串接'}
             </span>
           </div>
 
@@ -1325,10 +1340,12 @@ export function App() {
               if (!unit) {
                 return (
                   <div key={`p_empty_${idx}`} className="pedestal-empty">
-                    部署位 {idx + 1}
+                    <span>部署位 {idx + 1}</span>
+                    {idx === 0 && <small className="pedestal-hint">左→右遞增串接</small>}
                   </div>
                 );
               }
+              const unitTierBadge = getArchTierBadge(unit.templateId);
               const ready =
                 state.phase === 'PLAYER_TURN' &&
                 !unit.isDying &&
@@ -1413,6 +1430,18 @@ export function App() {
                     <div className="token-kw-corner">
                       <KeywordBadge keyword={unit.keyword} />
                     </div>
+                  )}
+
+                  {unitTierBadge && (
+                    <span
+                      className={`token-tier-badge ${
+                        activeChain.unitIds.includes(unit.instanceId) && activeChain.length >= 2
+                          ? 'in-chain'
+                          : ''
+                      }`}
+                    >
+                      {unitTierBadge.label}
+                    </span>
                   )}
 
                   {unit.silencedTurns > 0 ? (

@@ -71,6 +71,20 @@ export function getUnitArchTier(templateId: string): ArchTier | null {
   return TEMPLATE_ARCH_TIER[templateId] ?? null;
 }
 
+export function getArchTierBadge(
+  templateId: string
+): { tier: ArchTier; label: string; shortLabel: string } | null {
+  const tier = getUnitArchTier(templateId);
+  if (tier === null) return null;
+  const meta = ARCH_TIERS.find((t) => t.tier === tier);
+  if (!meta) return null;
+  return {
+    tier,
+    shortLabel: meta.shortLabel,
+    label: `T${tier} ${meta.shortLabel}`,
+  };
+}
+
 export function getChainMultiplier(length: number): number {
   if (length <= 1) return 1.0;
   if (length >= 5) return 2.5;
