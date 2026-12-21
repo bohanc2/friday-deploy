@@ -544,6 +544,17 @@ export function createInitialState(
     pendingEnemyPlayCardId: null,
     pendingEvents: [],
     actionTags: [],
+    matchStats: {
+      maxPlayerBoardCount: 0,
+      usedScaleUp: false,
+      debtDamageTaken: 0,
+      autoScaleTriggers: 0,
+      hadMemcacheTriad: false,
+      survivedNodeRehashWithRing: false,
+      defeatedCelebrityWithHybrid: false,
+      survivedThunderingHerd: false,
+      blockedEdgeSpikeDualLimit: false,
+    },
     nextId,
   };
 }
@@ -710,6 +721,21 @@ export function playCard(state: GameState, cardInstanceId: string): GameState {
       }
     }
 
+    const curLiveCount = liveUnits(nextBoard).length;
+    const hadTriad =
+      state.matchStats.hadMemcacheTriad ||
+      (hasBoardTemplate(nextBoard, 'nginx_lb') &&
+        hasBoardTemplate(nextBoard, 'redis') &&
+        hasBoardTemplate(nextBoard, 'cdn'));
+    state = {
+      ...state,
+      matchStats: {
+        ...state.matchStats,
+        maxPlayerBoardCount: Math.max(state.matchStats.maxPlayerBoardCount, curLiveCount),
+        hadMemcacheTriad: hadTriad,
+      },
+    };
+
     if (card.keyword === 'Buffer') {
       const drawn = drawCards(nextDeck, finalHand, 1);
       nextDeck = drawn.deck;
@@ -873,6 +899,7 @@ export function applyHotfix(state: GameState, unitInstanceId: string): GameState
     selectedAttackerId: null,
     pendingEvents: events,
     actionTags: addTag(state.actionTags, 'HOTFIX_CLUTCH'),
+    matchStats: { ...state.matchStats, usedScaleUp: true },
     nextId: nextIdRef.value,
   };
 }
@@ -1092,12 +1119,22 @@ export function executeUnitAttack(
   nextBossBoard[defenderIdx] = defApplied.unit;
   nextBoard[attackerIdx] = atkApplied.unit;
 
+  const killedCelebrityWithHybrid =
+    state.stage === 11 &&
+    defender.templateId === 'celebrity_hotkey' &&
+    Boolean(defApplied.unit.isDying) &&
+    hasBoardTemplate(nextBoard, 'fanout_write') &&
+    hasBoardTemplate(nextBoard, 'fanout_read');
+
   return {
     ...state,
     deck: nextDeck,
     hand: nextHand,
     board: nextBoard,
     boss: { ...state.boss, board: nextBossBoard },
+    matchStats: killedCelebrityWithHybrid
+      ? { ...state.matchStats, defeatedCelebrityWithHybrid: true }
+      : state.matchStats,
     selectedAttackerId: null,
     hoveredTargetId: null,
     pendingEvents: events,
@@ -1160,12 +1197,14 @@ export function startEndTurn(state: GameState): GameState {
   let nextSla = clean.sla;
   const unspentMana = clean.mana;
 
+  let autoScaleAdded = 0;
   // Auto-Scaling passive
   if (unspentMana >= GAME_CONFIG.AUTO_SCALING_MANA_THRESHOLD) {
     let triggered = false;
     nextBoard = nextBoard.map((u) => {
       if (u.isDying || !u.hasAutoScaling) return u;
       triggered = true;
+      autoScaleAdded += 1;
       const newMaxShield = Math.max(u.maxShield, clean.activeSpec?.effects.doubleCacheShield ? 2 : 1);
       events.push({
         id: `evt_${nextIdRef.value++}`,
@@ -1282,6 +1321,11 @@ export function startEndTurn(state: GameState): GameState {
     pendingEnemyPlayCardId: null,
     pendingEvents: events,
     actionTags: cb.actionTags,
+    matchStats: {
+      ...clean.matchStats,
+      autoScaleTriggers: clean.matchStats.autoScaleTriggers + autoScaleAdded,
+      debtDamageTaken: clean.matchStats.debtDamageTaken + debtDamage,
+    },
     nextId: nextIdRef.value,
   };
 }
@@ -1426,6 +1470,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
     let nextPlayerBoard = [...state.board];
     let nextSla = state.sla;
     let nextPartitionLock = state.partitionLockActive;
+    let nextMatchStats = state.matchStats;
 
     if (card.kind === 'MINION') {
       const unit = cardToUnit(card, 'BOSS', state);
@@ -1463,6 +1508,10 @@ export function advanceEnemyPhase(state: GameState): GameState {
       });
       const eff = card.spellEffect;
       if (eff.type === 'AOE_DAMAGE' || eff.type === 'REHASH_SHUFFLE') {
+        const preLiveCount = liveUnits(nextPlayerBoard).length;
+        const hadRingPair =
+          hasBoardTemplate(nextPlayerBoard, 'consistent_hashing') &&
+          hasBoardTemplate(nextPlayerBoard, 'virtual_nodes');
         let dmg = Math.max(1, eff.value - (state.activeSpec?.effects.aoeDamageReduce ?? 0));
         // Combo 5: Consistent Hashing + Quorum halves Node Rehashing damage
         if (
@@ -1492,6 +1541,18 @@ export function advanceEnemyPhase(state: GameState): GameState {
           nextTags = applied.tags;
           return applied.unit;
         });
+
+        const postLiveCount = liveUnits(nextPlayerBoard).length;
+        if (
+          eff.type === 'AOE_DAMAGE' &&
+          preLiveCount >= 2 &&
+          postLiveCount === preLiveCount
+        ) {
+          nextMatchStats = { ...nextMatchStats, survivedThunderingHerd: true };
+        }
+        if (eff.type === 'REHASH_SHUFFLE' && hadRingPair && postLiveCount > 0) {
+          nextMatchStats = { ...nextMatchStats, survivedNodeRehashWithRing: true };
+        }
         events.push({
           id: `evt_${nextIdRef.value++}`,
           phase: 'ENEMY_PLAY_RESOLVE',
@@ -1632,6 +1693,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
       resolutionStep: nextStep,
       pendingEvents: events,
       actionTags: cb.actionTags,
+      matchStats: nextMatchStats,
       nextId: nextIdRef.value,
     };
   }
@@ -1700,6 +1762,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
     let nextHand = state.hand;
     let nextBonusMana = state.pendingBonusMana;
     let nextSla = state.sla;
+    let nextMatchStats = state.matchStats;
 
     // Calculate incoming damage with Combo mitigations
     let incomingAtk = attacker.atk;
@@ -1723,6 +1786,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
     ) {
       incomingAtk = Math.max(1, incomingAtk - 2);
       nextBonusMana += 1;
+      nextMatchStats = { ...nextMatchStats, blockedEdgeSpikeDualLimit: true };
       events.push({
         id: `evt_${nextIdRef.value++}`,
         phase: 'ENEMY_ATTACK',
@@ -1826,6 +1890,15 @@ export function advanceEnemyPhase(state: GameState): GameState {
       // Mark dying units in-place — purged after 280ms shatter animation!
       nextPlayerBoard[targetPlayerIdx] = defApplied.unit;
       nextBossBoard[attackerIdx] = atkApplied.unit;
+      if (
+        state.stage === 11 &&
+        attacker.templateId === 'celebrity_hotkey' &&
+        Boolean(atkApplied.unit.isDying) &&
+        hasBoardTemplate(nextPlayerBoard, 'fanout_write') &&
+        hasBoardTemplate(nextPlayerBoard, 'fanout_read')
+      ) {
+        nextMatchStats = { ...nextMatchStats, defeatedCelebrityWithHybrid: true };
+      }
       cursor = attackerIdx + 1;
     } else {
       nextSla = Math.max(0, nextSla - incomingAtk);
@@ -1893,6 +1966,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
       resolutionStep: nextStep,
       pendingEvents: events,
       actionTags: cb.actionTags,
+      matchStats: nextMatchStats,
       nextId: nextIdRef.value,
     };
   }

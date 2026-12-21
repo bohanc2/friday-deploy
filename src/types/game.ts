@@ -364,6 +364,18 @@ export interface ChapterBlueprint {
   edges: BlueprintEdge[];
 }
 
+export interface MatchStats {
+  maxPlayerBoardCount: number;
+  usedScaleUp: boolean;
+  debtDamageTaken: number;
+  autoScaleTriggers: number;
+  hadMemcacheTriad: boolean;
+  survivedNodeRehashWithRing: boolean;
+  defeatedCelebrityWithHybrid: boolean;
+  survivedThunderingHerd: boolean;
+  blockedEdgeSpikeDualLimit: boolean;
+}
+
 export interface GameState {
   stage: StageNumber;
   screen: GameScreen;
@@ -401,5 +413,7 @@ export interface GameState {
   pendingEnemyPlayCardId: string | null;
   pendingEvents: CombatEvent[];
   actionTags: BattleActionTag[];
+  /** Per-match telemetry for evaluating Hidden Achievements */
+  matchStats: MatchStats;
   nextId: number;
 }
