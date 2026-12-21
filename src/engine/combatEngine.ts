@@ -5,6 +5,7 @@ import {
   PLAYER_DECK_BY_STAGE,
 } from '../data/cards';
 import { STAGE_SPEC_DECISIONS, SYNERGY_DEFS } from '../data/learning';
+import { getUnitChainAttackInfo } from './architectureChain';
 import {
   BattleActionTag,
   BattleLogEntry,
@@ -236,7 +237,10 @@ function cardToUnit(
   const eff = owner === 'PLAYER' ? state?.activeSpec?.effects : undefined;
   const enemyEff = owner === 'BOSS' ? state?.activeSpec?.effects : undefined;
 
-  const atkDelta = (eff?.playerAtkDelta ?? 0) + (enemyEff?.enemyAtkDelta ?? 0);
+  const atkDelta =
+    (eff?.playerAtkDelta ?? 0) +
+    (enemyEff?.enemyAtkDelta ?? 0) +
+    (owner === 'BOSS' && state?.slaPledgeBossBuffed ? 1 : 0);
   const defDelta = eff?.playerDefDelta ?? 0;
 
   const finalAtk = Math.max(1, card.atk + atkDelta);
@@ -469,6 +473,7 @@ function checkCircuitBreaker(
   state: {
     sla: number;
     circuitBreakerTriggered: boolean;
+    slaPledgeSigned?: boolean;
     deck: CardInstance[];
     hand: CardInstance[];
     fatigueCount: number;
@@ -482,7 +487,8 @@ function checkCircuitBreaker(
   if (
     state.sla > 0 &&
     state.sla < GAME_CONFIG.CIRCUIT_BREAKER_THRESHOLD &&
-    !state.circuitBreakerTriggered
+    !state.circuitBreakerTriggered &&
+    !state.slaPledgeSigned
   ) {
     const drawn = drawCards(
       state.deck,
@@ -596,6 +602,8 @@ export function createInitialState(
     revealedEnemyCardId: null,
     triggeredSynergies: [],
     activeStrategies: [],
+    slaPledgeSigned: false,
+    slaPledgeBossBuffed: false,
     sla: GAME_CONFIG.INITIAL_SLA,
     maxSla: GAME_CONFIG.MAX_SLA,
     circuitBreakerTriggered: false,
@@ -1109,6 +1117,7 @@ export function playCard(state: GameState, cardInstanceId: string): GameState {
     {
       sla: nextSla,
       circuitBreakerTriggered: state.circuitBreakerTriggered,
+      slaPledgeSigned: state.slaPledgeSigned,
       deck: nextDeck,
       hand: finalHand,
       fatigueCount: nextFatigueCount,
@@ -1183,6 +1192,71 @@ export function playCard(state: GameState, cardInstanceId: string): GameState {
 
 export function isHotfixUnlocked(state: GameState): boolean {
   return state.turn >= GAME_CONFIG.HOTFIX_UNLOCK_TURN;
+}
+
+export function canSignSlaPledge(state: GameState): boolean {
+  return (
+    state.screen === 'COMBAT' &&
+    state.phase === 'PLAYER_TURN' &&
+    state.result === null &&
+    state.turn >= GAME_CONFIG.SLA_SNAP_UNLOCK_TURN &&
+    !state.slaPledgeSigned
+  );
+}
+
+/**
+ * Marvel Snap style double-stakes pledge:
+ * - Unlocks on Turn 3+, once per match.
+ * - Disables future Circuit Breaker protection; if already triggered, buffs Boss ATK +1 permanently.
+ * - Doubles trophies on win (+30 bonus first 99.999% clear) and deducts 60 on loss (min 0).
+ */
+export function signSlaPledge(state: GameState): GameState {
+  if (!canSignSlaPledge(state)) return state;
+  const nextIdRef = { value: state.nextId };
+  const buffBoss = state.circuitBreakerTriggered;
+  const nextBossBoard = buffBoss
+    ? state.boss.board.map((u) => (u.isDying ? u : { ...u, atk: u.atk + 1 }))
+    : state.boss.board;
+
+  const events: CombatEvent[] = [
+    {
+      id: `evt_${nextIdRef.value++}`,
+      phase: 'PLAYER_TURN',
+      type: 'SLA_PLEDGE_SIGNED',
+      targetId: 'PLAYER_SLA',
+      text: buffBoss
+        ? '99.999% SLA 已簽署！敵方攻擊 +1'
+        : '99.999% SLA 已簽署！熔斷保護停用',
+    },
+    {
+      id: `evt_${nextIdRef.value++}`,
+      phase: 'PLAYER_TURN',
+      type: 'SCREEN_SHAKE',
+    },
+  ];
+
+  const nextBattleLog = appendLog(
+    state.battleLog,
+    {
+      turn: state.turn,
+      actor: 'SYSTEM',
+      actionType: 'COMBO',
+      sourceName: '99.999% SLA',
+      targetName: '雙倍獎盃契約',
+      resultText: buffBoss ? 'Boss +1 攻擊，風險翻倍' : '熔斷停用，風險翻倍',
+    },
+    nextIdRef
+  );
+
+  return {
+    ...state,
+    slaPledgeSigned: true,
+    slaPledgeBossBuffed: buffBoss,
+    boss: { ...state.boss, board: nextBossBoard },
+    pendingEvents: events,
+    battleLog: nextBattleLog,
+    nextId: nextIdRef.value,
+  };
 }
 
 export function canApplyHotfix(state: GameState, unitInstanceId: string): boolean {
@@ -1285,8 +1359,13 @@ export function getValidTargets(state: GameState, attackerId: string): string[] 
 
 export function previewCombat(
   attacker: BoardUnit,
-  defender: BoardUnit | 'BOSS'
+  defender: BoardUnit | 'BOSS',
+  playerBoard?: BoardUnit[]
 ): CombatPreview {
+  const chainInfo = playerBoard
+    ? getUnitChainAttackInfo(playerBoard, attacker)
+    : { damage: attacker.atk, multiplier: 1.0 };
+
   if (defender === 'BOSS') {
     return {
       attackerId: attacker.instanceId,
@@ -1297,7 +1376,8 @@ export function previewCombat(
       attackerDies: false,
       attackerReborns: false,
       attackerShieldBreaks: false,
-      defenderDamageTaken: attacker.atk,
+      chainMultiplier: chainInfo.multiplier,
+      defenderDamageTaken: chainInfo.damage,
       defenderAfterDef: 0,
       defenderDies: false,
       defenderReborns: false,
@@ -1305,7 +1385,7 @@ export function previewCombat(
     };
   }
 
-  const defHit = computeSingleHit(defender, attacker.atk);
+  const defHit = computeSingleHit(defender, chainInfo.damage);
   const atkHit = computeSingleHit(attacker, defender.atk);
 
   return {
@@ -1317,6 +1397,7 @@ export function previewCombat(
     attackerDies: atkHit.dies,
     attackerReborns: atkHit.reborns,
     attackerShieldBreaks: atkHit.shieldBreaks,
+    chainMultiplier: chainInfo.multiplier,
     defenderDamageTaken: defHit.damageTaken,
     defenderAfterDef: defHit.afterDef,
     defenderDies: defHit.dies,
@@ -1349,6 +1430,10 @@ export function executeUnitAttack(
 
   const attackerIdx = state.board.findIndex((u) => u.instanceId === attackerId);
   const attacker = state.board[attackerIdx];
+  const chainInfo = getUnitChainAttackInfo(state.board, attacker);
+  const scaledAtk = chainInfo.damage;
+  const chainTag =
+    chainInfo.multiplier > 1 ? ` (架構鏈 ×${chainInfo.multiplier.toFixed(1)})` : '';
   let nextBoard = [...state.board];
   let nextBossBoard = [...state.boss.board];
   let nextDeck = state.deck;
@@ -1357,7 +1442,7 @@ export function executeUnitAttack(
   let nextTags = state.actionTags;
 
   if (targetId === 'BOSS') {
-    nextBossHp = Math.max(0, nextBossHp - attacker.atk);
+    nextBossHp = Math.max(0, nextBossHp - scaledAtk);
     nextBoard[attackerIdx] = { ...attacker, canAttack: false, attacksLeft: 0 };
     events.push({
       id: `evt_${nextIdRef.value++}`,
@@ -1365,8 +1450,8 @@ export function executeUnitAttack(
       type: 'BOSS_DAMAGE',
       sourceId: attackerId,
       targetId: 'BOSS',
-      value: attacker.atk,
-      text: `-${attacker.atk}`,
+      value: scaledAtk,
+      text: chainInfo.multiplier > 1 ? `-${scaledAtk} ×${chainInfo.multiplier.toFixed(1)}` : `-${scaledAtk}`,
     });
     events.push({
       id: `evt_${nextIdRef.value++}`,
@@ -1388,7 +1473,7 @@ export function executeUnitAttack(
           sourceName: attacker.name,
           sourceTemplateId: attacker.templateId,
           targetName: state.boss.name,
-          resultText: `Boss -${attacker.atk} HP（擊破）`,
+          resultText: `Boss -${scaledAtk} HP${chainTag}（擊破）`,
         },
         nextIdRef
       );
@@ -1417,7 +1502,7 @@ export function executeUnitAttack(
         sourceName: attacker.name,
         sourceTemplateId: attacker.templateId,
         targetName: state.boss.name,
-        resultText: `Boss -${attacker.atk} HP`,
+        resultText: `Boss -${scaledAtk} HP${chainTag}`,
       },
       nextIdRef
     );
@@ -1437,7 +1522,7 @@ export function executeUnitAttack(
 
   const defenderIdx = nextBossBoard.findIndex((u) => u.instanceId === targetId);
   const defender = nextBossBoard[defenderIdx];
-  const defCalc = computeSingleHit(defender, attacker.atk);
+  const defCalc = computeSingleHit(defender, scaledAtk);
   const atkCalc = computeSingleHit(attacker, defender.atk);
 
   events.push({
@@ -1497,7 +1582,7 @@ export function executeUnitAttack(
     hasActiveComponent(nextBoard, state.activeStrategies, 'fanout_write') &&
     hasActiveComponent(nextBoard, state.activeStrategies, 'fanout_read');
 
-  const clashSummary = formatHitSummary(defender.name, defCalc);
+  const clashSummary = `${formatHitSummary(defender.name, defCalc)}${chainTag}`;
   const atkLog = appendLog(
     state.battleLog,
     {
@@ -1657,6 +1742,7 @@ export function startEndTurn(state: GameState): GameState {
     {
       sla: nextSla,
       circuitBreakerTriggered: clean.circuitBreakerTriggered,
+      slaPledgeSigned: clean.slaPledgeSigned,
       deck: clean.deck,
       hand: clean.hand,
       fatigueCount: clean.fatigueCount,
@@ -2028,6 +2114,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
       {
         sla: nextSla,
         circuitBreakerTriggered: state.circuitBreakerTriggered,
+        slaPledgeSigned: state.slaPledgeSigned,
         deck: state.deck,
         hand: state.hand,
         fatigueCount: state.fatigueCount,
@@ -2342,6 +2429,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
       {
         sla: nextSla,
         circuitBreakerTriggered: state.circuitBreakerTriggered,
+        slaPledgeSigned: state.slaPledgeSigned,
         deck: nextDeck,
         hand: nextHand,
         fatigueCount: state.fatigueCount,
@@ -2457,6 +2545,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
       {
         sla: fat.hp,
         circuitBreakerTriggered: state.circuitBreakerTriggered,
+        slaPledgeSigned: state.slaPledgeSigned,
         deck: drawn.deck,
         hand: drawn.hand,
         fatigueCount: fat.fatigueCount,

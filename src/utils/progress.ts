@@ -1,16 +1,22 @@
-import { StageNumber } from '../types/game';
+import { GAME_CONFIG, StageNumber } from '../types/game';
 
 const STORAGE_KEY = 'friday_deploy_progress_v1';
 
 export interface CampaignProgress {
   unlockedStage: StageNumber;
   clearedStages: StageNumber[];
+  /** Cumulative trophy adjustment from 99.999% SLA pledge bonuses (+30) and losses (-60) */
+  trophyDelta?: number;
+  /** Stages conquered while 99.999% SLA pledge was active */
+  fiveNinesStages?: StageNumber[];
 }
 
 export function getDefaultProgress(): CampaignProgress {
   return {
     unlockedStage: 1,
     clearedStages: [],
+    trophyDelta: 0,
+    fiveNinesStages: [],
   };
 }
 
@@ -34,7 +40,26 @@ export function loadProgress(): CampaignProgress {
           )
         )
       : [];
-    return { unlockedStage: unlocked, clearedStages: cleared };
+    const fiveNines = Array.isArray(parsed.fiveNinesStages)
+      ? Array.from(
+          new Set(
+            parsed.fiveNinesStages.filter(
+              (n): n is StageNumber =>
+                typeof n === 'number' && n >= 1 && n <= 16
+            )
+          )
+        )
+      : [];
+    const trophyDelta =
+      typeof parsed.trophyDelta === 'number' && Number.isFinite(parsed.trophyDelta)
+        ? parsed.trophyDelta
+        : 0;
+    return {
+      unlockedStage: unlocked,
+      clearedStages: cleared,
+      trophyDelta,
+      fiveNinesStages: fiveNines,
+    };
   } catch {
     return getDefaultProgress();
   }
@@ -47,6 +72,11 @@ export function saveProgress(progress: CampaignProgress): void {
   } catch {
     // ignore storage quota / privacy errors
   }
+}
+
+export function getTrophyCount(progress: CampaignProgress): number {
+  const base = progress.clearedStages.length * 30;
+  return Math.max(0, base + (progress.trophyDelta ?? 0));
 }
 
 export function markStageCleared(
@@ -63,11 +93,84 @@ export function markStageCleared(
   const updated: CampaignProgress = {
     unlockedStage: nextUnlocked,
     clearedStages: nextCleared,
+    trophyDelta: current.trophyDelta ?? 0,
+    fiveNinesStages: current.fiveNinesStages ?? [],
   };
   saveProgress(updated);
   return updated;
 }
 
-export function getTrophyCount(progress: CampaignProgress): number {
-  return progress.clearedStages.length * 30;
+export interface BattleOutcomeDelta {
+  progress: CampaignProgress;
+  trophyChange: number;
+  earnedFiveNinesBadge: boolean;
+}
+
+/**
+ * Records win/loss trophies including 99.999% SLA pledge rules:
+ * - Normal first clear: +30 trophies.
+ * - First clear of a stage with SLA signed (even if previously cleared normally): +30 extra & badge.
+ * - Replaying a stage that already has the 99.999% badge: no duplicate bonus trophies.
+ * - Loss with SLA signed: -60 trophies (clamped so total trophies >= 0).
+ */
+export function recordBattleOutcome(
+  current: CampaignProgress,
+  stage: StageNumber,
+  result: 'VICTORY' | 'DEFEAT',
+  slaPledgeSigned: boolean
+): BattleOutcomeDelta {
+  const prevTrophies = getTrophyCount(current);
+  const prevFiveNines = current.fiveNinesStages ?? [];
+  const prevDelta = current.trophyDelta ?? 0;
+
+  if (result === 'VICTORY') {
+    const isFirstNormalClear = !current.clearedStages.includes(stage);
+    const nextCleared = isFirstNormalClear
+      ? ([...current.clearedStages, stage].sort((a, b) => a - b) as StageNumber[])
+      : current.clearedStages;
+    const nextUnlocked = Math.min(
+      16,
+      Math.max(current.unlockedStage, stage + 1)
+    ) as StageNumber;
+
+    const isFirstFiveNines = slaPledgeSigned && !prevFiveNines.includes(stage);
+    const nextFiveNines = isFirstFiveNines
+      ? ([...prevFiveNines, stage].sort((a, b) => a - b) as StageNumber[])
+      : prevFiveNines;
+    const nextDelta = isFirstFiveNines
+      ? prevDelta + GAME_CONFIG.SLA_SNAP_WIN_BONUS
+      : prevDelta;
+
+    const updated: CampaignProgress = {
+      unlockedStage: nextUnlocked,
+      clearedStages: nextCleared,
+      trophyDelta: nextDelta,
+      fiveNinesStages: nextFiveNines,
+    };
+    saveProgress(updated);
+    return {
+      progress: updated,
+      trophyChange: getTrophyCount(updated) - prevTrophies,
+      earnedFiveNinesBadge: isFirstFiveNines,
+    };
+  }
+
+  // DEFEAT
+  if (!slaPledgeSigned) {
+    return { progress: current, trophyChange: 0, earnedFiveNinesBadge: false };
+  }
+
+  const base = current.clearedStages.length * 30;
+  const targetTotal = Math.max(0, prevTrophies - GAME_CONFIG.SLA_SNAP_LOSS_PENALTY);
+  const updated: CampaignProgress = {
+    ...current,
+    trophyDelta: targetTotal - base,
+    fiveNinesStages: prevFiveNines,
+  };
+  saveProgress(updated);
+  return {
+    progress: updated,
+    trophyChange: targetTotal - prevTrophies,
+    earnedFiveNinesBadge: false,
+  };
 }

@@ -17,6 +17,10 @@ export const GAME_CONFIG = {
   HOTFIX_UNLOCK_TURN: 4,
   HOTFIX_ATK_BUFF: 2,
   HOTFIX_DEF_BUFF: 2,
+  SLA_SNAP_UNLOCK_TURN: 3,
+  SLA_SNAP_WIN_BONUS: 30,
+  SLA_SNAP_LOSS_PENALTY: 60,
+  CHAIN_STEP_MS: 140,
   BLOCK_DAMAGE_CAP: 5,
   DEBT_SLA_PENALTY: 4,
   FATIGUE_STEP_DAMAGE: 5,
@@ -238,6 +242,8 @@ export interface CombatPreview {
   attackerDies: boolean;
   attackerReborns: boolean;
   attackerShieldBreaks: boolean;
+  /** Applied Architecture Chain multiplier (1.0 when not in a >=2 chain) */
+  chainMultiplier?: number;
   defenderDamageTaken: number;
   defenderAfterDef: number;
   defenderDies: boolean;
@@ -265,6 +271,7 @@ export type CombatEventType =
   | 'DEBT_TRIGGERED'
   | 'FATIGUE_DAMAGE'
   | 'SYNERGY_TRIGGERED'
+  | 'SLA_PLEDGE_SIGNED'
   | 'INVALID_TARGET'
   | 'SCREEN_SHAKE';
 
@@ -447,6 +454,10 @@ export interface GameState {
   triggeredSynergies: string[];
   /** Strategy card templateIds played this match (enables synergies/achievements for Strategy spells) */
   activeStrategies: string[];
+  /** Marvel Snap style mid-battle double-stakes 99.999% SLA pledge */
+  slaPledgeSigned: boolean;
+  /** True if signing SLA after Circuit Breaker already fired gave Boss permanent +1 ATK */
+  slaPledgeBossBuffed: boolean;
   sla: number;
   maxSla: number;
   circuitBreakerTriggered: boolean;
