@@ -17,6 +17,7 @@ import { sfx } from './audio/sfx';
 import { BossAvatar } from './components/BossAvatar';
 import { CardArt, EnemyCardBack } from './components/CardArt';
 import { DeckPile } from './components/DeckPile';
+import { HistoryBar } from './components/HistoryBar';
 import { KeywordBadge } from './components/KeywordBadge';
 import { PhysicalCard } from './components/PhysicalCard';
 import { SpecSelectModal } from './components/SpecSelectModal';
@@ -675,6 +676,9 @@ export function App() {
         }
       }}
     >
+      {/* Hearthstone-style Left Vertical History Bar */}
+      <HistoryBar entries={state.battleLog} />
+
       {/* Top Royal Blue Ribbon */}
       <header className="top-bar">
         <div className="brand">
