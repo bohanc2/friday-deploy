@@ -5,7 +5,22 @@ import {
   PLAYER_DECK_BY_STAGE,
 } from '../data/cards';
 import { STAGE_SPEC_DECISIONS, SYNERGY_DEFS } from '../data/learning';
-import { getUnitChainAttackInfo } from './architectureChain';
+import {
+  ENDLESS_STARTER_DECK,
+  buildEndlessBossForWave,
+  getAvailabilityInfo,
+  pickEndlessRewards,
+} from '../data/endless';
+import {
+  DAILY_DEFAULT_DECK,
+  getDailyChallenge,
+  getTodayDateString,
+} from '../data/daily';
+import {
+  computeArchitectureChain,
+  getUnitArchTier,
+  getUnitChainAttackInfo,
+} from './architectureChain';
 import {
   BattleActionTag,
   BattleLogEntry,
@@ -16,6 +31,7 @@ import {
   CombatPreview,
   GAME_CONFIG,
   GameState,
+  RelicId,
   StageNumber,
 } from '../types/game';
 
@@ -151,10 +167,22 @@ export function isSynergyActive(
   );
 }
 
+export function hasRelic(state: GameState, relicId: RelicId): boolean {
+  return Boolean(state.endlessRun?.relics.includes(relicId));
+}
+
 export function getEffectiveCardCost(state: GameState, card: CardInstance): number {
   let cost = card.cost;
   if (state.activeSpec?.effects.turnManaDiscount) {
     cost -= state.activeSpec.effects.turnManaDiscount;
+  }
+  // Endless Relic: FinOps discount (-1 for cost >= 4)
+  if (card.cost >= 4 && hasRelic(state, 'finops_discount')) {
+    cost -= 1;
+  }
+  // Daily Modifier: Cloud Price Hike (+1 for cost >= 4)
+  if (card.cost >= 4 && state.dailyChallenge?.modifier.id === 'CLOUD_PRICE_HIKE') {
+    cost += 1;
   }
   // Combo 1: Nginx LB + Stateless Web -> Auto-Scaling cost -2
   if (
@@ -198,14 +226,19 @@ function applyFatigue(
   target: 'PLAYER_SLA' | 'BOSS',
   events: CombatEvent[],
   phase: GameState['phase'],
-  nextIdRef: { value: number }
+  nextIdRef: { value: number },
+  damageReduction = 0
 ): { hp: number; fatigueCount: number; totalDamage: number } {
   let hp = currentHp;
   let fatigueCount = currentFatigueCount;
   let totalDamage = 0;
   for (let i = 0; i < fatigueDraws; i++) {
     fatigueCount += 1;
-    const dmg = fatigueCount * GAME_CONFIG.FATIGUE_STEP_DAMAGE;
+    const rawDmg = fatigueCount * GAME_CONFIG.FATIGUE_STEP_DAMAGE;
+    const dmg =
+      target === 'PLAYER_SLA'
+        ? Math.max(0, rawDmg - damageReduction)
+        : rawDmg;
     totalDamage += dmg;
     hp = Math.max(0, hp - dmg);
     events.push({
@@ -241,13 +274,21 @@ function cardToUnit(
     (eff?.playerAtkDelta ?? 0) +
     (enemyEff?.enemyAtkDelta ?? 0) +
     (owner === 'BOSS' && state?.slaPledgeBossBuffed ? 1 : 0);
-  const defDelta = eff?.playerDefDelta ?? 0;
+  const seniorDbaBonus =
+    owner === 'PLAYER' &&
+    card.category === 'DATABASE' &&
+    state &&
+    hasRelic(state, 'senior_dba')
+      ? 2
+      : 0;
+  const defDelta = (eff?.playerDefDelta ?? 0) + seniorDbaBonus;
 
   const finalAtk = Math.max(1, card.atk + atkDelta);
   const finalDef = Math.max(1, card.def + defDelta);
 
   const hasKeywordShield = card.keyword === 'Shield';
-  const grantShield = Boolean(eff?.grantShieldOnDeploy);
+  const relicShield = owner === 'PLAYER' && state && hasRelic(state, 'cdn_edge_shield');
+  const grantShield = Boolean(eff?.grantShieldOnDeploy) || Boolean(relicShield);
   const maxShield =
     hasKeywordShield || grantShield ? (eff?.doubleCacheShield ? 2 : 1) : 0;
 
@@ -591,8 +632,11 @@ export function createInitialState(
   const bDraw = drawCards(shuffledBossDeck, [], GAME_CONFIG.INITIAL_BOSS_HAND_SIZE);
 
   return {
+    mode: 'CAMPAIGN',
     stage,
     screen: skipBriefing ? 'COMBAT' : 'BRIEFING',
+    endlessRun: null,
+    dailyChallenge: null,
     turn: 1,
     phase: 'PLAYER_TURN',
     result: null,
@@ -654,6 +698,8 @@ export function createInitialState(
       defeatedCelebrityWithHybrid: false,
       survivedThunderingHerd: false,
       blockedEdgeSpikeDualLimit: false,
+      totalBudgetSpent: 0,
+      bestChainNames: [],
     },
     battleLog: [],
     nextId,
@@ -829,12 +875,22 @@ export function playCard(state: GameState, cardInstanceId: string): GameState {
       (hasBoardTemplate(nextBoard, 'nginx_lb') &&
         hasBoardTemplate(nextBoard, 'redis') &&
         hasBoardTemplate(nextBoard, 'cdn'));
+    const curChain = computeArchitectureChain(nextBoard);
+    const nextBestChain =
+      curChain.length > state.matchStats.bestChainNames.length
+        ? curChain.nodes.map((n) => ({
+            templateId: n.templateId,
+            name: n.name,
+            tier: getUnitArchTier(n.templateId) ?? 3,
+          }))
+        : state.matchStats.bestChainNames;
     state = {
       ...state,
       matchStats: {
         ...state.matchStats,
         maxPlayerBoardCount: Math.max(state.matchStats.maxPlayerBoardCount, curLiveCount),
         hadMemcacheTriad: hadTriad,
+        bestChainNames: nextBestChain,
       },
     };
 
@@ -1185,6 +1241,10 @@ export function playCard(state: GameState, cardInstanceId: string): GameState {
     selectedAttackerId: null,
     pendingEvents: events,
     actionTags: cbAfterPlay.actionTags,
+    matchStats: {
+      ...state.matchStats,
+      totalBudgetSpent: state.matchStats.totalBudgetSpent + paidCost,
+    },
     battleLog: nextBattleLog,
     nextId: nextIdRef.value,
   };
@@ -1477,6 +1537,34 @@ export function executeUnitAttack(
         },
         nextIdRef
       );
+      if (state.mode === 'ENDLESS' && state.endlessRun) {
+        const reward = pickEndlessRewards(
+          state.endlessRun.wave,
+          state.endlessRun.relics,
+          Date.now() + nextIdRef.value
+        );
+        return {
+          ...state,
+          board: nextBoard,
+          boss: { ...state.boss, hp: 0 },
+          endlessRun: {
+            ...state.endlessRun,
+            rewardCards: reward.rewardCards,
+            rewardRelics: reward.rewardRelics,
+            cardPicked: false,
+            relicPicked: reward.rewardRelics.length === 0,
+          },
+          selectedAttackerId: null,
+          hoveredTargetId: null,
+          phase: 'GAME_OVER',
+          screen: 'ENDLESS_REWARD',
+          result: 'VICTORY',
+          pendingEvents: events,
+          actionTags: nextTags,
+          battleLog: winLog,
+          nextId: nextIdRef.value,
+        };
+      }
       return {
         ...state,
         board: nextBoard,
@@ -1710,18 +1798,20 @@ export function startEndTurn(state: GameState): GameState {
     });
   }
 
-  // Debt (Read Replica replication lag)
+  // Debt (Read Replica replication lag) — reduced by 2 per trigger if holding PagerDuty relic
+  const pagerDutyReduce = hasRelic(clean, 'pagerduty_alerts') ? 2 : 0;
   let debtDamage = 0;
   for (const unit of nextBoard) {
     if (!unit.isDying && unit.keyword === 'Debt') {
-      debtDamage += GAME_CONFIG.DEBT_SLA_PENALTY;
+      const dmg = Math.max(0, GAME_CONFIG.DEBT_SLA_PENALTY - pagerDutyReduce);
+      debtDamage += dmg;
       events.push({
         id: `evt_${nextIdRef.value++}`,
         phase: 'PLAYER_TURN',
         type: 'DEBT_TRIGGERED',
         targetId: unit.instanceId,
-        value: GAME_CONFIG.DEBT_SLA_PENALTY,
-        text: `複製延遲 -${GAME_CONFIG.DEBT_SLA_PENALTY}`,
+        value: dmg,
+        text: dmg > 0 ? `複製延遲 -${dmg}` : 'PagerDuty 擋債!',
       });
     }
   }
@@ -1885,6 +1975,32 @@ export function advanceEnemyPhase(state: GameState): GameState {
       revealedCard: null,
     };
     if (bossFat.hp <= 0) {
+      if (state.mode === 'ENDLESS' && state.endlessRun) {
+        const reward = pickEndlessRewards(
+          state.endlessRun.wave,
+          state.endlessRun.relics,
+          Date.now() + nextIdRef.value
+        );
+        return {
+          ...state,
+          boss: tempBoss,
+          endlessRun: {
+            ...state.endlessRun,
+            rewardCards: reward.rewardCards,
+            rewardRelics: reward.rewardRelics,
+            cardPicked: false,
+            relicPicked: reward.rewardRelics.length === 0,
+          },
+          revealedEnemyCardId: revealedId,
+          phase: 'GAME_OVER',
+          screen: 'ENDLESS_REWARD',
+          result: 'VICTORY',
+          resolutionStep: nextStep,
+          pendingEvents: events,
+          battleLog: appendSystemLogs(state.battleLog, state.turn, events, nextIdRef),
+          nextId: nextIdRef.value,
+        };
+      }
       return {
         ...state,
         boss: tempBoss,
@@ -2508,21 +2624,47 @@ export function advanceEnemyPhase(state: GameState): GameState {
       'PLAYER_SLA',
       events,
       'NEXT_TURN',
-      nextIdRef
+      nextIdRef,
+      hasRelic(state, 'pagerduty_alerts') ? 2 : 0
     );
+
+    // Daily Modifier: FLAKY_NETWORK forces a 1-turn Network Partition every 3 turns
+    let forcedPartitionIdx = -1;
+    if (
+      state.dailyChallenge?.modifier.id === 'FLAKY_NETWORK' &&
+      nextTurn % 3 === 0
+    ) {
+      let maxAtk = -1;
+      state.board.forEach((u, i) => {
+        if (!u.isDying && u.atk > maxAtk) {
+          maxAtk = u.atk;
+          forcedPartitionIdx = i;
+        }
+      });
+    }
 
     const hasS3DeltaCombo = isSynergyActive(
       state.board,
       'syn_s3_delta',
       state.activeStrategies
     );
-    const refreshUnits = (units: BoardUnit[]) =>
+    const refreshUnits = (units: BoardUnit[], isPlayer: boolean) =>
       units
         .filter((u) => !u.isDying)
-        .map((u) => {
-          const nextSilenced = Math.max(0, u.silencedTurns - 1);
+        .map((u, idx) => {
+          const hitFlaky = isPlayer && idx === forcedPartitionIdx;
+          const nextSilenced = hitFlaky ? 1 : Math.max(0, u.silencedTurns - 1);
+          if (hitFlaky) {
+            events.push({
+              id: `evt_${nextIdRef.value++}`,
+              phase: 'NEXT_TURN',
+              type: 'UNIT_PARTITIONED',
+              targetId: u.instanceId,
+              text: '網路不穩隔離!',
+            });
+          }
           const refillDelta =
-            hasS3DeltaCombo && u.templateId === 'delta_sync' && u.shield < u.maxShield;
+            isPlayer && hasS3DeltaCombo && u.templateId === 'delta_sync' && u.shield < u.maxShield;
           if (refillDelta) {
             events.push({
               id: `evt_${nextIdRef.value++}`,
@@ -2588,10 +2730,10 @@ export function advanceEnemyPhase(state: GameState): GameState {
       pendingBonusMana: cb.pendingBonusMana,
       deck: cb.deck,
       hand: cb.hand,
-      board: refreshUnits(state.board),
+      board: refreshUnits(state.board, true),
       boss: {
         ...state.boss,
-        board: refreshUnits(state.boss.board),
+        board: refreshUnits(state.boss.board, false),
         revealedCard: null,
         playsThisTurn: 0,
       },
@@ -2605,6 +2747,281 @@ export function advanceEnemyPhase(state: GameState): GameState {
   }
 
   return state;
+}
+
+/**
+ * Starts a fresh "From 0 to IPO" Endless On-Call run on Wave 1 with the 10-card starter deck.
+ */
+export function createEndlessRunState(seed: number = Date.now()): GameState {
+  const base = createInitialState(1, seed, true);
+  const wave = 1;
+  const rng = createRng(seed);
+  let nextId = base.nextId;
+
+  const bossCfg = buildEndlessBossForWave(wave, seed);
+  const rawPlayerDeck = ENDLESS_STARTER_DECK.map((tpl) =>
+    makeCardInstance(PLAYER_CARD_CATALOG, tpl, nextId++)
+  );
+  const shuffledPlayer = shuffle(rawPlayerDeck, rng);
+  const pDraw = drawCards(shuffledPlayer, [], GAME_CONFIG.INITIAL_HAND_SIZE);
+
+  const rawBossDeck = bossCfg.deckTemplateIds.map((tpl) =>
+    makeCardInstance(BOSS_CARD_CATALOG, tpl, nextId++)
+  );
+  const shuffledBoss = shuffle(rawBossDeck, rng);
+  const bDraw = drawCards(shuffledBoss, [], GAME_CONFIG.INITIAL_BOSS_HAND_SIZE);
+  const avail = getAvailabilityInfo(wave);
+
+  return {
+    ...base,
+    mode: 'ENDLESS',
+    screen: 'COMBAT',
+    endlessRun: {
+      wave,
+      runDeckIds: [...ENDLESS_STARTER_DECK],
+      relics: [],
+      rewardCards: [],
+      rewardRelics: [],
+      cardPicked: false,
+      relicPicked: false,
+      availabilityLabel: avail.current,
+      nextAvailabilityLabel: avail.next,
+    },
+    deck: pDraw.deck,
+    hand: pDraw.hand,
+    boss: {
+      ...base.boss,
+      id: `endless_w${wave}`,
+      archetype: bossCfg.archetype,
+      chapter: `Wave ${wave}`,
+      name: bossCfg.name,
+      title: bossCfg.signatureThreat,
+      hp: bossCfg.hp,
+      maxHp: bossCfg.hp,
+      mana: 1,
+      maxMana: 1,
+      deck: bDraw.deck,
+      hand: bDraw.hand,
+      board: [],
+      revealedCard: null,
+      playsThisTurn: 0,
+      signatureThreat: bossCfg.signatureThreat,
+      fatigueCount: 0,
+      taunts: bossCfg.taunts,
+    },
+    nextId,
+  };
+}
+
+/**
+ * Transitions Endless run to the next wave, preserving runDeckIds & relics and healing SLA +25.
+ */
+export function advanceEndlessToNextWave(
+  state: GameState,
+  seed: number = Date.now()
+): GameState {
+  if (!state.endlessRun) return state;
+  const nextWave = state.endlessRun.wave + 1;
+  const rng = createRng(seed + nextWave * 1013);
+  let nextId = state.nextId + 1;
+  const relics = state.endlessRun.relics;
+
+  const bossCfg = buildEndlessBossForWave(nextWave, seed);
+  const rawPlayerDeck = state.endlessRun.runDeckIds.map((tpl) =>
+    makeCardInstance(PLAYER_CARD_CATALOG, tpl, nextId++)
+  );
+  const shuffledPlayer = shuffle(rawPlayerDeck, rng);
+  const openingDrawCount =
+    GAME_CONFIG.INITIAL_HAND_SIZE +
+    (relics.includes('chaos_engineering') ? 1 : 0);
+  const pDraw = drawCards(shuffledPlayer, [], openingDrawCount);
+
+  const rawBossDeck = bossCfg.deckTemplateIds.map((tpl) =>
+    makeCardInstance(BOSS_CARD_CATALOG, tpl, nextId++)
+  );
+  const shuffledBoss = shuffle(rawBossDeck, rng);
+  const bDraw = drawCards(shuffledBoss, [], GAME_CONFIG.INITIAL_BOSS_HAND_SIZE);
+
+  const turn1Mana =
+    GAME_CONFIG.INITIAL_MANA + (relics.includes('aws_free_tier') ? 1 : 0);
+  const healedSla = Math.min(state.maxSla, state.sla + 25);
+  const avail = getAvailabilityInfo(nextWave);
+
+  return {
+    ...state,
+    mode: 'ENDLESS',
+    screen: 'COMBAT',
+    turn: 1,
+    phase: 'PLAYER_TURN',
+    result: null,
+    resolutionStep: state.resolutionStep + 1,
+    partitionLockActive: false,
+    revealedEnemyCardId: null,
+    triggeredSynergies: [],
+    activeStrategies: [],
+    slaPledgeSigned: false,
+    slaPledgeBossBuffed: false,
+    sla: healedSla,
+    circuitBreakerTriggered: false,
+    mana: turn1Mana,
+    maxMana: turn1Mana,
+    pendingBonusMana: 0,
+    unspentManaLastTurn: 0,
+    hotfixPoints: GAME_CONFIG.INITIAL_HOTFIX_POINTS,
+    deck: pDraw.deck,
+    hand: pDraw.hand,
+    board: [],
+    fatigueCount: 0,
+    endlessRun: {
+      ...state.endlessRun,
+      wave: nextWave,
+      rewardCards: [],
+      rewardRelics: [],
+      cardPicked: false,
+      relicPicked: false,
+      availabilityLabel: avail.current,
+      nextAvailabilityLabel: avail.next,
+    },
+    boss: {
+      ...state.boss,
+      id: `endless_w${nextWave}`,
+      archetype: bossCfg.archetype,
+      chapter: `Wave ${nextWave}`,
+      name: bossCfg.name,
+      title: bossCfg.signatureThreat,
+      hp: bossCfg.hp,
+      maxHp: bossCfg.hp,
+      mana: 1,
+      maxMana: 1,
+      deck: bDraw.deck,
+      hand: bDraw.hand,
+      board: [],
+      revealedCard: null,
+      playsThisTurn: 0,
+      signatureThreat: bossCfg.signatureThreat,
+      fatigueCount: 0,
+      taunts: bossCfg.taunts,
+    },
+    selectedHandCardId: null,
+    selectedAttackerId: null,
+    hoveredTargetId: null,
+    enemyAttackCursor: 0,
+    pendingEnemyPlayCardId: null,
+    pendingEvents: [],
+    nextId,
+  };
+}
+
+export function pickEndlessRewardCard(
+  state: GameState,
+  templateId: string,
+  seed: number = Date.now()
+): GameState {
+  if (!state.endlessRun || state.endlessRun.cardPicked) return state;
+  if (!PLAYER_CARD_CATALOG[templateId]) return state;
+
+  const updated: GameState = {
+    ...state,
+    endlessRun: {
+      ...state.endlessRun,
+      runDeckIds: [...state.endlessRun.runDeckIds, templateId],
+      cardPicked: true,
+    },
+  };
+
+  if (updated.endlessRun!.relicPicked || updated.endlessRun!.rewardRelics.length === 0) {
+    return advanceEndlessToNextWave(updated, seed);
+  }
+  return updated;
+}
+
+export function pickEndlessRewardRelic(
+  state: GameState,
+  relicId: RelicId,
+  seed: number = Date.now()
+): GameState {
+  if (!state.endlessRun || !state.endlessRun.cardPicked || state.endlessRun.relicPicked) {
+    return state;
+  }
+  const nextRelics = state.endlessRun.relics.includes(relicId)
+    ? state.endlessRun.relics
+    : [...state.endlessRun.relics, relicId];
+  const updated: GameState = {
+    ...state,
+    endlessRun: {
+      ...state.endlessRun,
+      relics: nextRelics,
+      relicPicked: true,
+    },
+  };
+  return advanceEndlessToNextWave(updated, seed);
+}
+
+/**
+ * Starts a deterministic Daily P0 Incident seeded by `YYYY-MM-DD`.
+ * Uses player's custom 20-card deck if valid, otherwise falls back to DAILY_DEFAULT_DECK.
+ */
+export function createDailyIncidentState(
+  dateStr: string = getTodayDateString(),
+  customDeckIds?: string[]
+): GameState {
+  const daily = getDailyChallenge(dateStr);
+  const isCustomValid =
+    Array.isArray(customDeckIds) &&
+    customDeckIds.length === GAME_CONFIG.DECK_SIZE &&
+    customDeckIds.every((id) => Boolean(PLAYER_CARD_CATALOG[id]));
+  const deckToUse = isCustomValid ? customDeckIds! : DAILY_DEFAULT_DECK;
+
+  const base = createInitialState(16, daily.seed, true, deckToUse);
+  const rng = createRng(daily.seed + 77);
+  let nextId = base.nextId;
+
+  const rawBossDeck = daily.deckTemplateIds.map((tpl) =>
+    makeCardInstance(BOSS_CARD_CATALOG, tpl, nextId++)
+  );
+  const shuffledBoss = shuffle(rawBossDeck, rng);
+  const bDraw = drawCards(shuffledBoss, [], GAME_CONFIG.INITIAL_BOSS_HAND_SIZE);
+
+  // Apply Daily Modifiers
+  const modId = daily.modifier.id;
+  if (modId === 'DOUBLE_11_SPIKE') {
+    bDraw.hand.push(makeCardInstance(BOSS_CARD_CATALOG, 'thundering_herd', nextId++));
+  }
+  const startSla = modId === 'SLO_CRUNCH' ? 80 : base.sla;
+  const startMana = modId === 'SLO_CRUNCH' ? base.mana + 1 : base.mana;
+  const bossStartMana = modId === 'DDOS_MONDAY' ? 2 : 1;
+
+  return {
+    ...base,
+    mode: 'DAILY',
+    screen: 'COMBAT',
+    dailyChallenge: daily,
+    sla: startSla,
+    maxSla: startSla,
+    mana: startMana,
+    maxMana: startMana,
+    boss: {
+      ...base.boss,
+      id: `daily_${dateStr}`,
+      archetype: daily.bossArchetype,
+      chapter: `Daily ${dateStr}`,
+      name: daily.bossName,
+      title: `${daily.modifier.name}：${daily.modifier.description}`,
+      hp: daily.bossHp,
+      maxHp: daily.bossHp,
+      mana: bossStartMana,
+      maxMana: bossStartMana,
+      deck: bDraw.deck,
+      hand: bDraw.hand,
+      board: [],
+      revealedCard: null,
+      playsThisTurn: 0,
+      signatureThreat: `${daily.modifier.name}：${daily.modifier.description}`,
+      fatigueCount: 0,
+      taunts: daily.taunts,
+    },
+    nextId,
+  };
 }
 
 /** Synchronous helper for unit tests: auto-purges dying units between steps */
