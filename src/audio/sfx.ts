@@ -119,6 +119,12 @@ class SfxEngine {
     });
   }
 
+  playStartGame() {
+    this.playTone(392, 587.33, 0.12, 'triangle', 0.16);
+    setTimeout(() => this.playTone(523.25, 783.99, 0.14, 'triangle', 0.16), 75);
+    setTimeout(() => this.playTone(783.99, 1046.5, 0.24, 'sine', 0.15), 160);
+  }
+
   playDefeat() {
     [330, 277.18, 220].forEach((f, idx) => {
       setTimeout(() => this.playTone(f, f * 0.85, 0.28, 'sawtooth', 0.12), idx * 140);

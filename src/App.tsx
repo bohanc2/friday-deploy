@@ -23,6 +23,7 @@ import { PhysicalCard } from './components/PhysicalCard';
 import { SpecSelectModal } from './components/SpecSelectModal';
 import { StageBriefing } from './components/StageBriefing';
 import { TargetingOverlay } from './components/TargetingOverlay';
+import { TitleScreen } from './components/TitleScreen';
 import {
   advanceEnemyPhase,
   applyHotfix,
@@ -142,6 +143,7 @@ export function App() {
   );
   const [achievementQueue, setAchievementQueue] = useState<AchievementDef[]>([]);
   const [activeToast, setActiveToast] = useState<AchievementDef | null>(null);
+  const [showTitle, setShowTitle] = useState(true);
   const [lobbyTab, setLobbyTab] = useState<'BATTLE' | 'INTEL' | 'STAGES'>('BATTLE');
   const [deckSlots, setDeckSlots] = useState<CustomDeckSlot[]>(() => loadDeckSlots());
   const [activeSlotId, setActiveSlotId] = useState<DeckSlotId>('slot1');
@@ -685,6 +687,16 @@ export function App() {
     sfx.muted = !muted;
     setMuted(!muted);
   };
+
+  if (showTitle) {
+    return (
+      <TitleScreen
+        muted={muted}
+        onToggleMute={toggleMute}
+        onEnterLobby={() => setShowTitle(false)}
+      />
+    );
+  }
 
   if (state.screen === 'BRIEFING') {
     return (
