@@ -640,4 +640,46 @@ describe('Friday Deploy 16-Stage Engine & Deadlock Regression Tests', () => {
       seenTradeOffs.add(kb.tradeOff);
     }
   });
+
+  it('records turn-by-turn battleLog entries for plays, attacks, Scale Up, Boss actions, and fatigue', () => {
+    let state = createInitialState(1, 42, true);
+    expect(state.battleLog).toEqual([]);
+
+    // Player plays Nginx LB
+    state = {
+      ...state,
+      turn: 4,
+      mana: 10,
+      deck: [],
+      hand: [{ ...PLAYER_CARD_CATALOG.nginx_lb, instanceId: 'lb_log' }],
+      boss: {
+        ...state.boss,
+        deck: [],
+        hand: [{ ...BOSS_CARD_CATALOG.bot_crawler, instanceId: 'bc_log' }],
+        board: [],
+        mana: 5,
+        maxMana: 5,
+      },
+    };
+    state = playCard(state, 'lb_log');
+    expect(state.battleLog.some((e) => e.actor === 'PLAYER' && e.actionType === 'PLAY_CARD' && e.sourceTemplateId === 'nginx_lb')).toBe(true);
+
+    // Player uses Scale Up
+    state = applyHotfix(state, 'lb_log');
+    expect(state.battleLog.some((e) => e.actor === 'PLAYER' && e.actionType === 'SCALE_UP')).toBe(true);
+
+    // Make unit ready and attack Boss
+    state = {
+      ...state,
+      board: state.board.map((u) => ({ ...u, canAttack: true, attacksLeft: 1 })),
+    };
+    state = executeUnitAttack(state, 'lb_log', 'BOSS');
+    expect(state.battleLog.some((e) => e.actor === 'PLAYER' && e.actionType === 'ATTACK' && e.resultText.includes('Boss -4'))).toBe(true);
+
+    // End turn -> Boss fatigues, plays Bot Crawler, Player fatigues
+    state = resolveFullEnemyTurn(state);
+    expect(state.battleLog.some((e) => e.actor === 'BOSS' && e.actionType === 'FATIGUE')).toBe(true);
+    expect(state.battleLog.some((e) => e.actor === 'BOSS' && e.actionType === 'PLAY_CARD' && e.sourceTemplateId === 'bot_crawler')).toBe(true);
+    expect(state.battleLog.some((e) => e.actor === 'PLAYER' && e.actionType === 'FATIGUE')).toBe(true);
+  });
 });
