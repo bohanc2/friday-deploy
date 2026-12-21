@@ -1,32 +1,23 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   BookOpen,
   CheckCircle2,
-  Coins,
   Lock,
   Map as MapIcon,
   Network,
-  RotateCw,
-  Shield,
-  Sparkles,
   Swords,
   Trophy,
 } from 'lucide-react';
 import { ACHIEVEMENTS, AchievementId } from '../data/achievements';
 import { BOSS_CATALOG, STAGE_BRIEFINGS } from '../data/bosses';
-import {
-  BOSS_CARD_CATALOG,
-  PLAYER_CARD_CATALOG,
-  PLAYER_DECK_BY_STAGE,
-} from '../data/cards';
-import { getCardKnowledge, SYNERGY_DEFS } from '../data/learning';
-import { CardDef, StageNumber } from '../types/game';
+import { StageNumber } from '../types/game';
+import { CustomDeckSlot, DeckSlotId } from '../utils/decks';
 import { CampaignProgress, getTrophyCount } from '../utils/progress';
 import { AchievementModal } from './AchievementModal';
 import { BlueprintViewer } from './BlueprintViewer';
 import { BossAvatar } from './BossAvatar';
-import { CardArt } from './CardArt';
-import { KeywordBadge } from './KeywordBadge';
+import { DeckBuilderPanel } from './DeckBuilderPanel';
 
 type LobbyTab = 'BATTLE' | 'INTEL' | 'STAGES';
 
@@ -35,28 +26,17 @@ interface Props {
   progress: CampaignProgress;
   unlockedAchievements: AchievementId[];
   initialTab?: LobbyTab;
+  deckSlots: CustomDeckSlot[];
+  activeSlotId: DeckSlotId;
+  deckWarning: string | null;
   onSelectStage: (stage: StageNumber) => void;
+  onTabChange?: (tab: LobbyTab) => void;
+  onSelectSlot: (slotId: DeckSlotId) => void;
+  onAddCard: (templateId: string) => void;
+  onRemoveCard: (templateId: string) => void;
+  onApplyRecommended: () => void;
+  onClearDeck: () => void;
   onStart: () => void;
-}
-
-interface GroupedDeckEntry {
-  card: CardDef;
-  count: number;
-}
-
-function groupDeck(
-  templateIds: string[],
-  catalog: Record<string, CardDef>
-): GroupedDeckEntry[] {
-  const map = new Map<string, GroupedDeckEntry>();
-  for (const id of templateIds) {
-    const def = catalog[id];
-    if (!def) continue;
-    const existing = map.get(id);
-    if (existing) existing.count += 1;
-    else map.set(id, { card: def, count: 1 });
-  }
-  return Array.from(map.values()).sort((a, b) => a.card.cost - b.card.cost);
 }
 
 export const StageBriefing: React.FC<Props> = ({
@@ -64,14 +44,30 @@ export const StageBriefing: React.FC<Props> = ({
   progress,
   unlockedAchievements,
   initialTab = 'BATTLE',
+  deckSlots,
+  activeSlotId,
+  deckWarning,
   onSelectStage,
+  onTabChange,
+  onSelectSlot,
+  onAddCard,
+  onRemoveCard,
+  onApplyRecommended,
+  onClearDeck,
   onStart,
 }) => {
   const [tab, setTab] = useState<LobbyTab>(initialTab);
-  const [intelSide, setIntelSide] = useState<'PLAYER' | 'BOSS'>('PLAYER');
-  const [flippedIds, setFlippedIds] = useState<Record<string, boolean>>({});
   const [blueprintStage, setBlueprintStage] = useState<StageNumber | null>(null);
   const [showAchievements, setShowAchievements] = useState(false);
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
+
+  const changeTab = (next: LobbyTab) => {
+    setTab(next);
+    onTabChange?.(next);
+  };
 
   const briefing =
     STAGE_BRIEFINGS.find((b) => b.stage === selectedStage) ?? STAGE_BRIEFINGS[0];
@@ -79,31 +75,9 @@ export const StageBriefing: React.FC<Props> = ({
   const trophies = getTrophyCount(progress);
   const progressPct = (progress.clearedStages.length / 16) * 100;
 
-  const playerDeckIds = PLAYER_DECK_BY_STAGE[selectedStage] ?? [];
-  const playerDeckList = useMemo(
-    () => groupDeck(playerDeckIds, PLAYER_CARD_CATALOG),
-    [playerDeckIds]
-  );
-  const bossDeckList = useMemo(
-    () => groupDeck(boss.deckTemplateIds, BOSS_CARD_CATALOG),
-    [boss.deckTemplateIds]
-  );
-
-  const deckSynergies = useMemo(
-    () =>
-      SYNERGY_DEFS.filter((syn) =>
-        syn.requiredTemplates.every((tpl) => playerDeckIds.includes(tpl))
-      ),
-    [playerDeckIds]
-  );
-
-  const toggleFlip = (templateId: string) => {
-    setFlippedIds((prev) => ({ ...prev, [templateId]: !prev[templateId] }));
-  };
-
   return (
     <div className="lobby-backdrop">
-      <div className="lobby-shell">
+      <div className={`lobby-shell ${tab === 'INTEL' ? 'wide-mode' : ''}`}>
         <header className="lobby-top-bar">
           <div className="lobby-progress-pill">
             <span className="arena-num">
@@ -184,115 +158,24 @@ export const StageBriefing: React.FC<Props> = ({
             </div>
           )}
 
-          {tab === 'INTEL' && (
-            <div className="intel-panel">
-              <div className="intel-toggle-row">
-                <button
-                  className={`cr-btn intel-toggle-btn ${
-                    intelSide === 'PLAYER' ? 'tab-active' : 'tab-idle'
-                  }`}
-                  onClick={() => setIntelSide('PLAYER')}
-                >
-                  🛡️ 我方牌組（點卡翻看知識背面）
-                </button>
-                <button
-                  className={`cr-btn intel-toggle-btn ${
-                    intelSide === 'BOSS' ? 'intel-boss-active' : 'tab-idle'
-                  }`}
-                  onClick={() => setIntelSide('BOSS')}
-                >
-                  💀 敵方情報（{boss.deckTemplateIds.length} 張）
-                </button>
-              </div>
-
-              {intelSide === 'PLAYER' && deckSynergies.length > 0 && (
-                <div className="synergy-strip">
-                  <Sparkles size={14} color="#fde047" />
-                  <span>
-                    本關連動：
-                    {deckSynergies
-                      .map((s) => `【${s.name}】${s.effectSummary}`)
-                      .join(' ｜ ')}
-                  </span>
-                </div>
-              )}
-
-              <div className="intel-grid">
-                {(intelSide === 'PLAYER' ? playerDeckList : bossDeckList).map(
-                  ({ card, count }) => {
-                    const isFlipped = Boolean(flippedIds[card.templateId]);
-                    const knowledge = getCardKnowledge(card.templateId);
-                    return (
-                      <div
-                        key={card.templateId}
-                        className={`flip-card-scene ${isFlipped ? 'is-flipped' : ''}`}
-                        onClick={() => toggleFlip(card.templateId)}
-                        title="點擊翻轉查看知識卡背"
-                      >
-                        <div className="flip-card-inner">
-                          {/* Front Face */}
-                          <div
-                            className={`flip-face flip-front intel-card-row ${
-                              intelSide === 'BOSS' ? 'boss-row' : ''
-                            }`}
-                          >
-                            <div className="intel-art-thumb">
-                              <CardArt card={card} size={22} />
-                            </div>
-                            <div className="intel-card-info">
-                              <div className="intel-card-head">
-                                <span className="intel-card-name">
-                                  {card.name}
-                                </span>
-                                <span className="intel-copy-count">
-                                  ×{count}
-                                </span>
-                                {card.keyword && (
-                                  <KeywordBadge keyword={card.keyword} />
-                                )}
-                              </div>
-                              <div className="intel-card-hint">
-                                {card.shortHint}
-                              </div>
-                            </div>
-                            <div className="intel-card-stats">
-                              <span className="intel-cost-coin">
-                                <Coins size={12} /> {card.cost}
-                              </span>
-                              {card.kind === 'MINION' ? (
-                                <span className="intel-atkdef">
-                                  <Swords size={11} color="#f59e0b" /> {card.atk}{' '}
-                                  <Shield size={11} color="#16a34a" /> {card.def}
-                                </span>
-                              ) : (
-                                <span className="intel-spell-pill">法術</span>
-                              )}
-                              <RotateCw size={11} color="#64748b" />
-                            </div>
-                          </div>
-
-                          {/* Back Face — Concise 3-line Knowledge Essence */}
-                          <div className="flip-face flip-back">
-                            <div className="kb-line">
-                              <span className="kb-tag pain">痛點</span>
-                              <span>{knowledge.painPoint}</span>
-                            </div>
-                            <div className="kb-line">
-                              <span className="kb-tag cost">代價</span>
-                              <span>{knowledge.tradeOff}</span>
-                            </div>
-                            <div className="kb-line">
-                              <span className="kb-tag real">案例</span>
-                              <span>{knowledge.realWorld}</span>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  }
-                )}
-              </div>
+          {deckWarning && (
+            <div className="deck-warning-banner" role="alert">
+              <AlertTriangle size={16} />
+              <span>{deckWarning}</span>
             </div>
+          )}
+
+          {tab === 'INTEL' && (
+            <DeckBuilderPanel
+              selectedStage={selectedStage}
+              slots={deckSlots}
+              activeSlotId={activeSlotId}
+              onSelectSlot={onSelectSlot}
+              onAddCard={onAddCard}
+              onRemoveCard={onRemoveCard}
+              onApplyRecommended={onApplyRecommended}
+              onClearDeck={onClearDeck}
+            />
           )}
 
           {tab === 'STAGES' && (
@@ -323,7 +206,7 @@ export const StageBriefing: React.FC<Props> = ({
                         onClick={() => {
                           if (!unlocked) return;
                           onSelectStage(b.stage);
-                          setTab('BATTLE');
+                          changeTab('BATTLE');
                         }}
                       >
                         <div className="map-card-top">
@@ -361,7 +244,7 @@ export const StageBriefing: React.FC<Props> = ({
             className={`cr-btn lobby-nav-btn ${
               tab === 'BATTLE' ? 'nav-active' : 'nav-idle'
             }`}
-            onClick={() => setTab('BATTLE')}
+            onClick={() => changeTab('BATTLE')}
           >
             <Swords size={18} />
             <span>戰場</span>
@@ -370,7 +253,7 @@ export const StageBriefing: React.FC<Props> = ({
             className={`cr-btn lobby-nav-btn ${
               tab === 'INTEL' ? 'nav-active' : 'nav-idle'
             }`}
-            onClick={() => setTab('INTEL')}
+            onClick={() => changeTab('INTEL')}
           >
             <BookOpen size={18} />
             <span>牌組與情報</span>
@@ -379,7 +262,7 @@ export const StageBriefing: React.FC<Props> = ({
             className={`cr-btn lobby-nav-btn ${
               tab === 'STAGES' ? 'nav-active' : 'nav-idle'
             }`}
-            onClick={() => setTab('STAGES')}
+            onClick={() => changeTab('STAGES')}
           >
             <MapIcon size={18} />
             <span>戰役地圖</span>

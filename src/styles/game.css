@@ -3129,3 +3129,348 @@ body {
   font-size: 0.94rem;
   box-shadow: 0 5px 0 #14532d;
 }
+
+/* === 20-CARD DECK BUILDER === */
+.lobby-shell.wide-mode {
+  max-width: 1120px;
+}
+
+.deck-warning-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: linear-gradient(180deg, #fee2e2, #fca5a5);
+  color: #7f1d1d;
+  border: 3px solid var(--outline);
+  border-radius: 12px;
+  padding: 7px 14px;
+  margin-bottom: 10px;
+  font-size: 0.85rem;
+  font-weight: 900;
+  box-shadow: 0 3px 0 #7f1d1d;
+}
+
+.deck-builder-layout {
+  display: grid;
+  grid-template-columns: 1fr 270px;
+  gap: 14px;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  align-items: stretch;
+}
+
+.db-main-col {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.db-top-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.db-cat-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.db-cat-tab {
+  padding: 6px 11px;
+  font-size: 0.78rem;
+  border-radius: 10px;
+}
+
+.db-boss-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  font-size: 0.78rem;
+  border-radius: 10px;
+  flex-shrink: 0;
+}
+
+.db-collection-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  max-height: 410px;
+  overflow-y: auto;
+  padding-right: 4px;
+  align-content: start;
+}
+
+.db-card-item {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+}
+
+.db-card-item .flip-card-scene {
+  flex: 1;
+  min-width: 0;
+}
+
+.db-add-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 48px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  padding: 4px;
+  font-size: 0.7rem;
+  font-weight: 900;
+}
+
+.db-add-btn.add-ok {
+  background: linear-gradient(180deg, #4ade80, #16a34a);
+  color: #fff;
+  box-shadow: 0 3px 0 #14532d;
+}
+
+.db-add-btn.add-max {
+  background: linear-gradient(180deg, #64748b, #475569);
+  color: #cbd5e1;
+  box-shadow: 0 3px 0 #1e293b;
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
+/* Right Fixed Sidebar */
+.db-sidebar {
+  background: linear-gradient(180deg, #1e40af 0%, #1e3a8a 100%);
+  border: 3.5px solid var(--outline);
+  border-radius: 18px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 5px 0 var(--outline), inset 0 2px 0 rgba(255, 255, 255, 0.2);
+  max-height: 465px;
+  min-height: 0;
+}
+
+.db-slot-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.db-slot-btn {
+  padding: 5px 4px;
+  font-size: 0.74rem;
+  border-radius: 9px;
+}
+
+.db-count-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+}
+
+.db-count-label {
+  font-size: 0.86rem;
+  font-weight: 900;
+  color: #fef08a;
+  text-shadow: 0 2px 0 #1e1b4b;
+}
+
+.db-count-badge {
+  font-size: 0.88rem;
+  font-weight: 900;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 2.5px solid var(--outline);
+}
+
+.db-count-badge.full {
+  background: linear-gradient(180deg, #4ade80, #16a34a);
+  color: #fff;
+}
+
+.db-count-badge.incomplete {
+  background: linear-gradient(180deg, #f87171, #dc2626);
+  color: #fff;
+}
+
+/* Budget Cost Curve (1 ~ 6+) */
+.mana-curve-box {
+  background: rgba(15, 23, 42, 0.48);
+  border: 2.5px solid var(--outline);
+  border-radius: 12px;
+  padding: 8px 8px 6px;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+}
+
+.curve-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.curve-val {
+  font-size: 0.68rem;
+  font-weight: 900;
+  color: #fde047;
+  min-height: 13px;
+  line-height: 1;
+}
+
+.curve-track {
+  width: 100%;
+  height: 44px;
+  background: rgba(30, 27, 75, 0.65);
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+}
+
+.curve-bar {
+  width: 100%;
+  background: linear-gradient(180deg, #fef08a 0%, #f59e0b 100%);
+  border-radius: 4px 4px 0 0;
+  transition: height 0.2s ease;
+}
+
+.curve-lbl {
+  font-size: 0.68rem;
+  font-weight: 900;
+  color: #cbd5e1;
+}
+
+.db-action-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+}
+
+.db-rec-btn {
+  background: linear-gradient(180deg, #fde047, #f59e0b);
+  color: #451a03;
+  text-shadow: none;
+  font-size: 0.78rem;
+  padding: 6px 8px;
+  border-radius: 10px;
+  box-shadow: 0 3px 0 #92400e;
+}
+
+.db-clear-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: linear-gradient(180deg, #f87171, #dc2626);
+  color: #fff;
+  font-size: 0.75rem;
+  padding: 6px 9px;
+  border-radius: 10px;
+  box-shadow: 0 3px 0 #7f1d1d;
+}
+
+.db-deck-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-right: 3px;
+  min-height: 0;
+}
+
+.db-deck-entry {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #fef9c3;
+  color: #1e1b4b;
+  border: 2.5px solid var(--outline);
+  border-radius: 10px;
+  padding: 4px 6px;
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.db-entry-cost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fde047, #d97706);
+  border: 2px solid var(--outline);
+  font-size: 0.72rem;
+  font-weight: 900;
+  flex-shrink: 0;
+}
+
+.db-entry-name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.db-entry-qty {
+  font-weight: 900;
+  color: #1e40af;
+  flex-shrink: 0;
+}
+
+.db-minus-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 7px;
+  background: linear-gradient(180deg, #f87171, #dc2626);
+  box-shadow: 0 2px 0 #7f1d1d;
+  flex-shrink: 0;
+}
+
+.db-empty-hint {
+  background: rgba(15, 23, 42, 0.35);
+  border: 2px dashed rgba(254, 240, 138, 0.45);
+  border-radius: 12px;
+  padding: 16px 10px;
+  text-align: center;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #fde68a;
+  line-height: 1.5;
+}
+
+@media (max-width: 820px) {
+  .deck-builder-layout {
+    grid-template-columns: 1fr;
+  }
+  .db-collection-grid {
+    grid-template-columns: 1fr;
+    max-height: 280px;
+  }
+  .db-sidebar {
+    max-height: 280px;
+  }
+}

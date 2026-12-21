@@ -68,6 +68,16 @@ import {
   loadProgress,
   markStageCleared,
 } from './utils/progress';
+import {
+  CustomDeckSlot,
+  DeckSlotId,
+  addCardToDeck,
+  getRecommendedDeck,
+  loadDeckSlots,
+  removeCardFromDeck,
+  saveDeckSlots,
+  validateDeck,
+} from './utils/decks';
 
 interface Point {
   x: number;
@@ -132,6 +142,9 @@ export function App() {
   const [achievementQueue, setAchievementQueue] = useState<AchievementDef[]>([]);
   const [activeToast, setActiveToast] = useState<AchievementDef | null>(null);
   const [lobbyTab, setLobbyTab] = useState<'BATTLE' | 'INTEL' | 'STAGES'>('BATTLE');
+  const [deckSlots, setDeckSlots] = useState<CustomDeckSlot[]>(() => loadDeckSlots());
+  const [activeSlotId, setActiveSlotId] = useState<DeckSlotId>('slot1');
+  const [deckWarning, setDeckWarning] = useState<string | null>(null);
   const [state, setState] = useState<GameState>(() =>
     createInitialState(loadProgress().unlockedStage)
   );
@@ -522,6 +535,46 @@ export function App() {
     return defender ? previewCombat(attacker, defender) : null;
   }, [state.selectedAttackerId, state.hoveredTargetId, state.board, state.boss.board]);
 
+  const activeDeck =
+    deckSlots.find((s) => s.id === activeSlotId)?.cards ?? deckSlots[0]?.cards ?? [];
+
+  const updateActiveSlotCards = (updater: (cards: string[]) => string[]) => {
+    setDeckSlots((prev) => {
+      const next = prev.map((s) =>
+        s.id === activeSlotId ? { ...s, cards: updater(s.cards) } : s
+      );
+      saveDeckSlots(next);
+      const updatedCards =
+        next.find((s) => s.id === activeSlotId)?.cards ?? [];
+      if (validateDeck(updatedCards).valid) {
+        setDeckWarning(null);
+      }
+      return next;
+    });
+  };
+
+  const handleSelectSlot = (slotId: DeckSlotId) => {
+    setActiveSlotId(slotId);
+    const chosen = deckSlots.find((s) => s.id === slotId)?.cards ?? [];
+    if (validateDeck(chosen).valid) setDeckWarning(null);
+  };
+
+  const handleAddCard = (templateId: string) => {
+    updateActiveSlotCards((cards) => addCardToDeck(cards, templateId));
+  };
+
+  const handleRemoveCard = (templateId: string) => {
+    updateActiveSlotCards((cards) => removeCardFromDeck(cards, templateId));
+  };
+
+  const handleApplyRecommended = () => {
+    updateActiveSlotCards(() => getRecommendedDeck(state.stage));
+  };
+
+  const handleClearDeck = () => {
+    updateActiveSlotCards(() => []);
+  };
+
   const handleSelectStage = (
     stage: StageNumber,
     tab: 'BATTLE' | 'INTEL' | 'STAGES' = 'BATTLE'
@@ -532,11 +585,21 @@ export function App() {
     setIsPlayerAttacking(false);
     setLobbyTab(tab);
     tauntIdxRef.current = 0;
-    setState(createInitialState(stage));
+    const validCustom = validateDeck(activeDeck).valid ? activeDeck : undefined;
+    setState(createInitialState(stage, Date.now(), false, validCustom));
   };
 
   const handleOpenSpecSelect = () => {
-    setState((prev) => openSpecSelect(prev));
+    const check = validateDeck(activeDeck);
+    if (!check.valid) {
+      setDeckWarning(check.reason ?? '牌組需滿 20 張才能出戰');
+      setLobbyTab('INTEL');
+      return;
+    }
+    setDeckWarning(null);
+    setState((prev) =>
+      openSpecSelect(createInitialState(prev.stage, Date.now(), false, activeDeck))
+    );
   };
 
   const handleChooseSpec = (optionId: string) => {
@@ -616,7 +679,16 @@ export function App() {
           progress={progress}
           unlockedAchievements={unlockedAchievements}
           initialTab={lobbyTab}
+          deckSlots={deckSlots}
+          activeSlotId={activeSlotId}
+          deckWarning={deckWarning}
           onSelectStage={(s) => handleSelectStage(s, lobbyTab)}
+          onTabChange={setLobbyTab}
+          onSelectSlot={handleSelectSlot}
+          onAddCard={handleAddCard}
+          onRemoveCard={handleRemoveCard}
+          onApplyRecommended={handleApplyRecommended}
+          onClearDeck={handleClearDeck}
           onStart={handleOpenSpecSelect}
         />
         {activeToast && (
@@ -725,7 +797,17 @@ export function App() {
             onClick={() => {
               setHotfixMode(false);
               setBossBubbleText(null);
-              setState(openSpecSelect(createInitialState(state.stage)));
+              const check = validateDeck(activeDeck);
+              if (!check.valid) {
+                setDeckWarning(check.reason ?? '牌組需滿 20 張才能出戰');
+                handleSelectStage(state.stage, 'INTEL');
+                return;
+              }
+              setState(
+                openSpecSelect(
+                  createInitialState(state.stage, Date.now(), false, activeDeck)
+                )
+              );
             }}
           >
             <RotateCcw size={13} /> 重開
