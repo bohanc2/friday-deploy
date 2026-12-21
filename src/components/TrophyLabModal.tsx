@@ -2,6 +2,8 @@ import React from 'react';
 import { Check, Lock, Palette, Sparkles, Trophy, X } from 'lucide-react';
 import { PLAYER_CARD_CATALOG } from '../data/cards';
 import { SHOP_CARD_ITEMS, SHOP_THEME_ITEMS, ShopThemeId } from '../data/shop';
+import { getLocalizedShopCardTagline, getLocalizedShopTheme } from '../i18n/localize';
+import { useI18n } from '../i18n/useI18n';
 import { ShopState, getAvailableTrophies } from '../utils/shopProgress';
 import { CardArt } from './CardArt';
 
@@ -20,6 +22,7 @@ export const TrophyLabModal: React.FC<Props> = ({
   onSelectOrBuyTheme,
   onClose,
 }) => {
+  const { locale, t } = useI18n();
   const balance = getAvailableTrophies(totalTrophies, shop);
 
   return (
@@ -27,20 +30,19 @@ export const TrophyLabModal: React.FC<Props> = ({
       <div
         className="trophy-lab-modal"
         role="dialog"
-        aria-label="架構師商店 Trophy Lab"
+        aria-label={t('trophyLab.title')}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="blueprint-header">
           <div className="blueprint-title-row">
             <Trophy size={20} color="#facc15" />
-            <span className="cr-title">架構師商店 · Trophy Lab</span>
+            <span className="cr-title">{t('trophyLab.title')}</span>
           </div>
           <div className="lab-header-right">
             <span className="lab-balance-pill">
-              可用 🏆 {balance}
-              <small>（總獎盃 {totalTrophies}）</small>
+              🏆 {t('trophyLab.available', { avail: balance, total: totalTrophies })}
             </span>
-            <button className="cr-btn icon-btn" onClick={onClose}>
+            <button className="cr-btn icon-btn" onClick={onClose} aria-label={t('common.close')}>
               <X size={15} />
             </button>
           </div>
@@ -48,7 +50,7 @@ export const TrophyLabModal: React.FC<Props> = ({
 
         <section className="lab-section">
           <h3 className="lab-sec-title">
-            <Sparkles size={15} color="#facc15" /> 傳說級架構卡（解鎖後可加入自訂牌組）
+            <Sparkles size={15} color="#facc15" /> {t('trophyLab.cardsTab')}
           </h3>
           <div className="lab-grid">
             {SHOP_CARD_ITEMS.map((item) => {
@@ -68,9 +70,13 @@ export const TrophyLabModal: React.FC<Props> = ({
                   <div className="lab-item-info">
                     <div className="lab-item-name">
                       {card.name}
-                      <span className="lab-cost-chip">{card.cost} 金幣</span>
+                      <span className="lab-cost-chip">
+                        {t('common.cost', { cost: card.cost })}
+                      </span>
                     </div>
-                    <div className="lab-item-desc">{item.tagline}</div>
+                    <div className="lab-item-desc">
+                      {getLocalizedShopCardTagline(item, locale)}
+                    </div>
                   </div>
                   <button
                     className={`cr-btn lab-buy-btn ${
@@ -81,14 +87,16 @@ export const TrophyLabModal: React.FC<Props> = ({
                   >
                     {owned ? (
                       <>
-                        <Check size={13} /> 已擁有
+                        <Check size={13} /> {t('trophyLab.owned')}
                       </>
                     ) : !affordable ? (
                       <>
                         <Lock size={12} /> 🏆 {item.price}
                       </>
                     ) : (
-                      <>兌換 🏆 {item.price}</>
+                      <>
+                        {t('trophyLab.buy')} 🏆 {item.price}
+                      </>
                     )}
                   </button>
                 </div>
@@ -99,10 +107,11 @@ export const TrophyLabModal: React.FC<Props> = ({
 
         <section className="lab-section">
           <h3 className="lab-sec-title">
-            <Palette size={15} color="#38bdf8" /> 戰場外觀主題
+            <Palette size={15} color="#38bdf8" /> {t('trophyLab.themesTab')}
           </h3>
           <div className="lab-grid">
-            {SHOP_THEME_ITEMS.map((theme) => {
+            {SHOP_THEME_ITEMS.map((rawTheme) => {
+              const theme = getLocalizedShopTheme(rawTheme, locale);
               const owned = shop.unlockedThemes.includes(theme.id);
               const active = shop.activeTheme === theme.id;
               const affordable = balance >= theme.price;
@@ -133,12 +142,14 @@ export const TrophyLabModal: React.FC<Props> = ({
                   >
                     {active ? (
                       <>
-                        <Check size={13} /> 使用中
+                        <Check size={13} /> {t('trophyLab.active')}
                       </>
                     ) : owned ? (
-                      '套用'
+                      t('trophyLab.equip')
                     ) : (
-                      <>解鎖 🏆 {theme.price}</>
+                      <>
+                        {t('trophyLab.buy')} 🏆 {theme.price}
+                      </>
                     )}
                   </button>
                 </div>

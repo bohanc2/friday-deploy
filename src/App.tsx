@@ -142,6 +142,18 @@ import {
   saveDeckSlots,
   validateDeck,
 } from './utils/decks';
+import {
+  getLocalizedAchievement,
+  getLocalizedBoss,
+  getLocalizedCardHint,
+  getLocalizedCardName,
+  getLocalizedCardTaunt,
+  getLocalizedDailyModifier,
+  getLocalizedRelic,
+  getLocalizedSpecDecision,
+  localizeCardInstance,
+} from './i18n/localize';
+import { useI18n } from './i18n/useI18n';
 
 interface Point {
   x: number;
@@ -199,6 +211,7 @@ function getElementCenter(el: HTMLElement | null | undefined): Point | null {
 }
 
 export function App() {
+  const { locale, t } = useI18n();
   const [progress, setProgress] = useState<CampaignProgress>(() => loadProgress());
   const [settings, setSettings] = useState<PlayerSettings>(() => loadPlayerSettings());
   const [audioSettings, setAudioSettings] = useState<AudioSettings>(() => {
@@ -516,8 +529,14 @@ export function App() {
         sfx.playCacheShatter();
       } else if (evt.type === 'BOSS_CARD_REVEAL') {
         sfx.playCardReveal();
-        const cardTaunt = state.boss.revealedCard?.tauntLine;
-        const fallback = state.boss.taunts;
+        const revCard = state.boss.revealedCard;
+        const cardTaunt = revCard
+          ? getLocalizedCardTaunt(revCard, locale)
+          : undefined;
+        const fallback =
+          state.mode === 'CAMPAIGN'
+            ? getLocalizedBoss(state.stage, locale).taunts
+            : state.boss.taunts;
         const line =
           cardTaunt ??
           (fallback.length > 0
@@ -543,17 +562,17 @@ export function App() {
         sfx.playSlaStamp();
         setShaking(true);
         setTimeout(() => setShaking(false), 450);
-        setSlaBannerText('⚠️ 99.999% SLA 已簽署：風險與獎勵翻倍！');
+        setSlaBannerText(t('combat.slaSignedBanner'));
         setTimeout(() => setSlaBannerText(null), 2600);
       } else if (evt.type === 'SLA_CONTRACT_REWARD') {
         sfx.playCombo();
-        setSlaBannerText('✅ SLA 契約達標！+2 Budget、全體節點 +1/+1');
+        setSlaBannerText(t('combat.slaRewardBanner'));
         setTimeout(() => setSlaBannerText(null), 2600);
       } else if (evt.type === 'SLA_CONTRACT_PENALTY') {
         sfx.playInvalid();
         setShaking(true);
         setTimeout(() => setShaking(false), 380);
-        setSlaBannerText('⚠️ SLA 違約罰款：下回合 Budget -1');
+        setSlaBannerText(t('combat.slaPenaltyBanner'));
         setTimeout(() => setSlaBannerText(null), 2400);
       } else if (evt.type === 'SYNERGY_TRIGGERED') {
         sfx.playCombo();
@@ -562,9 +581,10 @@ export function App() {
           setTimeout(() => setComboBanner(null), 1500);
         }
       } else if (evt.type === 'ARCHETYPE_RESONANCE') {
-        const text = evt.text ?? '流派共鳴觸發！';
-        if (text.includes('邊緣快取')) sfx.playArchetypeResonance('ZERO_DB');
-        else if (text.includes('非同步削峰')) {
+        const text = evt.text ?? t('combat.archetypeResonanceFallback');
+        if (text.includes('邊緣快取') || text.includes('Edge Cache')) {
+          sfx.playArchetypeResonance('ZERO_DB');
+        } else if (text.includes('非同步削峰') || text.includes('Async')) {
           sfx.playArchetypeResonance('EVENT_DRIVEN');
           setEventBeamActive(true);
           setTimeout(() => setEventBeamActive(false), 950);
@@ -603,7 +623,7 @@ export function App() {
       setPopups(nextPopups);
       setTimeout(() => setPopups({}), 980);
     }
-  }, [state.pendingEvents, state.boss.taunts, state.boss.revealedCard?.tauntLine]);
+  }, [state.pendingEvents, state.boss.taunts, state.boss.revealedCard, state.mode, state.stage, locale, t]);
 
   // Auto-purge dying units AFTER their 280ms shatter/fade animation finishes!
   const dyingNow = hasDyingUnits(state);
@@ -779,8 +799,8 @@ export function App() {
     ) {
       markStage2ChainHintSeen();
       setStage2UnlockBanner(true);
-      const t = window.setTimeout(() => setStage2UnlockBanner(false), 6500);
-      return () => window.clearTimeout(t);
+      const timer = window.setTimeout(() => setStage2UnlockBanner(false), 6500);
+      return () => window.clearTimeout(timer);
     }
   }, [state.screen, state.mode, state.stage, unlockedFeatures.archChain]);
 
@@ -933,7 +953,7 @@ export function App() {
 
   const handleCopyDailyReport = async () => {
     const dateStr = state.dailyChallenge?.dateStr ?? getTodayDateString();
-    const text = buildDailyShareReport(state, dateStr, settings.playerName);
+    const text = buildDailyShareReport(state, dateStr, settings.playerName, locale);
     try {
       await navigator.clipboard.writeText(text);
     } catch {
@@ -953,7 +973,7 @@ export function App() {
     if (canCustom) {
       const check = validateDeck(activeDeck);
       if (!check.valid) {
-        setDeckWarning(check.reason ?? '牌組需滿 20 張才能出戰');
+        setDeckWarning(check.reason ?? t('deckBuilder.deckIncompleteWarn'));
         setLobbyTab('INTEL');
         return;
       }
@@ -1144,14 +1164,17 @@ export function App() {
             onClose={() => setShowSettings(false)}
           />
         )}
-        {activeToast && (
-          <div className="achievement-toast" role="status">
-            <div className="ach-toast-title">
-              🏆 隱藏成就解鎖：{activeToast.title}
+        {activeToast && (() => {
+          const toastAch = getLocalizedAchievement(activeToast, locale);
+          return (
+            <div className="achievement-toast" role="status">
+              <div className="ach-toast-title">
+                🏆 {t('achievements.toastTitle', { title: toastAch.title })}
+              </div>
+              <div className="ach-toast-desc">{toastAch.realWorldEvent}</div>
             </div>
-            <div className="ach-toast-desc">{activeToast.realWorldEvent}</div>
-          </div>
-        )}
+          );
+        })()}
       </>
     );
   }
@@ -1185,6 +1208,22 @@ export function App() {
     : cursorPos;
 
   const nextStage = state.stage < 16 ? ((state.stage + 1) as StageNumber) : null;
+  const localizedBoss =
+    state.mode === 'CAMPAIGN' ? getLocalizedBoss(state.stage, locale) : null;
+  const bossDisplayName = localizedBoss?.name ?? state.boss.name;
+  const bossDisplayThreat =
+    localizedBoss?.signatureThreat ?? state.boss.signatureThreat;
+  const localizedDailyMod = state.dailyChallenge
+    ? getLocalizedDailyModifier(state.dailyChallenge.modifier, locale)
+    : null;
+  const localizedActiveSpec = state.activeSpec
+    ? getLocalizedSpecDecision(state.stage, locale).options.find(
+        (o) => o.id === state.activeSpec?.id
+      ) ?? state.activeSpec
+    : null;
+  const localizedToast = activeToast
+    ? getLocalizedAchievement(activeToast, locale)
+    : null;
   const handCount = state.hand.length;
   const maxSpreadDeg = Math.min(26, Math.max(0, (handCount - 1) * 5));
   const enemyHandCount = state.boss.hand.length;
@@ -1213,18 +1252,26 @@ export function App() {
           </span>
           <span className="stage-pill">
             {state.mode === 'ENDLESS' && state.endlessRun
-              ? `🚀 IPO Wave ${state.endlessRun.wave} · ${state.endlessRun.availabilityLabel}`
+              ? `🚀 ${t('combat.endlessHeader', {
+                  wave: state.endlessRun.wave,
+                  avail: state.endlessRun.availabilityLabel,
+                })}`
               : state.mode === 'DAILY' && state.dailyChallenge
-                ? `🔥 每日 P0 · ${state.dailyChallenge.dateStr}`
-                : `Stage ${state.stage} · ${state.boss.chapter}`}
+                ? `🔥 ${t('combat.dailyHeader', {
+                    date: state.dailyChallenge.dateStr,
+                  })}`
+                : t('combat.campaignHeader', {
+                    stage: state.stage,
+                    chapter: state.boss.chapter,
+                  })}
           </span>
-          <span className="turn-pill">第 {state.turn} 回合</span>
-          {state.mode === 'DAILY' && state.dailyChallenge && (
+          <span className="turn-pill">{t('combat.turnBadge', { turn: state.turn })}</span>
+          {state.mode === 'DAILY' && state.dailyChallenge && localizedDailyMod && (
             <span
               className="daily-mod-pill"
-              title={state.dailyChallenge.modifier.description}
+              title={localizedDailyMod.description}
             >
-              {state.dailyChallenge.modifier.badgeLabel}
+              {localizedDailyMod.badgeLabel}
             </span>
           )}
           {state.mode === 'ENDLESS' &&
@@ -1233,55 +1280,58 @@ export function App() {
               <span
                 className="endless-relic-bar"
                 title={state.endlessRun.relics
-                  .map((r) => `${RELIC_CATALOG[r].name}：${RELIC_CATALOG[r].description}`)
+                  .map((r) => {
+                    const rel = getLocalizedRelic(RELIC_CATALOG[r], locale);
+                    return `${rel.name}: ${rel.description}`;
+                  })
                   .join('\n')}
               >
                 {state.endlessRun.relics.map((r) => RELIC_CATALOG[r].emoji).join(' ')}
               </span>
             )}
-          {state.activeSpec && (
-            <span className="active-spec-badge" title={state.activeSpec.summary}>
-              {state.activeSpec.badgeLabel}
+          {localizedActiveSpec && (
+            <span className="active-spec-badge" title={localizedActiveSpec.summary}>
+              {localizedActiveSpec.badgeLabel}
             </span>
           )}
           <span className="phase-hint-pill">
             {state.partitionLockActive
-              ? '⚠️ CP 分區鎖定：本回合無法出牌'
+              ? t('combat.cpLockedHint')
               : state.phase === 'PLAYER_TURN'
                 ? state.selectedAttackerId
-                  ? '點敵方節點或 Boss（右鍵取消）'
-                  : '點綠框節點攻擊目標'
+                  ? t('combat.selectTargetHint')
+                  : t('combat.selectAttackerHint')
                 : state.phase === 'ENEMY_PLAY_REVEAL'
-                  ? '對手出牌中...'
-                  : '對手行動中...'}
+                  ? t('combat.enemyPlayingHint')
+                  : t('combat.enemyActingHint')}
           </span>
         </div>
         <div className="top-controls">
           <button
             className="cr-btn icon-btn"
             onClick={() => setShowTutorial(true)}
-            title="重看互動式新手教學"
+            title={t('combat.guideBtnTitle')}
           >
-            ❓ 教學
+            ❓ {t('combat.guideBtn')}
           </button>
           <button
             className="cr-btn icon-btn"
             onClick={() => setShowSettings(true)}
-            title={`系統設定（${settings.playerName}）`}
+            title={t('combat.settingsBtnTitle', { name: settings.playerName })}
           >
-            ⚙️ 設定
+            ⚙️ {t('combat.settingsBtn')}
           </button>
           <button
             className="cr-btn icon-btn"
             onClick={() => handleSelectStage(state.stage, 'INTEL')}
           >
-            <BookOpen size={13} /> 情報
+            <BookOpen size={13} /> {t('combat.intelBtn')}
           </button>
           <button
             className="cr-btn icon-btn"
             onClick={() => handleSelectStage(state.stage, 'BATTLE')}
           >
-            <Layers size={13} /> 大廳
+            <Layers size={13} /> {t('combat.lobbyBtn')}
           </button>
           <button
             className="cr-btn icon-btn"
@@ -1298,7 +1348,7 @@ export function App() {
               setBossBubbleText(null);
               const check = validateDeck(activeDeck);
               if (!check.valid) {
-                setDeckWarning(check.reason ?? '牌組需滿 20 張才能出戰');
+                setDeckWarning(check.reason ?? t('deckBuilder.deckIncompleteWarn'));
                 handleSelectStage(state.stage, 'INTEL');
                 return;
               }
@@ -1309,18 +1359,18 @@ export function App() {
               );
             }}
           >
-            <RotateCcw size={13} /> 重開
+            <RotateCcw size={13} /> {t('combat.restartBtn')}
           </button>
         </div>
       </header>
 
       {/* Non-blocking Top-Center Hidden Achievement Toast (3.5s) */}
-      {activeToast && (
+      {localizedToast && (
         <div className="achievement-toast" role="status">
           <div className="ach-toast-title">
-            🏆 隱藏成就解鎖：{activeToast.title}
+            🏆 {t('achievements.toastTitle', { title: localizedToast.title })}
           </div>
-          <div className="ach-toast-desc">{activeToast.realWorldEvent}</div>
+          <div className="ach-toast-desc">{localizedToast.realWorldEvent}</div>
         </div>
       )}
 
@@ -1338,7 +1388,7 @@ export function App() {
           role="status"
           onClick={() => setStage2UnlockBanner(false)}
         >
-          <span>✨ 新機制解鎖：由左至右串接 T1→T5 架構鏈觸發倍率</span>
+          <span>✨ {t('stage2Hint')}</span>
         </div>
       )}
 
@@ -1355,10 +1405,13 @@ export function App() {
           <div className="boss-budget-pill arena-num">
             <Coins size={15} color="#fde047" />
             <span>
-              敵方 Budget {state.boss.mana} / {state.boss.maxMana}
+              {t('combat.enemyBudget', {
+                mana: state.boss.mana,
+                maxMana: state.boss.maxMana,
+              })}
             </span>
           </div>
-          <div className="boss-threat-tag">{state.boss.signatureThreat}</div>
+          <div className="boss-threat-tag">{bossDisplayThreat}</div>
         </div>
 
         <div
@@ -1390,11 +1443,11 @@ export function App() {
           <div className="boss-shield-frame">
             <BossAvatar
               archetype={state.boss.archetype}
-              name={state.boss.name}
+              name={bossDisplayName}
               avatarUrl={state.boss.avatarUrl}
             />
           </div>
-          <div className="boss-nameplate arena-num">{state.boss.name}</div>
+          <div className="boss-nameplate arena-num">{bossDisplayName}</div>
           <div className="boss-hp-bar">
             <div className="boss-hp-fill" style={{ width: `${bossHpPct}%` }} />
             <div className="boss-hp-text arena-num">
@@ -1412,16 +1465,19 @@ export function App() {
           >
             <div className="enemy-fan">
               {state.boss.hand.map((c, idx) => {
-                const t = enemyHandCount > 1 ? idx / (enemyHandCount - 1) - 0.5 : 0;
-                const angle = -t * enemySpreadDeg;
-                const yOffset = Math.abs(t) * 18;
-                const xOffset = t * 14;
+                const norm = enemyHandCount > 1 ? idx / (enemyHandCount - 1) - 0.5 : 0;
+                const angle = -norm * enemySpreadDeg;
+                const yOffset = Math.abs(norm) * 18;
+                const xOffset = norm * 14;
                 const isRevealed = state.revealedEnemyCardId === c.instanceId;
                 return isRevealed ? (
                   <div
                     key={c.instanceId}
                     className="enemy-revealed-mini"
-                    title={`302 透視：${c.name}（${c.cost}金幣）`}
+                    title={t('combat.spyCardTitle', {
+                      name: getLocalizedCardName(c, locale),
+                      cost: c.cost,
+                    })}
                     style={{
                       transform: `translate(${xOffset}px, ${yOffset}px) rotate(${angle}deg)`,
                       zIndex: idx + 1,
@@ -1441,7 +1497,9 @@ export function App() {
                 );
               })}
             </div>
-            <div className="enemy-hand-label">敵方手牌 ×{enemyHandCount}</div>
+            <div className="enemy-hand-label">
+              {t('combat.enemyHandLabel', { count: enemyHandCount })}
+            </div>
           </div>
 
           <DeckPile
@@ -1464,7 +1522,7 @@ export function App() {
               if (!unit) {
                 return (
                   <div key={`e_empty_${idx}`} className="pedestal-empty">
-                    敵陣 {idx + 1}
+                    {t('combat.enemySlotLabel', { n: idx + 1 })}
                   </div>
                 );
               }
@@ -1500,7 +1558,9 @@ export function App() {
                       : ''
                   }`}
                 >
-                  <div className="phys-tooltip">{unit.shortHint}</div>
+                  <div className="phys-tooltip">
+                    {getLocalizedCardHint(unit, locale)}
+                  </div>
                   {unit.shield > 0 && <div className="shield-bubble-dome" />}
                   {shatterIds[unit.instanceId] && (
                     <div className="shield-shatter-ring" />
@@ -1530,7 +1590,9 @@ export function App() {
                       size={26}
                     />
                   </div>
-                  <div className="token-name">{unit.name}</div>
+                  <div className="token-name">
+                    {getLocalizedCardName(unit, locale)}
+                  </div>
                   <div className="token-stats-bar">
                     <div
                       className={`stat-gem atk-gem ${
@@ -1569,21 +1631,21 @@ export function App() {
           {/* Minimal Live Architecture Chain Indicator (hidden on Stage 1 until unlocked at Stage 2) */}
           {state.archChainEnabled !== false && (
             <div className={`arch-chain-bar ${activeChain.isComplete ? 'complete' : ''}`}>
-              <span className="arch-chain-title">架構鏈</span>
+              <span className="arch-chain-title">{t('combat.archChainTitle')}</span>
               <div className="arch-chain-dots">
-                {ARCH_TIERS.map((t, idx) => {
-                  const inChain = activeChain.tiers.includes(t.tier);
+                {ARCH_TIERS.map((tierInfo, idx) => {
+                  const inChain = activeChain.tiers.includes(tierInfo.tier);
                   const onBoard = state.board.some(
-                    (u) => !u.isDying && getUnitArchTier(u.templateId) === t.tier
+                    (u) => !u.isDying && getUnitArchTier(u.templateId) === tierInfo.tier
                   );
                   return (
-                    <span key={t.tier} className="arch-chain-step">
+                    <span key={tierInfo.tier} className="arch-chain-step">
                       <span
                         className={`arch-tier-pill ${
                           inChain ? 'lit' : onBoard ? 'present' : ''
                         }`}
                       >
-                        T{t.tier} {t.shortLabel}
+                        {t(`tiers.${tierInfo.tier}`)}
                       </span>
                       {idx < ARCH_TIERS.length - 1 && (
                         <span className={`arch-tier-arrow ${inChain ? 'lit' : ''}`}>→</span>
@@ -1602,12 +1664,18 @@ export function App() {
                 } ${activeChain.isComplete ? 'complete' : ''}`}
               >
                 {activeChain.length >= 5
-                  ? '5連 ×2.5 完整架構!'
+                  ? t('combat.chainComplete')
                   : activeChain.length >= 2
-                    ? `${activeChain.length}連 ×${activeChain.multiplier.toFixed(1)}`
+                    ? t('combat.chainCount', {
+                        count: activeChain.length,
+                        mult: activeChain.multiplier.toFixed(1),
+                      })
                     : activeChain.length === 1
-                      ? `T${activeChain.tiers[0]} ${ARCH_TIERS[activeChain.tiers[0] - 1].shortLabel} ×1.0`
-                      : '由左至右遞增串接'}
+                      ? t('combat.chainSingle', {
+                          tier: activeChain.tiers[0],
+                          label: ARCH_TIERS[activeChain.tiers[0] - 1].shortLabel,
+                        })
+                      : t('combat.chainHint')}
               </span>
             </div>
           )}
@@ -1647,9 +1715,9 @@ export function App() {
                 {activeMeta && (
                   <div
                     className={`archetype-live-pill arch-${activeMeta.id}`}
-                    title={activeMeta.bonusText}
+                    title={t(`archetypes.${activeMeta.id}_bonus`)}
                   >
-                    {activeMeta.icon} {activeMeta.name}共鳴中
+                    {activeMeta.icon} {t('archetypes.livePill', { name: t(`archetypes.${activeMeta.id}`) })}
                   </div>
                 )}
 
@@ -1691,9 +1759,9 @@ export function App() {
               if (!unit) {
                 return (
                   <div key={`p_empty_${idx}`} className="pedestal-empty">
-                    <span>部署位 {idx + 1}</span>
+                    <span>{t('combat.slotLabel', { n: idx + 1 })}</span>
                     {idx === 0 && state.archChainEnabled !== false && (
-                      <small className="pedestal-hint">左→右遞增串接</small>
+                      <small className="pedestal-hint">{t('combat.slotHint')}</small>
                     )}
                   </div>
                 );
@@ -1742,7 +1810,9 @@ export function App() {
                       : ''
                   }`}
                 >
-                  <div className="phys-tooltip">{unit.shortHint}</div>
+                  <div className="phys-tooltip">
+                    {getLocalizedCardHint(unit, locale)}
+                  </div>
                   {chainGlowIds[unit.instanceId] && (
                     <div className="chain-mult-pop">
                       {chainGlowIds[unit.instanceId]}
@@ -1786,11 +1856,17 @@ export function App() {
                   )}
 
                   {unit.silencedTurns > 0 ? (
-                    <span className="token-status-badge isolated">隔離</span>
+                    <span className="token-status-badge isolated">
+                      {t('combat.statusIsolated')}
+                    </span>
                   ) : ready ? (
-                    <span className="token-status-badge ready">可攻</span>
+                    <span className="token-status-badge ready">
+                      {t('combat.statusReady')}
+                    </span>
                   ) : (
-                    <span className="token-status-badge sleep">待機</span>
+                    <span className="token-status-badge sleep">
+                      {t('combat.statusSleep')}
+                    </span>
                   )}
 
                   <div className="token-art-wrap">
@@ -1813,11 +1889,13 @@ export function App() {
                             : ''
                         }`}
                       >
-                        {unitTierBadge.label}
+                        {t(`tiers.${unitTierBadge.tier}`)}
                       </span>
                     )}
                   </div>
-                  <div className="token-name">{unit.name}</div>
+                  <div className="token-name">
+                    {getLocalizedCardName(unit, locale)}
+                  </div>
                   <div className="token-stats-bar">
                     <div
                       className={`stat-gem atk-gem ${
@@ -1900,9 +1978,16 @@ export function App() {
                 )}
               </div>
               <div className="budget-caption">
-                Budget 金幣 {state.mana} / {state.maxMana}（上限 {effectiveCap}）
+                {t('combat.budgetCaption', {
+                  mana: state.mana,
+                  maxMana: state.maxMana,
+                  cap: effectiveCap,
+                })}
                 {hoveredCardCost > 0
-                  ? ` · 花費 ${hoveredCardCost}，剩 ${state.mana - hoveredCardCost}`
+                  ? t('combat.budgetSpending', {
+                      cost: hoveredCardCost,
+                      left: state.mana - hoveredCardCost,
+                    })
                   : ''}
               </div>
             </div>
@@ -1915,8 +2000,12 @@ export function App() {
           >
             <Zap size={12} color="#facc15" />
             {state.slaPledgeSigned
-              ? `99.999% 契約 (${state.slaCleanTurnsStreak}/2 無傷)`
-              : `熔斷 ${state.circuitBreakerTriggered ? '已觸發' : `待機(<${GAME_CONFIG.CIRCUIT_BREAKER_THRESHOLD})`}`}
+              ? t('combat.cbPledged', { streak: state.slaCleanTurnsStreak })
+              : state.circuitBreakerTriggered
+                ? t('combat.cbTriggered')
+                : t('combat.cbStandby', {
+                    threshold: GAME_CONFIG.CIRCUIT_BREAKER_THRESHOLD,
+                  })}
           </span>
         </div>
 
@@ -1929,21 +2018,17 @@ export function App() {
               }`}
               disabled={isResolving || isPlayerAttacking || state.slaPledgeSigned}
               onClick={handleSignSlaPledge}
-              title={
-                state.circuitBreakerTriggered
-                  ? '簽署後 Boss 攻擊 +1，贏得雙倍獎盃，落敗扣 60 獎盃！'
-                  : '簽署後停用熔斷保護，贏得雙倍獎盃，落敗扣 60 獎盃！'
-              }
+              title={t('combat.signSlaTitle')}
             >
               {state.slaPledgeSigned
-                ? '✅ 五個九契約生效'
-                : '📜 簽署 99.999% SLA（獎盃 ×2）'}
+                ? `✅ ${t('combat.slaSignedBtn')}`
+                : `📜 ${t('combat.signSlaBtn')}`}
             </button>
             )}
 
           <div className="scale-up-wrap">
             <div className="scale-up-tooltip">
-              垂直擴容：幫單一節點加 CPU/RAM，+2/+2 並補滿快取
+              {t('combat.scaleUpTooltip')}
             </div>
             <button
               className={`cr-btn hotfix-btn ${hotfixMode ? 'active' : ''}`}
@@ -1960,8 +2045,8 @@ export function App() {
             >
               <Wrench size={15} />
               {hotfixUnlocked
-                ? `Scale Up (${state.hotfixPoints})`
-                : 'Scale Up (T4解鎖)'}
+                ? t('combat.scaleUpBtn', { pts: state.hotfixPoints })
+                : t('combat.scaleUpLocked')}
             </button>
           </div>
 
@@ -1970,7 +2055,7 @@ export function App() {
             disabled={isResolving || isPlayerAttacking || dyingNow || state.phase === 'GAME_OVER'}
             onClick={handleEndTurn}
           >
-            {isResolving ? '對手行動中...' : '結束回合'}
+            {isResolving ? t('combat.enemyActingHint') : t('combat.endTurnBtn')}
           </button>
         </div>
       </section>
@@ -1988,9 +2073,9 @@ export function App() {
             const displayCard =
               effCost !== card.cost ? { ...card, cost: effCost } : card;
             const playable = canPlayCard(state, card.instanceId);
-            const t = handCount > 1 ? idx / (handCount - 1) - 0.5 : 0;
-            const baseRotate = t * maxSpreadDeg;
-            const baseY = Math.abs(t) * Math.abs(t) * 32;
+            const norm = handCount > 1 ? idx / (handCount - 1) - 0.5 : 0;
+            const baseRotate = norm * maxSpreadDeg;
+            const baseY = Math.abs(norm) * Math.abs(norm) * 32;
             const isHovered = hoveredHandIdx === idx;
             const isFlyingIn = Boolean(hiddenDrawIds[card.instanceId]);
 
@@ -2076,7 +2161,9 @@ export function App() {
                 size={26}
               />
             </div>
-            <div className="token-name">{l.unit.name}</div>
+            <div className="token-name">
+              {getLocalizedCardName(l.unit, locale)}
+            </div>
             <div className="token-stats-bar">
               <div className="stat-gem atk-gem">
                 <Swords size={11} strokeWidth={2.8} />
@@ -2129,14 +2216,14 @@ export function App() {
       {/* 1.8s Center Boss Card Reveal */}
       {state.phase === 'ENEMY_PLAY_REVEAL' && state.boss.revealedCard && (
         <div className="enemy-reveal-overlay">
-          <div className="reveal-banner">對手打出！</div>
+          <div className="reveal-banner">{t('combat.revealBanner')}</div>
           <PhysicalCard
-            card={state.boss.revealedCard}
+            card={localizeCardInstance(state.boss.revealedCard, locale)}
             playable
             showTooltip={false}
           />
           <div className="reveal-hint-pill">
-            {state.boss.revealedCard.shortHint}
+            {getLocalizedCardHint(state.boss.revealedCard, locale)}
           </div>
         </div>
       )}
@@ -2176,17 +2263,24 @@ export function App() {
         <div className="modal-backdrop">
           <div className="review-card endless-gameover-card">
             <div className="review-title arena-num loss">
-              💥 新創公司止步於 Wave {state.endlessRun.wave}
+              💥 {t('victory.endlessLostTitle', { wave: state.endlessRun.wave })}
             </div>
             <div className="endless-nearmiss-box">
               <div>
-                達成可用性：<strong>{state.endlessRun.availabilityLabel}</strong>
+                {t('victory.endlessAchieved', {
+                  avail: state.endlessRun.availabilityLabel,
+                })}
               </div>
               <div className="nearmiss-hint">
-                距離下一個九（{state.endlessRun.nextAvailabilityLabel}）只差 1 波！
+                {t('victory.endlessNearMiss', {
+                  next: state.endlessRun.nextAvailabilityLabel,
+                })}
               </div>
               <div className="nearmiss-best">
-                歷史最高：Wave {endlessProgress.bestWave}（{endlessProgress.bestAvailability}）
+                {t('victory.endlessBest', {
+                  wave: endlessProgress.bestWave,
+                  avail: endlessProgress.bestAvailability,
+                })}
               </div>
             </div>
             <div className="review-actions">
@@ -2194,13 +2288,13 @@ export function App() {
                 className="cr-btn restart-btn"
                 onClick={() => handleSelectStage(state.stage, 'ENDLESS')}
               >
-                返回無盡大廳
+                {t('victory.endlessBackBtn')}
               </button>
               <button
                 className="cr-btn endless-instant-btn"
                 onClick={handleStartEndless}
               >
-                ⚡ 1 秒重開新創公司
+                ⚡ {t('victory.endlessRestartBtn')}
               </button>
             </div>
           </div>
@@ -2239,12 +2333,15 @@ export function App() {
                 }`}
               >
                 {state.result === 'VICTORY'
-                  ? `🏆 Stage ${state.stage} 通關！`
-                  : '💥 系統雪崩！SLA 歸零'}
+                  ? `🏆 ${t('victory.winTitle', { stage: state.stage })}`
+                  : `💥 ${t('victory.lossTitle')}`}
               </div>
               <div style={{ color: '#fde68a', fontSize: '0.86rem', fontWeight: 800 }}>
-                戰後覆盤卡 · {state.boss.chapter} · 第 {state.turn} 回合
-                {state.result === 'VICTORY' ? ' · 已解鎖章節架構藍圖！' : ''}
+                {t('victory.reviewMeta', {
+                  chapter: state.boss.chapter,
+                  turn: state.turn,
+                })}
+                {state.result === 'VICTORY' ? t('victory.blueprintUnlocked') : ''}
               </div>
               {state.result === 'VICTORY' && (
                 <div className="arch-grade-report-card">
@@ -2253,21 +2350,32 @@ export function App() {
                   </div>
                   <div className="grade-details-col">
                     <div className="grade-header-row">
-                      <span>架構師評級報告</span>
+                      <span>{t('victory.gradeTitle')}</span>
                       <strong className="arena-num">{battleGradeReport.totalScore} / 100</strong>
                     </div>
                     <div className="grade-breakdown-row">
-                      <span>可用性（SLA {Math.min(50, Math.max(0, state.sla))}/50）</span>
+                      <span>
+                        {t('victory.gradeAvailability', {
+                          sla: Math.min(50, Math.max(0, state.sla)),
+                        })}
+                      </span>
                       <span>{battleGradeReport.availabilityScore} / 40</span>
                     </div>
                     <div className="grade-breakdown-row">
                       <span>
-                        FinOps 成本（${battleGradeReport.totalBudgetSpent} / 標準 ${battleGradeReport.parBudget}）
+                        {t('victory.gradeFinOps', {
+                          spent: battleGradeReport.totalBudgetSpent,
+                          par: battleGradeReport.parBudget,
+                        })}
                       </span>
                       <span>{battleGradeReport.finOpsScore} / 35</span>
                     </div>
                     <div className="grade-breakdown-row">
-                      <span>架構完整度（最高 {battleGradeReport.maxChainLength} 連）</span>
+                      <span>
+                        {t('victory.gradeArch', {
+                          len: battleGradeReport.maxChainLength,
+                        })}
+                      </span>
                       <span>{battleGradeReport.archScore} / 25</span>
                     </div>
                   </div>
@@ -2275,28 +2383,43 @@ export function App() {
               )}
               {state.result === 'VICTORY' && lastOutcomeDelta.trophyChange > 0 && (
                 <div className="trophy-earn-pill">
-                  🏆 +{lastOutcomeDelta.trophyChange} 獎盃
-                  {lastOutcomeDelta.earnedFiveNinesBadge ? '（99.999% 徽章解鎖！）' : ''}
-                  {lastOutcomeDelta.earnedSGradeBonus ? '（首次 S 級 +15！）' : ''}
+                  🏆 {t('victory.trophyGain', { count: lastOutcomeDelta.trophyChange })}
+                  {lastOutcomeDelta.earnedFiveNinesBadge
+                    ? t('victory.fiveNinesUnlocked')
+                    : ''}
+                  {lastOutcomeDelta.earnedSGradeBonus
+                    ? t('victory.firstSBonus')
+                    : ''}
                 </div>
               )}
               {state.result === 'VICTORY' && state.mode === 'DAILY' && state.dailyChallenge && (
                 <div className="daily-share-box">
                   <pre className="daily-report-preview">
-                    {buildDailyShareReport(state, state.dailyChallenge.dateStr, settings.playerName)}
+                    {buildDailyShareReport(
+                      state,
+                      state.dailyChallenge.dateStr,
+                      settings.playerName,
+                      locale
+                    )}
                   </pre>
                   <button
                     className="cr-btn daily-copy-btn"
                     onClick={handleCopyDailyReport}
                   >
-                    {copiedReport ? '✅ 已複製！' : '📋 複製戰報分享'}
+                    {copiedReport
+                      ? `✅ ${t('victory.copiedReport')}`
+                      : `📋 ${t('victory.copyReport')}`}
                   </button>
                 </div>
               )}
-              <div className="review-summary">{generatePostBattleReview(state)}</div>
+              <div className="review-summary">
+                {generatePostBattleReview(state, locale)}
+              </div>
               {state.result === 'VICTORY' && newlyUnlockedCardNames.length > 0 && (
                 <div className="unlock-cards-banner">
-                  🎉 解鎖新卡牌：{newlyUnlockedCardNames.join('、')}
+                  🎉 {t('victory.newCardsUnlocked', {
+                    cards: newlyUnlockedCardNames.join(locale === 'en' ? ', ' : '、'),
+                  })}
                 </div>
               )}
               <div className="review-actions">
@@ -2313,17 +2436,17 @@ export function App() {
                   }}
                 >
                   {state.mode === 'DAILY'
-                    ? '返回大廳'
+                    ? t('victory.returnLobbyBtn')
                     : state.result === 'VICTORY'
-                      ? '查看解鎖藍圖'
-                      : '返回地圖'}
+                      ? t('victory.viewBlueprintBtn')
+                      : t('victory.returnMapBtn')}
                 </button>
                 {state.result === 'VICTORY' && state.mode === 'CAMPAIGN' && nextStage && (
                   <button
                     className="cr-btn next-stage-btn"
                     onClick={() => handleSelectStage(nextStage, 'BATTLE')}
                   >
-                    下一關（Stage {nextStage}）
+                    {t('victory.nextStageBtn', { stage: nextStage })}
                   </button>
                 )}
               </div>

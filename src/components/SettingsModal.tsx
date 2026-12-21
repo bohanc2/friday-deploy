@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { AlertTriangle, Check, Save, Settings, Trash2, Volume2, X } from 'lucide-react';
+import { AlertTriangle, Check, Globe, Save, Settings, Trash2, Volume2, X } from 'lucide-react';
+import { useI18n } from '../i18n/useI18n';
 import { AudioSettings } from '../utils/audioSettings';
 import { MAX_PLAYER_NAME_LENGTH } from '../utils/settings';
 
@@ -22,6 +23,7 @@ export const SettingsModal: React.FC<Props> = ({
   onResetProgress,
   onClose,
 }) => {
+  const { locale, setLocale, t } = useI18n();
   const [draftName, setDraftName] = useState(playerName);
   const [savedToast, setSavedToast] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -42,29 +44,53 @@ export const SettingsModal: React.FC<Props> = ({
         className="settings-modal-card"
         role="dialog"
         aria-modal="true"
-        aria-label="遊戲設定"
+        aria-label={t('settings.title')}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="settings-header">
           <div className="settings-title-row">
             <Settings size={20} color="#facc15" />
             <h2 className="cr-title" style={{ fontSize: '1.1rem', margin: 0 }}>
-              系統設定
+              {t('settings.title')}
             </h2>
           </div>
           <button
             className="cr-btn icon-btn"
             onClick={onClose}
-            aria-label="關閉設定"
+            aria-label={t('settings.closeAria')}
           >
             <X size={15} />
           </button>
         </div>
 
+        {/* Language Segmented Switch */}
+        <section className="settings-section">
+          <div className="settings-audio-head">
+            <span className="settings-audio-title">
+              <Globe size={16} color="#facc15" />
+              {t('settings.langLabel')}
+            </span>
+            <div className="settings-lang-segment" role="group" aria-label={t('settings.langLabel')}>
+              <button
+                className={`cr-btn settings-lang-btn ${locale === 'en' ? 'is-active' : ''}`}
+                onClick={() => setLocale('en')}
+              >
+                {t('settings.langEn')}
+              </button>
+              <button
+                className={`cr-btn settings-lang-btn ${locale === 'zh-TW' ? 'is-active' : ''}`}
+                onClick={() => setLocale('zh-TW')}
+              >
+                {t('settings.langZh')}
+              </button>
+            </div>
+          </div>
+        </section>
+
         {/* Engineer Name */}
         <section className="settings-section">
           <label className="settings-label" htmlFor="player-name-input">
-            工程師玩家姓名（用於 P0 檢討報告簽署、戰報與個人標示）
+            {t('settings.nameLabel')}
           </label>
           <div className="settings-name-row">
             <input
@@ -76,7 +102,7 @@ export const SettingsModal: React.FC<Props> = ({
               onKeyDown={(e) => {
                 if (e.key === 'Enter') handleSave();
               }}
-              placeholder="輸入工程師姓名"
+              placeholder={t('settings.namePlaceholder')}
               className="settings-text-input"
             />
             <span className="settings-char-count">
@@ -84,7 +110,7 @@ export const SettingsModal: React.FC<Props> = ({
             </span>
             <button className="cr-btn settings-save-btn" onClick={handleSave}>
               {savedToast ? <Check size={14} /> : <Save size={14} />}
-              <span>{savedToast ? '已儲存' : '儲存'}</span>
+              <span>{savedToast ? t('common.saved') : t('common.save')}</span>
             </button>
           </div>
         </section>
@@ -94,7 +120,7 @@ export const SettingsModal: React.FC<Props> = ({
           <div className="settings-audio-head">
             <span className="settings-audio-title">
               <Volume2 size={16} color="#38bdf8" />
-              音量設定
+              {t('settings.audioTitle')}
             </span>
             <label className="settings-mute-toggle">
               <input
@@ -107,13 +133,13 @@ export const SettingsModal: React.FC<Props> = ({
                   })
                 }
               />
-              <span>全部靜音</span>
+              <span>{t('settings.muteAll')}</span>
             </label>
           </div>
 
           <div className="settings-slider-row">
             <div className="settings-slider-label">
-              <span>主音量（全部）</span>
+              <span>{t('settings.masterVol')}</span>
               <span className="settings-slider-pct">
                 {Math.round(audioSettings.masterVolume * 100)}%
               </span>
@@ -138,7 +164,7 @@ export const SettingsModal: React.FC<Props> = ({
 
           <div className="settings-slider-row">
             <div className="settings-slider-label">
-              <span>音效（SFX）</span>
+              <span>{t('settings.sfxVol')}</span>
               <span className="settings-slider-pct">
                 {Math.round(audioSettings.sfxVolume * 100)}%
               </span>
@@ -163,7 +189,7 @@ export const SettingsModal: React.FC<Props> = ({
 
           <div className="settings-slider-row">
             <div className="settings-slider-label">
-              <span>背景音樂（BGM）</span>
+              <span>{t('settings.bgmVol')}</span>
               <span className="settings-slider-pct">
                 {Math.round(audioSettings.bgmVolume * 100)}%
               </span>
@@ -189,32 +215,32 @@ export const SettingsModal: React.FC<Props> = ({
         <section className="settings-danger-zone">
           <div className="settings-danger-head">
             <AlertTriangle size={16} color="#fca5a5" />
-            <span>危險操作區</span>
+            <span>{t('settings.dangerTitle')}</span>
           </div>
 
           {!confirmOpen ? (
             <div className="settings-reset-row">
               <span className="settings-danger-desc">
-                清空本機存檔並回到標題畫面重新開始。
+                {t('settings.dangerDesc')}
               </span>
               <button
                 className="cr-btn settings-reset-btn"
                 onClick={() => setConfirmOpen(true)}
               >
                 <Trash2 size={14} />
-                <span>重置所有遊戲進度</span>
+                <span>{t('settings.resetBtn')}</span>
               </button>
             </div>
           ) : (
-            <div className="settings-confirm-box" role="alertdialog" aria-label="確認重置進度">
+            <div className="settings-confirm-box" role="alertdialog" aria-label={t('settings.confirmTitle')}>
               <div className="settings-confirm-text">
-                確定要永久清除以下資料嗎？此操作無法復原：
+                {t('settings.confirmIntro')}
               </div>
               <ul className="settings-wipe-list">
-                <li>16 關戰役解鎖進度與 S / A / B 評級紀錄</li>
-                <li>所有自訂 20 張牌組</li>
-                <li>獎盃數量與架構師商店已購買商品／主題</li>
-                <li>隱藏成就、無盡最高波次與每日 P0 連續打卡天數</li>
+                <li>{t('settings.wipe1')}</li>
+                <li>{t('settings.wipe2')}</li>
+                <li>{t('settings.wipe3')}</li>
+                <li>{t('settings.wipe4')}</li>
               </ul>
 
               <label className="settings-keep-checkbox">
@@ -223,7 +249,7 @@ export const SettingsModal: React.FC<Props> = ({
                   checked={keepNameOnReset}
                   onChange={(e) => setKeepNameOnReset(e.target.checked)}
                 />
-                <span>保留目前的工程師姓名（{playerName}）</span>
+                <span>{t('settings.keepName', { name: playerName })}</span>
               </label>
 
               <div className="settings-confirm-input-row">
@@ -231,7 +257,7 @@ export const SettingsModal: React.FC<Props> = ({
                   type="text"
                   value={confirmInput}
                   onChange={(e) => setConfirmInput(e.target.value)}
-                  placeholder="輸入 RESET 以啟用清除"
+                  placeholder={t('settings.confirmPlaceholder')}
                   className="settings-text-input danger"
                 />
                 <button
@@ -241,7 +267,7 @@ export const SettingsModal: React.FC<Props> = ({
                     setConfirmInput('');
                   }}
                 >
-                  取消
+                  {t('common.cancel')}
                 </button>
                 <button
                   className={`cr-btn settings-reset-btn ${canConfirmReset ? '' : 'is-disabled'}`}
@@ -251,7 +277,7 @@ export const SettingsModal: React.FC<Props> = ({
                     onResetProgress(keepNameOnReset);
                   }}
                 >
-                  確認徹底清除
+                  {t('settings.confirmAction')}
                 </button>
               </div>
             </div>

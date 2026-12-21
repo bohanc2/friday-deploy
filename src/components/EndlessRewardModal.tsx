@@ -2,6 +2,8 @@ import React from 'react';
 import { Sparkles } from 'lucide-react';
 import { PLAYER_CARD_CATALOG } from '../data/cards';
 import { RELIC_CATALOG } from '../data/endless';
+import { getLocalizedCardHint, getLocalizedRelic } from '../i18n/localize';
+import { useI18n } from '../i18n/useI18n';
 import { EndlessRunState, RelicId } from '../types/game';
 import { PhysicalCard } from './PhysicalCard';
 
@@ -20,23 +22,24 @@ export const EndlessRewardModal: React.FC<Props> = ({
   onPickCard,
   onPickRelic,
 }) => {
+  const { locale, t } = useI18n();
   const pickingRelic = run.cardPicked && !run.relicPicked && run.rewardRelics.length > 0;
-  const healedPreview = Math.min(maxSla, slaAfterWave + 25);
+  const healedPreview = Math.min(maxSla, slaAfterWave + 15);
 
   return (
     <div className="modal-backdrop">
-      <div className="reward-modal-card" role="dialog" aria-label="波次獎勵選擇">
+      <div className="reward-modal-card" role="dialog" aria-label={t('endless.rewardTitle', { wave: run.wave })}>
         <div className="reward-wave-pill">
-          ✅ Wave {run.wave} 通關！可用性晉升至 {run.availabilityLabel}
+          ✅ {t('endless.rewardTitle', { wave: run.wave })} · {run.availabilityLabel}
         </div>
 
         {!pickingRelic ? (
           <>
             <h2 className="reward-title cr-title">
-              <Sparkles size={20} color="#fde047" /> 選擇 1 張進階卡牌加入牌庫
+              <Sparkles size={20} color="#fde047" /> {t('endless.pickCard')}
             </h2>
             <p className="reward-subtitle">
-              目前牌庫 {run.runDeckIds.length} 張（無上限） · 下波 SLA 回復至 {healedPreview}/{maxSla}
+              {run.runDeckIds.length} cards · SLA → {healedPreview}/{maxSla}
             </p>
             <div className="reward-cards-row">
               {run.rewardCards.map((tplId) => {
@@ -53,8 +56,10 @@ export const EndlessRewardModal: React.FC<Props> = ({
                       playable
                       showTooltip={false}
                     />
-                    <div className="reward-card-hint">{def.shortHint}</div>
-                    <span className="cr-btn reward-pick-pill">選擇此卡</span>
+                    <div className="reward-card-hint">
+                      {getLocalizedCardHint(def, locale)}
+                    </div>
+                    <span className="cr-btn reward-pick-pill">{t('endless.pickCard')}</span>
                   </button>
                 );
               })}
@@ -63,12 +68,11 @@ export const EndlessRewardModal: React.FC<Props> = ({
         ) : (
           <>
             <h2 className="reward-title cr-title">
-              🏺 偶數波獎勵：選擇 1 個架構遺物
+              🏺 {t('endless.pickRelic')}
             </h2>
-            <p className="reward-subtitle">永久生效至本局結束！</p>
             <div className="reward-relics-row">
               {run.rewardRelics.map((rid) => {
-                const relic = RELIC_CATALOG[rid];
+                const relic = getLocalizedRelic(RELIC_CATALOG[rid], locale);
                 return (
                   <button
                     key={rid}

@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, Layers } from 'lucide-react';
+import { useI18n } from '../i18n/useI18n';
 import { GAME_CONFIG } from '../types/game';
 
 interface Props {
@@ -15,6 +16,7 @@ export const DeckPile: React.FC<Props> = ({
   fatigueCount,
   pileRef,
 }) => {
+  const { t } = useI18n();
   const isEmpty = count <= 0;
   // Visible 3D thickness layers shrink as deck empties (0..5 layers)
   const layers = isEmpty ? 0 : Math.min(5, Math.max(1, Math.ceil(count / 2)));
@@ -28,14 +30,14 @@ export const DeckPile: React.FC<Props> = ({
       }`}
       title={
         isEmpty
-          ? `牌庫已耗盡！下次抽牌受到 -${nextFatigue} 疲勞傷害`
-          : `剩餘 ${count} 張卡牌`
+          ? t('deckPile.fatigueNext', { dmg: nextFatigue })
+          : `${owner === 'BOSS' ? t('deckPile.bossLabel') : t('deckPile.playerLabel')}: ${count}`
       }
     >
       {isEmpty ? (
         <div className="deck-empty-frame">
           <AlertTriangle size={16} color="#fef08a" />
-          <span className="deck-empty-text">空!</span>
+          <span className="deck-empty-text">{t('deckPile.empty')}</span>
           <span className="deck-fatigue-next">-{nextFatigue}</span>
         </div>
       ) : (

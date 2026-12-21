@@ -1,5 +1,6 @@
 import React from 'react';
 import { CombatPreview } from '../types/game';
+import { useI18n } from '../i18n/useI18n';
 
 interface Point {
   x: number;
@@ -13,25 +14,26 @@ interface Props {
   isValidTarget: boolean;
 }
 
-function formatOutcome(
-  dies: boolean,
-  reborns: boolean,
-  shieldBreaks: boolean,
-  afterDef: number
-): string {
-  if (shieldBreaks) return '破盾';
-  if (reborns) return '復活(1)';
-  if (dies) return '✕ 陣亡';
-  return `剩 ${afterDef} 耐久`;
-}
-
 export const TargetingOverlay: React.FC<Props> = ({
   start,
   end,
   preview,
   isValidTarget,
 }) => {
+  const { t } = useI18n();
   if (!start || !end) return null;
+
+  const formatOutcome = (
+    dies: boolean,
+    reborns: boolean,
+    shieldBreaks: boolean,
+    afterDef: number
+  ): string => {
+    if (shieldBreaks) return t('combat.pvShieldBreak');
+    if (reborns) return t('combat.pvRevive');
+    if (dies) return t('combat.pvDestroyed');
+    return t('combat.pvRemainingDef', { def: afterDef });
+  };
 
   const midX = (start.x + end.x) / 2;
   const midY = (start.y + end.y) / 2 - 42;
@@ -75,7 +77,7 @@ export const TargetingOverlay: React.FC<Props> = ({
         >
           {preview.isBossTarget ? (
             <span className="pv-boss">
-              直擊 Boss -{preview.defenderDamageTaken} HP
+              {t('combat.pvDirectBoss', { dmg: preview.defenderDamageTaken })}
               {preview.chainMultiplier && preview.chainMultiplier > 1
                 ? ` (×${preview.chainMultiplier.toFixed(1)})`
                 : ''}
@@ -89,7 +91,7 @@ export const TargetingOverlay: React.FC<Props> = ({
                 </>
               )}
               <span className={preview.attackerDies ? 'pv-die' : 'pv-ok'}>
-                我方：
+                {t('combat.pvAlly')}
                 {formatOutcome(
                   preview.attackerDies,
                   preview.attackerReborns,
@@ -99,7 +101,7 @@ export const TargetingOverlay: React.FC<Props> = ({
               </span>
               <span className="pv-sep">|</span>
               <span className={preview.defenderDies ? 'pv-kill' : 'pv-ok'}>
-                敵方：
+                {t('combat.pvEnemy')}
                 {formatOutcome(
                   preview.defenderDies,
                   preview.defenderReborns,

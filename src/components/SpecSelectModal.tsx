@@ -1,6 +1,7 @@
 import React from 'react';
 import { Scale, Sparkles } from 'lucide-react';
-import { STAGE_SPEC_DECISIONS } from '../data/learning';
+import { getLocalizedSpecDecision } from '../i18n/localize';
+import { useI18n } from '../i18n/useI18n';
 import { StageNumber } from '../types/game';
 
 interface Props {
@@ -9,13 +10,14 @@ interface Props {
 }
 
 export const SpecSelectModal: React.FC<Props> = ({ stage, onChoose }) => {
-  const decision = STAGE_SPEC_DECISIONS[stage];
+  const { locale, t } = useI18n();
+  const decision = getLocalizedSpecDecision(stage, locale);
 
   return (
     <div className="lobby-backdrop">
       <div className="spec-modal-card">
         <div className="spec-step-pill">
-          <Scale size={14} /> Step 1 · 需求澄清（二選一）
+          <Scale size={14} /> {t('specModal.header')}
         </div>
         <h2 className="spec-prompt cr-title">{decision.prompt}</h2>
 

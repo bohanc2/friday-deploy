@@ -8,6 +8,8 @@ import {
   Wrench,
   Zap,
 } from 'lucide-react';
+import { CARDS_EN } from '../i18n/data/cardsEn';
+import { useI18n } from '../i18n/useI18n';
 import { BattleLogEntry } from '../types/game';
 import { CardArt } from './CardArt';
 
@@ -20,15 +22,51 @@ interface HoveredState {
   top: number;
 }
 
-const ACTION_LABELS: Record<BattleLogEntry['actionType'], string> = {
-  PLAY_CARD: '部署',
-  ATTACK: '攻擊',
-  SPELL: '施放',
-  SCALE_UP: '強化',
-  COMBO: '連動',
-  FATIGUE: '疲勞',
-  CIRCUIT_BREAKER: '觸發',
+const TARGET_EN: Record<string, string> = {
+  '我方場地': 'Your Board',
+  '敵方場地': 'Enemy Board',
+  '戰場': 'Arena',
+  '熔斷保護': 'Circuit Breaker',
+  '流派共鳴': 'Archetype Resonance',
+  '牌庫耗盡': 'Deck Exhausted',
 };
+
+function localizeEntityName(
+  name: string,
+  templateId: string | undefined,
+  locale: 'en' | 'zh-TW'
+): string {
+  if (locale !== 'en') return name;
+  if (templateId && CARDS_EN[templateId]?.name) {
+    return CARDS_EN[templateId].name!;
+  }
+  return TARGET_EN[name] ?? name.replace('共鳴! ', 'Resonance! ').replace('邊緣快取首攻', 'Edge Cache first hit').replace('非同步削峰', 'Async Peak-Shave').replace('高可用多活', 'Multi-Active HA');
+}
+
+function localizeResultText(
+  entry: BattleLogEntry,
+  locale: 'en' | 'zh-TW'
+): string {
+  if (locale !== 'en') return entry.resultText;
+  if (entry.sourceTemplateId && CARDS_EN[entry.sourceTemplateId]?.shortHint && entry.actionType === 'SPELL') {
+    return CARDS_EN[entry.sourceTemplateId].shortHint;
+  }
+  return entry.resultText
+    .replace('部署 ', 'Deploy ')
+    .replace('（擊破）', ' (KO)')
+    .replace('擊破', 'KO')
+    .replace('陣亡', 'Destroyed')
+    .replace('破盾', 'Shield Break')
+    .replace('架構鏈', 'Chain')
+    .replace('抽 2 牌 +2 金幣', 'Draw 2 +2 Budget')
+    .replace('抽1牌', 'Draw 1')
+    .replace('穿透', 'piercing')
+    .replace('全體+1攻', '+1 ATK all')
+    .replace('共鳴! 邊緣快取首攻 -2', 'Resonance! Edge Cache -2 first hit')
+    .replace('共鳴! 高可用多活', 'Resonance! Multi-Active HA')
+    .replace('共鳴! 非同步削峰', 'Resonance! Async Peak-Shave')
+    .replace('補滿快取', 'Cache full');
+}
 
 function renderTileVisual(entry: BattleLogEntry) {
   if (entry.sourceTemplateId) {
@@ -58,14 +96,34 @@ function renderTileVisual(entry: BattleLogEntry) {
 }
 
 export const HistoryBar: React.FC<Props> = ({ entries }) => {
+  const { locale, t } = useI18n();
   const [hovered, setHovered] = useState<HoveredState | null>(null);
+
+  const actionLabel = (type: BattleLogEntry['actionType']): string => {
+    switch (type) {
+      case 'PLAY_CARD':
+        return t('history.actPlay');
+      case 'ATTACK':
+        return t('history.actAttack');
+      case 'SPELL':
+        return t('history.actSpell');
+      case 'SCALE_UP':
+        return t('history.actScaleUp');
+      case 'COMBO':
+        return t('history.actCombo');
+      case 'FATIGUE':
+        return t('history.actFatigue');
+      case 'CIRCUIT_BREAKER':
+        return t('history.actCb');
+    }
+  };
 
   // Show newest entries first so the latest combat action is always visible at the top
   const ordered = [...entries].reverse();
 
   return (
-    <aside className="history-bar" aria-label="戰鬥歷史紀錄">
-      <div className="history-bar-header" title="戰鬥歷史">
+    <aside className="history-bar" aria-label={t('history.title')}>
+      <div className="history-bar-header" title={t('history.title')}>
         <ScrollText size={14} color="#fde047" />
       </div>
 
@@ -86,7 +144,9 @@ export const HistoryBar: React.FC<Props> = ({ entries }) => {
             return (
               <React.Fragment key={entry.id}>
                 {showTurnDivider && (
-                  <div className="history-turn-pill">T{entry.turn}</div>
+                  <div className="history-turn-pill">
+                    {t('history.turnTag', { turn: entry.turn })}
+                  </div>
                 )}
                 <div
                   className={`history-tile ${actorClass}`}
@@ -121,19 +181,27 @@ export const HistoryBar: React.FC<Props> = ({ entries }) => {
           }`}
           style={{ top: `${hovered.top}px` }}
         >
-          <div className="hist-pop-turn">第 {hovered.entry.turn} 回合</div>
+          <div className="hist-pop-turn">
+            {t('common.turn', { turn: hovered.entry.turn })}
+          </div>
 
           <div className="hist-pop-flow">
             <div className="hist-pop-node">
               <div className="hist-pop-icon">{renderTileVisual(hovered.entry)}</div>
-              <span>{hovered.entry.sourceName}</span>
+              <span>
+                {localizeEntityName(
+                  hovered.entry.sourceName,
+                  hovered.entry.sourceTemplateId,
+                  locale
+                )}
+              </span>
             </div>
 
             {hovered.entry.targetName && (
               <>
                 <div className="hist-pop-action">
                   <ArrowRight size={13} />
-                  <span>{ACTION_LABELS[hovered.entry.actionType]}</span>
+                  <span>{actionLabel(hovered.entry.actionType)}</span>
                 </div>
                 <div className="hist-pop-node">
                   {hovered.entry.targetTemplateId && (
@@ -148,13 +216,21 @@ export const HistoryBar: React.FC<Props> = ({ entries }) => {
                       />
                     </div>
                   )}
-                  <span>{hovered.entry.targetName}</span>
+                  <span>
+                    {localizeEntityName(
+                      hovered.entry.targetName,
+                      hovered.entry.targetTemplateId,
+                      locale
+                    )}
+                  </span>
                 </div>
               </>
             )}
           </div>
 
-          <div className="hist-pop-result">{hovered.entry.resultText}</div>
+          <div className="hist-pop-result">
+            {localizeResultText(hovered.entry, locale)}
+          </div>
         </div>
       )}
     </aside>

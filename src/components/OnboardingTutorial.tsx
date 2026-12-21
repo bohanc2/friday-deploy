@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronRight, HelpCircle, X } from 'lucide-react';
+import { useI18n } from '../i18n/useI18n';
 import { ONBOARDING_STEPS } from '../utils/tutorial';
 
 interface RectBox {
@@ -34,12 +35,16 @@ function measureTargets(selectors: string[]): RectBox[] {
 }
 
 export const OnboardingTutorial: React.FC<Props> = ({ onComplete, onSkip }) => {
+  const { t } = useI18n();
   const [stepIndex, setStepIndex] = useState(0);
   const [rects, setRects] = useState<RectBox[]>([]);
   const [vp, setVp] = useState({ w: window.innerWidth, h: window.innerHeight });
 
   const step = ONBOARDING_STEPS[stepIndex];
   const isLast = stepIndex === ONBOARDING_STEPS.length - 1;
+  const stepNum = stepIndex + 1;
+  const stepTitle = t(`tutorial.step${stepNum}Title`);
+  const stepBody = t(`tutorial.step${stepNum}Body`);
 
   useEffect(() => {
     const refresh = () => {
@@ -107,7 +112,7 @@ export const OnboardingTutorial: React.FC<Props> = ({ onComplete, onSkip }) => {
   })();
 
   return (
-    <div className="tutorial-overlay" role="dialog" aria-modal="true" aria-label="互動式新手教學">
+    <div className="tutorial-overlay" role="dialog" aria-modal="true" aria-label={t('lobby.tutorialBtn')}>
       <svg
         className="tutorial-spotlight-svg"
         width={vp.w}
@@ -159,21 +164,24 @@ export const OnboardingTutorial: React.FC<Props> = ({ onComplete, onSkip }) => {
           <div className="tutorial-step-label">
             <HelpCircle size={15} color="#facc15" />
             <span>
-              新手導覽 · {stepIndex + 1} / {ONBOARDING_STEPS.length}
+              {t('tutorial.label', {
+                cur: stepIndex + 1,
+                total: ONBOARDING_STEPS.length,
+              })}
             </span>
           </div>
           <button
             className="tutorial-close-x"
             onClick={onSkip}
-            title="跳過教學"
-            aria-label="跳過教學"
+            title={t('tutorial.skipBtn')}
+            aria-label={t('tutorial.skipBtn')}
           >
             <X size={15} />
           </button>
         </div>
 
-        <h3 className="tutorial-bubble-title">{step.title}</h3>
-        <p className="tutorial-bubble-body">{step.body}</p>
+        <h3 className="tutorial-bubble-title">{stepTitle}</h3>
+        <p className="tutorial-bubble-body">{stepBody}</p>
 
         <div className="tutorial-dots-row">
           {ONBOARDING_STEPS.map((s, idx) => (
@@ -186,7 +194,7 @@ export const OnboardingTutorial: React.FC<Props> = ({ onComplete, onSkip }) => {
 
         <div className="tutorial-actions">
           <button className="cr-btn tutorial-skip-btn" onClick={onSkip}>
-            跳過教學
+            {t('tutorial.skipBtn')}
           </button>
           <button
             className="cr-btn tutorial-next-btn"
@@ -197,8 +205,11 @@ export const OnboardingTutorial: React.FC<Props> = ({ onComplete, onSkip }) => {
           >
             <span>
               {isLast
-                ? '開始對戰！'
-                : `下一步 (${stepIndex + 1}/${ONBOARDING_STEPS.length})`}
+                ? t('tutorial.doneBtn')
+                : t('tutorial.nextBtn', {
+                    cur: stepIndex + 1,
+                    total: ONBOARDING_STEPS.length,
+                  })}
             </span>
             <ChevronRight size={15} />
           </button>

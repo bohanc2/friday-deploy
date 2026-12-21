@@ -7,6 +7,7 @@ import {
   Shield,
   Split,
 } from 'lucide-react';
+import { useI18n } from '../i18n/useI18n';
 import { KEYWORD_BADGES, Keyword } from '../types/game';
 
 interface Props {
@@ -23,11 +24,12 @@ const ICONS: Record<Keyword, React.ReactNode> = {
 };
 
 export const KeywordBadge: React.FC<Props> = ({ keyword }) => {
+  const { t } = useI18n();
   const meta = KEYWORD_BADGES[keyword];
   return (
     <span className="keyword-badge" style={{ color: meta.color }}>
       {ICONS[keyword]}
-      {meta.label}
+      {t(`keywords.${keyword}`)}
     </span>
   );
 };

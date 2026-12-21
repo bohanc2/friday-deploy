@@ -10,7 +10,8 @@ import {
   X,
 } from 'lucide-react';
 import { sfx } from '../audio/sfx';
-import { CHAPTER_BLUEPRINTS } from '../data/learning';
+import { getLocalizedBlueprint } from '../i18n/localize';
+import { useI18n } from '../i18n/useI18n';
 import { BlueprintNode, IncidentVisualType, StageNumber } from '../types/game';
 import { computeStoryStepDwellMs } from '../utils/tutorial';
 
@@ -36,22 +37,23 @@ type StorySlide =
 const IncidentSvgScene: React.FC<{ visualType: IncidentVisualType }> = ({
   visualType,
 }) => {
+  const { t } = useI18n();
   if (visualType === 'HOTKEY_EXPLOSION') {
     return (
       <svg viewBox="0 0 520 175" className="blueprint-svg">
         <text x="260" y="20" textAnchor="middle" fill="#991b1b" fontSize="12" fontWeight="900">
-          🔥 頂流熱點磁吸：99% 連線灌爆單一節點
+          🔥 {t('blueprint.svgHotkeyTitle')}
         </text>
         {/* Idle side nodes */}
         <g opacity="0.6">
           <rect x="40" y="106" width="84" height="44" rx="10" fill="#1e293b" stroke="#64748b" strokeWidth="2.5" />
           <text x="82" y="126" textAnchor="middle" fill="#94a3b8" fontSize="10" fontWeight="800">Node B</text>
-          <text x="82" y="140" textAnchor="middle" fill="#64748b" fontSize="9" fontWeight="700">CPU 2% 閒置</text>
+          <text x="82" y="140" textAnchor="middle" fill="#64748b" fontSize="9" fontWeight="700">{t('blueprint.svgIdleCpu', { pct: 2 })}</text>
         </g>
         <g opacity="0.6">
           <rect x="396" y="106" width="84" height="44" rx="10" fill="#1e293b" stroke="#64748b" strokeWidth="2.5" />
           <text x="438" y="126" textAnchor="middle" fill="#94a3b8" fontSize="10" fontWeight="800">Node C</text>
-          <text x="438" y="140" textAnchor="middle" fill="#64748b" fontSize="9" fontWeight="700">CPU 1% 閒置</text>
+          <text x="438" y="140" textAnchor="middle" fill="#64748b" fontSize="9" fontWeight="700">{t('blueprint.svgIdleCpu', { pct: 1 })}</text>
         </g>
         {/* Giant pulsing Hotkey star magnetizing traffic */}
         <g className="act1-server-shake">
@@ -66,7 +68,7 @@ const IncidentSvgScene: React.FC<{ visualType: IncidentVisualType }> = ({
             HOTKEY
           </text>
           <text x="260" y="106" textAnchor="middle" fill="#fef08a" fontSize="9" fontWeight="900">
-            過熱 100%!
+            {t('blueprint.svgOverheat')}
           </text>
         </g>
         {/* All red beams converging onto center */}
@@ -89,19 +91,19 @@ const IncidentSvgScene: React.FC<{ visualType: IncidentVisualType }> = ({
     return (
       <svg viewBox="0 0 520 175" className="blueprint-svg">
         <text x="260" y="20" textAnchor="middle" fill="#991b1b" fontSize="12" fontWeight="900">
-          ⚡ 跨區斷線腦裂：兩邊各自寫入衝突數據
+          ⚡ {t('blueprint.svgSplitTitle')}
         </text>
         {/* Left DC */}
         <rect x="44" y="54" width="144" height="92" rx="14" fill="#1e293b" stroke="#38bdf8" strokeWidth="3.5" />
         <text x="116" y="80" textAnchor="middle" fill="#7dd3fc" fontSize="12" fontWeight="900">DC-A (Leader?)</text>
         <rect x="68" y="92" width="96" height="32" rx="8" fill="#450a0a" stroke="#ef4444" strokeWidth="2" />
-        <text x="116" y="113" textAnchor="middle" fill="#fef08a" fontSize="12" fontWeight="900">寫入 X = 1</text>
+        <text x="116" y="113" textAnchor="middle" fill="#fef08a" fontSize="12" fontWeight="900">{t('blueprint.svgWriteX1')}</text>
 
         {/* Right DC */}
         <rect x="332" y="54" width="144" height="92" rx="14" fill="#1e293b" stroke="#fb923c" strokeWidth="3.5" />
         <text x="404" y="80" textAnchor="middle" fill="#fdba74" fontSize="12" fontWeight="900">DC-B (Leader?)</text>
         <rect x="356" y="92" width="96" height="32" rx="8" fill="#450a0a" stroke="#ef4444" strokeWidth="2" />
-        <text x="404" y="113" textAnchor="middle" fill="#fef08a" fontSize="12" fontWeight="900">寫入 X = 2</text>
+        <text x="404" y="113" textAnchor="middle" fill="#fef08a" fontSize="12" fontWeight="900">{t('blueprint.svgWriteX2')}</text>
 
         {/* Lightning fissure down the middle */}
         <polyline
@@ -125,7 +127,7 @@ const IncidentSvgScene: React.FC<{ visualType: IncidentVisualType }> = ({
     return (
       <svg viewBox="0 0 520 175" className="blueprint-svg">
         <text x="260" y="20" textAnchor="middle" fill="#991b1b" fontSize="12" fontWeight="900">
-          🧱 管線塞爆：巨型任務卡死狹窄處理通道
+          🧱 {t('blueprint.svgBottleTitle')}
         </text>
         {/* Funnel / narrow pipe */}
         <polygon points="34,54 270,54 316,78 486,78 486,120 316,120 270,144 34,144" fill="#0f172a" stroke="#475569" strokeWidth="3" />
@@ -133,7 +135,7 @@ const IncidentSvgScene: React.FC<{ visualType: IncidentVisualType }> = ({
         <g className="act1-server-shake">
           <rect x="252" y="60" width="84" height="78" rx="10" fill="#dc2626" stroke="#fef08a" strokeWidth="3" />
           <text x="294" y="94" textAnchor="middle" fill="#fff" fontSize="11" fontWeight="900">4K / 2GB</text>
-          <text x="294" y="110" textAnchor="middle" fill="#fef08a" fontSize="9.5" fontWeight="900">BLOCKED!</text>
+          <text x="294" y="110" textAnchor="middle" fill="#fef08a" fontSize="9.5" fontWeight="900">{t('blueprint.svgBlocked')}</text>
         </g>
         {/* Queued red blocks backing up */}
         {[58, 96, 134, 172, 210].map((xPos, i) => (
@@ -150,11 +152,11 @@ const IncidentSvgScene: React.FC<{ visualType: IncidentVisualType }> = ({
             opacity={0.92}
           />
         ))}
-        <text x="148" y="164" textAnchor="middle" fill="#f87171" fontSize="10.5" fontWeight="900">
-          ▲ 排隊佇列暴增溢位 (OOM / Timeout)
+        <text x="148" y="164" textAnchor="middle" fill="#991b1b" fontSize="10.5" fontWeight="900">
+          ▲ {t('blueprint.svgQueueOverflow')}
         </text>
         <text x="412" y="103" textAnchor="middle" fill="#64748b" fontSize="10" fontWeight="800">
-          下游卡住…
+          {t('blueprint.svgDownstreamStuck')}
         </text>
       </svg>
     );
@@ -162,15 +164,15 @@ const IncidentSvgScene: React.FC<{ visualType: IncidentVisualType }> = ({
 
   if (visualType === 'SCOPE_CHAOS') {
     const notes = [
-      { x: 56, y: 46, r: -10, txt: '改需求!' },
-      { x: 386, y: 44, r: 9, txt: 'QPS=??' },
-      { x: 46, y: 118, r: 7, txt: '明早上線' },
-      { x: 392, y: 118, r: -8, txt: 'P0 警報!' },
+      { x: 56, y: 46, r: -10, txt: t('blueprint.svgSticky1') },
+      { x: 386, y: 44, r: 9, txt: t('blueprint.svgSticky2') },
+      { x: 46, y: 118, r: 7, txt: t('blueprint.svgSticky3') },
+      { x: 392, y: 118, r: -8, txt: t('blueprint.svgSticky4') },
     ];
     return (
       <svg viewBox="0 0 520 175" className="blueprint-svg">
         <text x="260" y="20" textAnchor="middle" fill="#991b1b" fontSize="12" fontWeight="900">
-          🌀 需求與容量失控：模糊規格四面湧來
+          🌀 {t('blueprint.svgScopeTitle')}
         </text>
         {/* Jagged red lines targeting center */}
         {[
@@ -185,13 +187,13 @@ const IncidentSvgScene: React.FC<{ visualType: IncidentVisualType }> = ({
         <g className="act1-server-shake">
           <circle cx="260" cy="96" r="36" fill="#334155" stroke="#facc15" strokeWidth="3.5" />
           <text x="260" y="92" textAnchor="middle" fill="#fef08a" fontSize="22" fontWeight="900">?</text>
-          <text x="260" y="114" textAnchor="middle" fill="#f8fafc" fontSize="9.5" fontWeight="900">架構師崩潰</text>
+          <text x="260" y="114" textAnchor="middle" fill="#f8fafc" fontSize="9.5" fontWeight="900">{t('blueprint.svgArchitectPanic')}</text>
         </g>
         {/* Flying sticky notes */}
         {notes.map((n) => (
           <g key={n.txt} transform={`translate(${n.x}, ${n.y}) rotate(${n.r})`}>
             <rect width="84" height="32" rx="6" fill="#fef08a" stroke="#1e1b4b" strokeWidth="2.5" />
-            <text x="42" y="20" textAnchor="middle" fill="#991b1b" fontSize="11" fontWeight="900">
+            <text x="42" y="20" textAnchor="middle" fill="#991b1b" fontSize="10.5" fontWeight="900">
               {n.txt}
             </text>
           </g>
@@ -227,19 +229,20 @@ const IncidentSvgScene: React.FC<{ visualType: IncidentVisualType }> = ({
         );
       })}
       <text x="58" y="34" fill="#991b1b" fontSize="13" fontWeight="900">
-        洪峰流量 10x 海嘯
+        {t('blueprint.svgFloodTitle')}
       </text>
     </svg>
   );
 };
 
 export const BlueprintViewer: React.FC<Props> = ({ stage, onClose }) => {
-  const blueprint = CHAPTER_BLUEPRINTS[stage];
+  const { locale, t } = useI18n();
+  const blueprint = getLocalizedBlueprint(stage, locale);
   const story = blueprint.story;
 
   const slides: StorySlide[] = useMemo(() => {
-    if (!story) return [{ act: 'INTERACTIVE', stepIdx: -1, label: '互動藍圖' }];
-    const list: StorySlide[] = [{ act: 'ACT1', stepIdx: -1, label: 'Act 1 危機起因' }];
+    if (!story) return [{ act: 'INTERACTIVE', stepIdx: -1, label: t('blueprint.interactivePill') }];
+    const list: StorySlide[] = [{ act: 'ACT1', stepIdx: -1, label: t('blueprint.act1Pill') }];
     story.resolutionSteps.forEach((st, idx) => {
       list.push({
         act: 'ACT2',
@@ -247,10 +250,10 @@ export const BlueprintViewer: React.FC<Props> = ({ stage, onClose }) => {
         label: `Act 2 Step ${idx + 1}/${story.resolutionSteps.length} · ${st.title}`,
       });
     });
-    list.push({ act: 'ACT3', stepIdx: story.resolutionSteps.length - 1, label: 'Act 3 戰後後續' });
-    list.push({ act: 'INTERACTIVE', stepIdx: story.resolutionSteps.length - 1, label: '互動藍圖模式' });
+    list.push({ act: 'ACT3', stepIdx: story.resolutionSteps.length - 1, label: t('blueprint.act3Pill') });
+    list.push({ act: 'INTERACTIVE', stepIdx: story.resolutionSteps.length - 1, label: t('blueprint.interactivePill') });
     return list;
-  }, [story]);
+  }, [story, t]);
 
   const [slideIdx, setSlideIdx] = useState(0);
   // Default MANUAL-FIRST reading pace — auto-play is opt-in!
@@ -419,10 +422,13 @@ export const BlueprintViewer: React.FC<Props> = ({ stage, onClose }) => {
           <div className="blueprint-title-row">
             <Network size={20} color="#facc15" />
             <span className="cr-title">
-              {blueprint.chapter} 架構小劇場 · {blueprint.title}
+              {t('blueprint.title', {
+                chapter: blueprint.chapter,
+                title: blueprint.title,
+              })}
             </span>
           </div>
-          <button className="cr-btn icon-btn" onClick={onClose}>
+          <button className="cr-btn icon-btn" onClick={onClose} aria-label={t('common.close')}>
             <X size={15} />
           </button>
         </div>
@@ -434,23 +440,23 @@ export const BlueprintViewer: React.FC<Props> = ({ stage, onClose }) => {
               className={`story-act-pill ${act === 'ACT1' ? 'is-now alert' : ''}`}
               onClick={() => jumpToAct('ACT1')}
             >
-              Act 1 危機起因
+              {t('blueprint.act1Pill')}
             </button>
             <button
               className={`story-act-pill ${act === 'ACT2' ? 'is-now build' : ''}`}
               onClick={() => jumpToAct('ACT2')}
             >
-              Act 2 架構反擊
+              {t('blueprint.act2Pill')}
             </button>
             <button
               className={`story-act-pill ${act === 'ACT3' ? 'is-now peace' : ''}`}
               onClick={() => jumpToAct('ACT3')}
             >
-              Act 3 戰後後續
+              {t('blueprint.act3Pill')}
             </button>
             {act === 'INTERACTIVE' && (
               <span className="story-act-pill is-now interactive">
-                🖱️ 互動藍圖（點擊節點複習）
+                🖱️ {t('blueprint.interactivePill')}
               </span>
             )}
           </div>
@@ -460,7 +466,7 @@ export const BlueprintViewer: React.FC<Props> = ({ stage, onClose }) => {
         <div className="blueprint-svg-wrap">
           {act === 'ACT1' && story ? (
             <div className="story-act1-stage">
-              <div className="act1-alarm-tag">🚨 P0 事故警報爆發！</div>
+              <div className="act1-alarm-tag">🚨 {t('blueprint.alarmTag')}</div>
               <IncidentSvgScene visualType={story.incident.visualType} />
             </div>
           ) : (
@@ -616,7 +622,8 @@ export const BlueprintViewer: React.FC<Props> = ({ stage, onClose }) => {
               <div className="story-sub-title">🔥 {story.incident.title}</div>
               <div>{story.incident.narration}</div>
               <div className="story-case-tag">
-                真實歷史原型：{story.incident.realWorldCase}
+                {t('blueprint.realWorldPrefix')}
+                {story.incident.realWorldCase}
               </div>
             </>
           )}
@@ -624,9 +631,14 @@ export const BlueprintViewer: React.FC<Props> = ({ stage, onClose }) => {
           {act === 'ACT2' && currentStep && (
             <>
               <div className="story-sub-title">
-                🛡️ Step {stepIdx + 1}/{stepCount} · {currentStep.title}
+                🛡️{' '}
+                {t('blueprint.stepLabel', {
+                  cur: stepIdx + 1,
+                  total: stepCount,
+                  title: currentStep.title,
+                })}
                 <span className="story-transform-hint">
-                  🔴 紅流 → 🔵 健康流量
+                  🔴 {t('blueprint.transformHint')}
                 </span>
               </div>
               <div>{currentStep.narration}</div>
@@ -635,7 +647,7 @@ export const BlueprintViewer: React.FC<Props> = ({ stage, onClose }) => {
 
           {act === 'ACT3' && story && (
             <>
-              <div className="story-sub-title">{story.aftermath.statusLabel}</div>
+              <div className="story-sub-title">✅ {story.aftermath.statusLabel}</div>
               <div>{story.aftermath.narration}</div>
               <div className="story-case-tag peace">
                 {story.aftermath.industryResult}
@@ -658,9 +670,8 @@ export const BlueprintViewer: React.FC<Props> = ({ stage, onClose }) => {
               className="cr-btn story-ctrl-btn"
               disabled={slideIdx === 0}
               onClick={goPrev}
-              title="上一步（左方向鍵）"
             >
-              <ArrowLeft size={14} /> 上一步
+              <ArrowLeft size={14} /> {t('blueprint.prevBtn')}
             </button>
 
             <div className="story-progress-track">
@@ -681,34 +692,29 @@ export const BlueprintViewer: React.FC<Props> = ({ stage, onClose }) => {
                 <button
                   className={`cr-btn story-ctrl-btn ${autoPlay ? 'autoplay-on' : ''}`}
                   onClick={() => setAutoPlay((v) => !v)}
-                  title={
-                    autoPlay
-                      ? '關閉自動播放'
-                      : `開啟自動播放（本幕停留約 ${Math.round(dwellMs / 1000)} 秒）`
-                  }
                 >
                   {autoPlay ? <Pause size={13} /> : <Play size={13} />}
-                  <span>{autoPlay ? '自動中' : '自動播放'}</span>
+                  <span>
+                    {autoPlay ? t('blueprint.autoPlaying') : t('blueprint.autoPlay')}
+                  </span>
                 </button>
                 <button
                   className="cr-btn story-next-btn"
                   onClick={goNext}
-                  title="下一步（空白鍵 / 右方向鍵）"
                 >
-                  <span>下一步</span>
+                  <span>{t('blueprint.nextBtn')}</span>
                   <ArrowRight size={14} />
                 </button>
                 <button
                   className="cr-btn story-skip-btn"
                   onClick={handleSkip}
-                  title="直接跳到互動藍圖"
                 >
-                  <FastForward size={13} /> 跳過
+                  <FastForward size={13} /> {t('blueprint.skipBtn')}
                 </button>
               </>
             ) : (
               <button className="cr-btn story-ctrl-btn" onClick={handleReplay}>
-                <RotateCcw size={14} /> 重播故事
+                <RotateCcw size={14} /> {t('blueprint.replayBtn')}
               </button>
             )}
           </div>

@@ -6251,3 +6251,78 @@ body.theme-matrix_green .minion-token.ready-attack {
   cursor: pointer;
   height: 6px;
 }
+
+
+/* === I18N LANGUAGE SWITCHER & ENGLISH OVERFLOW POLISH === */
+.title-top-right-controls {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.title-top-right-controls .title-mute-btn {
+  position: static;
+}
+
+.title-lang-btn {
+  padding: 6px 12px;
+  font-size: 0.78rem;
+  font-weight: 900;
+  background: rgba(15, 23, 42, 0.88);
+  border-color: #facc15;
+  color: #fef08a;
+  text-shadow: none;
+  white-space: nowrap;
+}
+
+.settings-lang-segment {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.settings-lang-btn {
+  padding: 5px 11px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  background: #1e293b;
+  border-color: #475569;
+  color: #cbd5e1;
+  text-shadow: none;
+  box-shadow: 0 2px 0 #0f172a;
+  white-space: nowrap;
+}
+
+.settings-lang-btn.is-active {
+  background: linear-gradient(180deg, #fde047, #f59e0b);
+  border-color: #1e1b4b;
+  color: #451a03;
+  box-shadow: 0 2px 0 #78350f;
+}
+
+/* Overflow safeguards for longer English labels */
+.lobby-nav-btn,
+.sla-snap-btn,
+.hotfix-btn,
+.end-turn-btn,
+.arch-tier-pill,
+.token-tier-badge,
+.card-tier-badge,
+.keyword-badge {
+  white-space: nowrap;
+}
+
+.sla-snap-btn {
+  font-size: 0.74rem;
+  padding: 6px 10px;
+}
+
+.lobby-nav-btn {
+  font-size: 0.82rem;
+  padding-left: 10px;
+  padding-right: 10px;
+}

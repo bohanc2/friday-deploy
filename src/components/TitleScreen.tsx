@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Play, Volume2, VolumeX } from 'lucide-react';
 import { sfx } from '../audio/sfx';
+import { useI18n } from '../i18n/useI18n';
 
 interface Props {
   muted: boolean;
@@ -22,6 +23,7 @@ export const TitleScreen: React.FC<Props> = ({
   onToggleMute,
   onEnterLobby,
 }) => {
+  const { locale, setLocale, t } = useI18n();
   const [launching, setLaunching] = useState(false);
 
   const handleStart = () => {
@@ -53,14 +55,23 @@ export const TitleScreen: React.FC<Props> = ({
         ))}
       </div>
 
-      {/* Top-Right Mute Button */}
-      <button
-        className="cr-btn icon-btn title-mute-btn"
-        onClick={onToggleMute}
-        title={muted ? '開啟音效' : '靜音'}
-      >
-        {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
-      </button>
+      {/* Top-Right Language & Mute Controls */}
+      <div className="title-top-right-controls">
+        <button
+          className="cr-btn icon-btn title-lang-btn"
+          onClick={() => setLocale(locale === 'en' ? 'zh-TW' : 'en')}
+          title="Switch Language / 切換語言"
+        >
+          {t('title.langToggle')}
+        </button>
+        <button
+          className="cr-btn icon-btn title-mute-btn"
+          onClick={onToggleMute}
+          title={muted ? t('title.unmuteTitle') : t('title.muteTitle')}
+        >
+          {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
+        </button>
+      </div>
 
       {/* Center Stage Content */}
       <div className="title-content">
@@ -70,7 +81,7 @@ export const TitleScreen: React.FC<Props> = ({
           <h1 className="title-logo-3d" data-text="FRIDAY DEPLOY">
             FRIDAY DEPLOY
           </h1>
-          <div className="title-tagline">週五 17:00 的架構師生存戰</div>
+          <div className="title-tagline">{t('title.subtitle')}</div>
         </header>
 
         {/* Animated Pure-SVG Cartoon Chase Scene */}
@@ -110,8 +121,8 @@ export const TitleScreen: React.FC<Props> = ({
                   <rect x="42" y="42" width="96" height="36" rx="12" fill="#fff" stroke="#1e1b4b" strokeWidth="4" />
                   <polygon points="86,78 96,92 104,78" fill="#fff" stroke="#1e1b4b" strokeWidth="3.5" strokeLinejoin="round" />
                   <rect x="85" y="74" width="20" height="8" fill="#fff" />
-                  <text x="90" y="66" textAnchor="middle" fill="#dc2626" fontSize="15" fontWeight="900">
-                    改需求!
+                  <text x="90" y="66" textAnchor="middle" fill="#dc2626" fontSize="14.5" fontWeight="900">
+                    {t('title.speech3')}
                   </text>
                 </g>
 
@@ -141,8 +152,8 @@ export const TitleScreen: React.FC<Props> = ({
                   <rect x="148" y="16" width="112" height="36" rx="12" fill="#fef08a" stroke="#1e1b4b" strokeWidth="4" />
                   <polygon points="196,52 204,68 214,52" fill="#fef08a" stroke="#1e1b4b" strokeWidth="3.5" strokeLinejoin="round" />
                   <rect x="195" y="48" width="20" height="8" fill="#fef08a" />
-                  <text x="204" y="40" textAnchor="middle" fill="#b91c1c" fontSize="14" fontWeight="900">
-                    SLA 爆了!
+                  <text x="204" y="40" textAnchor="middle" fill="#b91c1c" fontSize="13.5" fontWeight="900">
+                    {t('title.speech2')}
                   </text>
                 </g>
 
@@ -170,8 +181,8 @@ export const TitleScreen: React.FC<Props> = ({
                   <rect x="276" y="42" width="166" height="42" rx="14" fill="#ef4444" stroke="#1e1b4b" strokeWidth="4" />
                   <polygon points="348,84 358,100 370,84" fill="#ef4444" stroke="#1e1b4b" strokeWidth="3.5" strokeLinejoin="round" />
                   <rect x="346" y="80" width="26" height="8" fill="#ef4444" />
-                  <text x="359" y="69" textAnchor="middle" fill="#fef08a" fontSize="15.5" fontWeight="900">
-                    週五 17:00 上線!
+                  <text x="359" y="69" textAnchor="middle" fill="#fef08a" fontSize="14" fontWeight="900">
+                    {t('title.banner')}
                   </text>
                 </g>
 
@@ -297,7 +308,7 @@ export const TitleScreen: React.FC<Props> = ({
           disabled={launching}
         >
           <Play size={26} fill="currentColor" strokeWidth={2.6} />
-          <span>開始遊戲</span>
+          <span>{launching ? t('title.launching') : t('title.playBtn')}</span>
         </button>
       </div>
 

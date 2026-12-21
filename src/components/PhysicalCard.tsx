@@ -2,6 +2,8 @@ import React from 'react';
 import { Shield, Sparkles, Swords } from 'lucide-react';
 import { CardInstance } from '../types/game';
 import { getArchTierBadge } from '../engine/architectureChain';
+import { getLocalizedCardHint, getLocalizedCardName } from '../i18n/localize';
+import { useI18n } from '../i18n/useI18n';
 import { CardArt } from './CardArt';
 import { KeywordBadge } from './KeywordBadge';
 
@@ -35,13 +37,16 @@ export const PhysicalCard: React.FC<Props> = ({
   onMouseEnter,
   onMouseLeave,
 }) => {
+  const { locale, t } = useI18n();
   const rarity = getCardRarityClass(card);
+  const displayName = getLocalizedCardName(card, locale);
+  const displayHint = getLocalizedCardHint(card, locale);
   const tierBadge =
     card.faction === 'PLAYER' && card.kind === 'MINION'
       ? getArchTierBadge(card.templateId)
       : null;
   const nameSizeClass =
-    card.name.length >= 15 ? 'name-xs' : card.name.length >= 11 ? 'name-sm' : '';
+    displayName.length >= 15 ? 'name-xs' : displayName.length >= 11 ? 'name-sm' : '';
 
   return (
     <div
@@ -53,7 +58,7 @@ export const PhysicalCard: React.FC<Props> = ({
         isHovered ? 'hovered' : ''
       } ${className}`}
     >
-      {showTooltip && <div className="phys-tooltip">{card.shortHint}</div>}
+      {showTooltip && <div className="phys-tooltip">{displayHint}</div>}
 
       {/* Top-Left 3D Gold Budget Coin Cost Badge */}
       <div className="budget-coin-gem">
@@ -61,21 +66,21 @@ export const PhysicalCard: React.FC<Props> = ({
       </div>
 
       {/* Top Name Banner — dedicated space, never overlaps coin or tier badge */}
-      <div className={`phys-name ${nameSizeClass}`} title={card.name}>
-        {card.name}
+      <div className={`phys-name ${nameSizeClass}`} title={displayName}>
+        {displayName}
       </div>
 
       {/* Center 50% Cartoon Artwork + Corner Badges inside Art Frame */}
       <div className="phys-art-slot">
         <CardArt card={card} size={32} />
         {tierBadge && (
-          <div className="card-tier-badge" title="架構鏈層級（由左至右遞增串接）">
-            {tierBadge.label}
+          <div className="card-tier-badge">
+            {t(`tiers.${tierBadge.tier}`)}
           </div>
         )}
         {card.kind === 'SPELL' && (
           <div className="phys-spell-badge">
-            <Sparkles size={10} /> 策略
+            <Sparkles size={10} /> {t('common.strategy')}
           </div>
         )}
       </div>

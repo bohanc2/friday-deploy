@@ -13,10 +13,15 @@ import {
 } from 'lucide-react';
 import { BOSS_CATALOG } from '../data/bosses';
 import { BOSS_CARD_CATALOG, PLAYER_CARD_CATALOG } from '../data/cards';
-import { getCardKnowledge, SYNERGY_DEFS } from '../data/learning';
 import { getArchTierBadge } from '../engine/architectureChain';
 import {
-  CARD_CATEGORY_LABELS,
+  getLocalizedCardHint,
+  getLocalizedCardName,
+  getLocalizedKnowledge,
+  getLocalizedSynergies,
+} from '../i18n/localize';
+import { useI18n } from '../i18n/useI18n';
+import {
   CardCategory,
   CardDef,
   DECK_ARCHETYPE_META,
@@ -34,24 +39,24 @@ import {
 import { CardArt } from './CardArt';
 import { KeywordBadge } from './KeywordBadge';
 
-const CATEGORY_TABS: Array<{ id: 'ALL' | CardCategory; label: string }> = [
-  { id: 'ALL', label: '全部' },
-  { id: 'CACHE', label: CARD_CATEGORY_LABELS.CACHE },
-  { id: 'DATABASE', label: CARD_CATEGORY_LABELS.DATABASE },
-  { id: 'TRAFFIC', label: CARD_CATEGORY_LABELS.TRAFFIC },
-  { id: 'ASYNC', label: CARD_CATEGORY_LABELS.ASYNC },
-  { id: 'ALGO', label: CARD_CATEGORY_LABELS.ALGO },
-  { id: 'DISTRIBUTED', label: CARD_CATEGORY_LABELS.DISTRIBUTED },
+const CATEGORY_IDS: Array<'ALL' | CardCategory> = [
+  'ALL',
+  'CACHE',
+  'DATABASE',
+  'TRAFFIC',
+  'ASYNC',
+  'ALGO',
+  'DISTRIBUTED',
+];
+
+const ARCHETYPE_IDS: Array<'ALL' | DeckArchetype> = [
+  'ALL',
+  'ZERO_DB',
+  'EVENT_DRIVEN',
+  'RESILIENCE',
 ];
 
 const CURVE_LABELS = ['1', '2', '3', '4', '5', '6+'];
-
-const ARCHETYPE_TABS: Array<{ id: 'ALL' | DeckArchetype; label: string }> = [
-  { id: 'ALL', label: '全部流派' },
-  { id: 'ZERO_DB', label: `${DECK_ARCHETYPE_META.ZERO_DB.icon} ${DECK_ARCHETYPE_META.ZERO_DB.name}` },
-  { id: 'EVENT_DRIVEN', label: `${DECK_ARCHETYPE_META.EVENT_DRIVEN.icon} ${DECK_ARCHETYPE_META.EVENT_DRIVEN.name}` },
-  { id: 'RESILIENCE', label: `${DECK_ARCHETYPE_META.RESILIENCE.icon} ${DECK_ARCHETYPE_META.RESILIENCE.name}` },
-];
 
 interface Props {
   selectedStage: StageNumber;
@@ -100,6 +105,7 @@ export const DeckBuilderPanel: React.FC<Props> = ({
   onApplyRecommended,
   onClearDeck,
 }) => {
+  const { locale, t } = useI18n();
   const [category, setCategory] = useState<'ALL' | CardCategory>('ALL');
   const [archetypeFilter, setArchetypeFilter] = useState<'ALL' | DeckArchetype>('ALL');
   const [viewBossIntel, setViewBossIntel] = useState(false);
@@ -156,10 +162,10 @@ export const DeckBuilderPanel: React.FC<Props> = ({
 
   const activeSynergies = useMemo(
     () =>
-      SYNERGY_DEFS.filter((syn) =>
+      getLocalizedSynergies(locale).filter((syn) =>
         syn.requiredTemplates.every((tpl) => deckCards.includes(tpl))
       ),
-    [deckCards]
+    [deckCards, locale]
   );
 
   const toggleFlip = (templateId: string) => {
@@ -172,18 +178,18 @@ export const DeckBuilderPanel: React.FC<Props> = ({
       <div className="db-main-col">
         <div className="db-top-toolbar">
           <div className="db-cat-tabs">
-            {CATEGORY_TABS.map((t) => (
+            {CATEGORY_IDS.map((cid) => (
               <button
-                key={t.id}
+                key={cid}
                 className={`cr-btn db-cat-tab ${
-                  !viewBossIntel && category === t.id ? 'tab-active' : 'tab-idle'
+                  !viewBossIntel && category === cid ? 'tab-active' : 'tab-idle'
                 }`}
                 onClick={() => {
                   setViewBossIntel(false);
-                  setCategory(t.id);
+                  setCategory(cid);
                 }}
               >
-                {t.label}
+                {t(`categories.${cid}`)}
               </button>
             ))}
           </div>
@@ -195,21 +201,27 @@ export const DeckBuilderPanel: React.FC<Props> = ({
             onClick={() => setViewBossIntel((v) => !v)}
           >
             <Skull size={14} />
-            <span>{viewBossIntel ? '返回卡牌庫' : `查看 ${boss.chapter} Boss 情報`}</span>
+            <span>
+              {viewBossIntel
+                ? t('deckBuilder.backToCollection')
+                : t('deckBuilder.viewBossIntel', { chapter: boss.chapter })}
+            </span>
           </button>
         </div>
 
         {!viewBossIntel && (
           <div className="db-arch-tabs">
-            {ARCHETYPE_TABS.map((t) => (
+            {ARCHETYPE_IDS.map((aid) => (
               <button
-                key={t.id}
+                key={aid}
                 className={`cr-btn db-arch-tab ${
-                  archetypeFilter === t.id ? `arch-active arch-${t.id}` : 'tab-idle'
+                  archetypeFilter === aid ? `arch-active arch-${aid}` : 'tab-idle'
                 }`}
-                onClick={() => setArchetypeFilter(t.id)}
+                onClick={() => setArchetypeFilter(aid)}
               >
-                {t.label}
+                {aid === 'ALL'
+                  ? t('archetypes.ALL')
+                  : `${DECK_ARCHETYPE_META[aid].icon} ${t(`archetypes.${aid}`)}`}
               </button>
             ))}
           </div>
@@ -219,8 +231,9 @@ export const DeckBuilderPanel: React.FC<Props> = ({
           <div className="synergy-strip">
             <Sparkles size={13} color="#fde047" />
             <span>
-              已構成連動：
-              {activeSynergies.map((s) => `【${s.name}】`).join(' ')}
+              {t('deckBuilder.synergyStrip', {
+                names: activeSynergies.map((s) => `[${s.name}]`).join(' '),
+              })}
             </span>
           </div>
         )}
@@ -229,7 +242,7 @@ export const DeckBuilderPanel: React.FC<Props> = ({
           {viewBossIntel
             ? groupedBoss.map(({ card, count }) => {
                 const isFlipped = Boolean(flippedIds[`boss_${card.templateId}`]);
-                const kb = getCardKnowledge(card.templateId);
+                const kb = getLocalizedKnowledge(card.templateId, locale);
                 return (
                   <div
                     key={card.templateId}
@@ -243,11 +256,15 @@ export const DeckBuilderPanel: React.FC<Props> = ({
                         </div>
                         <div className="intel-card-info">
                           <div className="intel-card-head">
-                            <span className="intel-card-name">{card.name}</span>
+                            <span className="intel-card-name">
+                              {getLocalizedCardName(card, locale)}
+                            </span>
                             <span className="intel-copy-count">×{count}</span>
                             {card.keyword && <KeywordBadge keyword={card.keyword} />}
                           </div>
-                          <div className="intel-card-hint">{card.shortHint}</div>
+                          <div className="intel-card-hint">
+                            {getLocalizedCardHint(card, locale)}
+                          </div>
                         </div>
                         <div className="intel-card-stats">
                           <span className="intel-cost-coin">
@@ -259,22 +276,22 @@ export const DeckBuilderPanel: React.FC<Props> = ({
                               <Shield size={11} color="#16a34a" /> {card.def}
                             </span>
                           ) : (
-                            <span className="intel-spell-pill">策略</span>
+                            <span className="intel-spell-pill">{t('common.strategy')}</span>
                           )}
                           <RotateCw size={10} color="#64748b" />
                         </div>
                       </div>
                       <div className="flip-face flip-back">
                         <div className="kb-line">
-                          <span className="kb-tag pain">痛點</span>
+                          <span className="kb-tag pain">{t('deckBuilder.kbPain')}</span>
                           <span>{kb.painPoint}</span>
                         </div>
                         <div className="kb-line">
-                          <span className="kb-tag cost">代價</span>
+                          <span className="kb-tag cost">{t('deckBuilder.kbCost')}</span>
                           <span>{kb.tradeOff}</span>
                         </div>
                         <div className="kb-line">
-                          <span className="kb-tag real">案例</span>
+                          <span className="kb-tag real">{t('deckBuilder.kbReal')}</span>
                           <span>{kb.realWorld}</span>
                         </div>
                       </div>
@@ -298,7 +315,7 @@ export const DeckBuilderPanel: React.FC<Props> = ({
                     shopUnlockedCardIds
                   );
                 const isFlipped = Boolean(flippedIds[card.templateId]);
-                const kb = getCardKnowledge(card.templateId);
+                const kb = getLocalizedKnowledge(card.templateId, locale);
 
                 return (
                   <div
@@ -308,7 +325,7 @@ export const DeckBuilderPanel: React.FC<Props> = ({
                     <div
                       className={`flip-card-scene ${isFlipped ? 'is-flipped' : ''}`}
                       onClick={() => toggleFlip(card.templateId)}
-                      title="點擊翻轉查看知識卡背"
+                      title={t('deckBuilder.clickToFlip')}
                     >
                       <div className="flip-card-inner">
                         <div className="flip-face flip-front intel-card-row">
@@ -317,26 +334,32 @@ export const DeckBuilderPanel: React.FC<Props> = ({
                           </div>
                           <div className="intel-card-info">
                             <div className="intel-card-head">
-                              <span className="intel-card-name">{card.name}</span>
+                              <span className="intel-card-name">
+                                {getLocalizedCardName(card, locale)}
+                              </span>
                               {card.kind === 'MINION' && (() => {
                                 const tb = getArchTierBadge(card.templateId);
                                 return tb ? (
-                                  <span className="intel-tier-chip">{tb.label}</span>
+                                  <span className="intel-tier-chip">
+                                    {t(`tiers.${tb.tier}`)}
+                                  </span>
                                 ) : null;
                               })()}
                               {card.archetype && (
                                 <span
                                   className={`intel-arch-chip arch-${card.archetype}`}
-                                  title={DECK_ARCHETYPE_META[card.archetype].bonusText}
+                                  title={t(`archetypes.${card.archetype}_bonus`)}
                                 >
                                   {DECK_ARCHETYPE_META[card.archetype].icon}{' '}
-                                  {DECK_ARCHETYPE_META[card.archetype].shortLabel}
+                                  {t(`archetypes.${card.archetype}`)}
                                 </span>
                               )}
                               {isLocked ? (
                                 <span className="db-lock-chip">
                                   <Lock size={10} />{' '}
-                                  {shopLocked ? '架構師商店解鎖' : `解鎖 Ch. ${reqStage} 取得`}
+                                  {shopLocked
+                                    ? t('deckBuilder.shopLockedChip')
+                                    : t('deckBuilder.stageLockedChip', { stage: reqStage })}
                                 </span>
                               ) : (
                                 copies > 0 && (
@@ -347,7 +370,9 @@ export const DeckBuilderPanel: React.FC<Props> = ({
                               )}
                               {card.keyword && <KeywordBadge keyword={card.keyword} />}
                             </div>
-                            <div className="intel-card-hint">{card.shortHint}</div>
+                            <div className="intel-card-hint">
+                              {getLocalizedCardHint(card, locale)}
+                            </div>
                           </div>
                           <div className="intel-card-stats">
                             <span className="intel-cost-coin">
@@ -359,7 +384,7 @@ export const DeckBuilderPanel: React.FC<Props> = ({
                                 <Shield size={11} color="#16a34a" /> {card.def}
                               </span>
                             ) : (
-                              <span className="intel-spell-pill">策略</span>
+                              <span className="intel-spell-pill">{t('common.strategy')}</span>
                             )}
                             <RotateCw size={10} color="#64748b" />
                           </div>
@@ -367,15 +392,15 @@ export const DeckBuilderPanel: React.FC<Props> = ({
 
                         <div className="flip-face flip-back">
                           <div className="kb-line">
-                            <span className="kb-tag pain">痛點</span>
+                            <span className="kb-tag pain">{t('deckBuilder.kbPain')}</span>
                             <span>{kb.painPoint}</span>
                           </div>
                           <div className="kb-line">
-                            <span className="kb-tag cost">代價</span>
+                            <span className="kb-tag cost">{t('deckBuilder.kbCost')}</span>
                             <span>{kb.tradeOff}</span>
                           </div>
                           <div className="kb-line">
-                            <span className="kb-tag real">案例</span>
+                            <span className="kb-tag real">{t('deckBuilder.kbReal')}</span>
                             <span>{kb.realWorld}</span>
                           </div>
                         </div>
@@ -388,23 +413,23 @@ export const DeckBuilderPanel: React.FC<Props> = ({
                       onClick={() => onAddCard(card.templateId)}
                       title={
                         isLocked
-                          ? `需先解鎖 Ch. ${reqStage}`
+                          ? t('deckBuilder.addLockedTitle', { stage: reqStage })
                           : deckCards.length >= GAME_CONFIG.DECK_SIZE
-                            ? '牌組已滿 20 張'
+                            ? t('deckBuilder.addFullDeckTitle')
                             : copies >= GAME_CONFIG.MAX_COPIES_PER_CARD
-                              ? '同名卡上限 3 張'
-                              : '加入牌組'
+                              ? t('deckBuilder.addMaxCopiesTitle')
+                              : t('deckBuilder.addTitle')
                       }
                     >
                       {isLocked ? <Lock size={13} /> : <Plus size={14} />}
                       <span>
                         {shopLocked
-                          ? '商店'
+                          ? t('deckBuilder.addShop')
                           : isLocked
                             ? `Ch.${reqStage}`
                             : copies >= GAME_CONFIG.MAX_COPIES_PER_CARD
-                              ? '已滿'
-                              : '加入'}
+                              ? t('deckBuilder.addFull')
+                              : t('deckBuilder.addBtn')}
                       </span>
                     </button>
                   </div>
@@ -430,7 +455,7 @@ export const DeckBuilderPanel: React.FC<Props> = ({
         </div>
 
         <div className="db-count-header">
-          <span className="db-count-label">目前牌組</span>
+          <span className="db-count-label">{t('deckBuilder.currentDeck')}</span>
           <span
             className={`db-count-badge ${
               deckCards.length === GAME_CONFIG.DECK_SIZE ? 'full' : 'incomplete'
@@ -449,13 +474,18 @@ export const DeckBuilderPanel: React.FC<Props> = ({
           {dominantArchetype ? (
             <>
               <div className="db-dom-line">
-                主力流派：{dominantArchetype.meta.icon} {dominantArchetype.meta.name}（
-                {dominantArchetype.count}張）
+                {t('archetypes.dominantLabel', {
+                  icon: dominantArchetype.meta.icon,
+                  name: t(`archetypes.${dominantArchetype.meta.id}`),
+                  count: dominantArchetype.count,
+                })}
               </div>
-              <div className="db-dom-hint">{dominantArchetype.meta.bonusText}</div>
+              <div className="db-dom-hint">
+                {t(`archetypes.${dominantArchetype.meta.id}_bonus`)}
+              </div>
             </>
           ) : (
-            <div className="db-dom-line">主力流派：尚未配置流派核心卡</div>
+            <div className="db-dom-line">{t('archetypes.dominantEmpty')}</div>
           )}
         </div>
 
@@ -479,34 +509,34 @@ export const DeckBuilderPanel: React.FC<Props> = ({
           <button
             className="cr-btn db-rec-btn"
             onClick={onApplyRecommended}
-            title="一鍵套用本關 20 張推薦牌組"
+            title={t('deckBuilder.applyRecTitle')}
           >
-            套用本關推薦
+            {t('deckBuilder.applyRec')}
           </button>
           <button
             className="cr-btn db-clear-btn"
             onClick={onClearDeck}
-            title="清空目前牌組"
+            title={t('deckBuilder.clearTitle')}
           >
-            <Trash2 size={13} /> 清空
+            <Trash2 size={13} /> {t('deckBuilder.clearBtn')}
           </button>
         </div>
 
         <div className="db-deck-list">
           {groupedDeck.length === 0 ? (
-            <div className="db-empty-hint">
-              點左側「+ 加入」或「套用本關推薦」湊滿 20 張！
-            </div>
+            <div className="db-empty-hint">{t('deckBuilder.emptyHint')}</div>
           ) : (
             groupedDeck.map(({ card, count }) => (
               <div key={card.templateId} className="db-deck-entry">
                 <span className="db-entry-cost">{card.cost}</span>
-                <span className="db-entry-name">{card.name}</span>
+                <span className="db-entry-name">
+                  {getLocalizedCardName(card, locale)}
+                </span>
                 <span className="db-entry-qty">×{count}</span>
                 <button
                   className="cr-btn db-minus-btn"
                   onClick={() => onRemoveCard(card.templateId)}
-                  title="移除 1 張"
+                  title={t('deckBuilder.removeOneTitle')}
                 >
                   <Minus size={12} />
                 </button>
