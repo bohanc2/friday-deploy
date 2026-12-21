@@ -178,6 +178,16 @@ describe('Friday Deploy 16-Stage Engine & Deadlock Regression Tests', () => {
     expect(Object.keys(CHAPTER_BLUEPRINTS).length).toBe(16);
     expect(SYNERGY_DEFS.length).toBeGreaterThanOrEqual(8);
 
+    // Ensure all 16 stage spec decisions have meaningful tradeoffs with no +0 / -0 fluff
+    for (const dec of Object.values(STAGE_SPEC_DECISIONS)) {
+      for (const opt of dec.options) {
+        expect(opt.summary).not.toMatch(/[+-]0\b/);
+        expect(opt.summary).not.toContain('無額外');
+        expect(opt.summary).not.toContain('不減免');
+        expect(Object.keys(opt.effects).length).toBeGreaterThanOrEqual(1);
+      }
+    }
+
     // Ch. 1 Vertical Scaling: Turn 1 +1 coin (2->3), cap 8
     const s1 = applySpecDecision(openSpecSelect(createInitialState(1, 42)), 'CH1_VERTICAL');
     expect(s1.screen).toBe('COMBAT');
