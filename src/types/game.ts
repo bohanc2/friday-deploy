@@ -220,7 +220,66 @@ export interface BossState {
   taunts: string[];
 }
 
-export type GameScreen = 'BRIEFING' | 'SPEC_SELECT' | 'COMBAT' | 'GAME_OVER';
+export type GameMode = 'CAMPAIGN' | 'ENDLESS' | 'DAILY';
+
+export type GameScreen =
+  | 'BRIEFING'
+  | 'SPEC_SELECT'
+  | 'COMBAT'
+  | 'ENDLESS_REWARD'
+  | 'GAME_OVER';
+
+export type RelicId =
+  | 'aws_free_tier'
+  | 'senior_dba'
+  | 'pagerduty_alerts'
+  | 'chaos_engineering'
+  | 'cdn_edge_shield'
+  | 'finops_discount';
+
+export interface RelicDef {
+  id: RelicId;
+  name: string;
+  emoji: string;
+  description: string;
+}
+
+export interface EndlessRunState {
+  wave: number;
+  runDeckIds: string[];
+  relics: RelicId[];
+  rewardCards: string[];
+  rewardRelics: RelicId[];
+  cardPicked: boolean;
+  relicPicked: boolean;
+  availabilityLabel: string;
+  nextAvailabilityLabel: string;
+}
+
+export type DailyModifierId =
+  | 'CLOUD_PRICE_HIKE'
+  | 'DOUBLE_11_SPIKE'
+  | 'FLAKY_NETWORK'
+  | 'SLO_CRUNCH'
+  | 'DDOS_MONDAY';
+
+export interface DailyModifierDef {
+  id: DailyModifierId;
+  name: string;
+  badgeLabel: string;
+  description: string;
+}
+
+export interface DailyChallengeConfig {
+  dateStr: string;
+  seed: number;
+  bossName: string;
+  bossArchetype: BossArchetype;
+  bossHp: number;
+  deckTemplateIds: string[];
+  modifier: DailyModifierDef;
+  taunts: string[];
+}
 
 export type TurnPhase =
   | 'PLAYER_TURN'
@@ -434,11 +493,18 @@ export interface MatchStats {
   defeatedCelebrityWithHybrid: boolean;
   survivedThunderingHerd: boolean;
   blockedEdgeSpikeDualLimit: boolean;
+  totalBudgetSpent: number;
+  bestChainNames: Array<{ templateId: string; name: string; tier: number }>;
 }
 
 export interface GameState {
+  mode: GameMode;
   stage: StageNumber;
   screen: GameScreen;
+  /** Present when mode === 'ENDLESS' */
+  endlessRun: EndlessRunState | null;
+  /** Present when mode === 'DAILY' */
+  dailyChallenge: DailyChallengeConfig | null;
   turn: number;
   phase: TurnPhase;
   result: GameResult;
