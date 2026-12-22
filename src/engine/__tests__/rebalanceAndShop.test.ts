@@ -7,7 +7,6 @@ import {
   getAvailableTrophies,
   getDefaultShopState,
   purchaseOrSelectTheme,
-  purchaseShopCard,
 } from '../../utils/shopProgress';
 import {
   advanceEnemyPhase,
@@ -183,27 +182,23 @@ describe('50 SLA Rebalance, Dynamic SLA Contract & Trophy Lab Shop', () => {
     expect(afterNextTurn.slaPenaltyPending).toBe(false);
   });
 
-  it('supports Trophy Lab purchases, balance clamping, and all 3 legendary card mechanics', () => {
+  it('supports Theme Shop purchases ($1,200), APEX gacha-pool deck gating, and all 3 Apex card mechanics', () => {
     let shop = getDefaultShopState();
-    expect(getAvailableTrophies(120, shop)).toBe(120);
-    // Locked before purchase
-    expect(canAddCardToDeck([], 'envoy_proxy', 1, shop.unlockedCardIds)).toBe(false);
+    expect(getAvailableTrophies(1200, shop)).toBe(1200);
+    // Former Trophy Lab card (envoy_proxy) is now gated by owned collection count!
+    expect(canAddCardToDeck([], 'envoy_proxy', 1, shop.unlockedCardIds, {})).toBe(false);
+    expect(canAddCardToDeck([], 'envoy_proxy', 1, shop.unlockedCardIds, { envoy_proxy: 1 })).toBe(true);
 
-    // Purchase Envoy Proxy (60) and AWS Dark theme (40)
-    shop = purchaseShopCard(shop, 120, 'envoy_proxy');
-    expect(shop.unlockedCardIds).toContain('envoy_proxy');
-    expect(getAvailableTrophies(120, shop)).toBe(60);
-    expect(canAddCardToDeck([], 'envoy_proxy', 1, shop.unlockedCardIds)).toBe(true);
-
-    shop = purchaseOrSelectTheme(shop, 120, 'aws_dark');
+    // Purchase AWS Dark theme ($1,200)
+    shop = purchaseOrSelectTheme(shop, 1200, 'aws_dark');
     expect(shop.activeTheme).toBe('aws_dark');
-    expect(getAvailableTrophies(120, shop)).toBe(20);
+    expect(getAvailableTrophies(1200, shop)).toBe(0);
 
-    // Insufficient balance prevents purchase
-    const unchanged = purchaseShopCard(shop, 120, 'google_spanner');
-    expect(unchanged.unlockedCardIds).not.toContain('google_spanner');
+    // Insufficient balance prevents purchasing Matrix theme
+    const unchanged = purchaseOrSelectTheme(shop, 1200, 'matrix_green');
+    expect(unchanged.unlockedThemes).not.toContain('matrix_green');
 
-    // Negative balance clamp if total trophies drop below spentTrophies after SLA defeat
+    // Negative balance clamp guard
     expect(getAvailableTrophies(30, shop)).toBe(0);
 
     // Envoy Proxy grants shields to left neighbor

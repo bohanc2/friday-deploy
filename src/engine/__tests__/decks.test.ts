@@ -33,28 +33,27 @@ describe('20-Card Custom Deck Builder Rules', () => {
     expect(shortCheck.count).toBe(19);
     expect(shortCheck.reason).toContain('20');
 
-    // More than 3 copies of the same card fails validation
-    const dupDeck = [...rec.slice(0, 16), 'redis', 'redis', 'redis', 'redis'];
+    // More than 2 copies of the same card fails validation
+    const dupDeck = [...rec.slice(0, 17), 'redis', 'redis', 'redis'];
     const dupCheck = validateDeck(dupDeck);
     expect(dupCheck.valid).toBe(false);
-    expect(dupCheck.reason).toContain('3');
+    expect(dupCheck.reason).toContain('2');
 
     // Unknown template fails validation
     const badDeck = [...rec.slice(0, 19), 'non_existent_card'];
     expect(validateDeck(badDeck).valid).toBe(false);
   });
 
-  it('prevents adding a 4th copy or exceeding 20 cards and removes cleanly', () => {
+  it('prevents adding a 3rd copy or exceeding 20 cards and removes cleanly', () => {
     let deck: string[] = [];
     deck = addCardToDeck(deck, 'redis');
     deck = addCardToDeck(deck, 'redis');
-    deck = addCardToDeck(deck, 'redis');
-    expect(countCopies(deck, 'redis')).toBe(3);
+    expect(countCopies(deck, 'redis')).toBe(2);
     expect(canAddCardToDeck(deck, 'redis')).toBe(false);
-    expect(addCardToDeck(deck, 'redis').length).toBe(3);
+    expect(addCardToDeck(deck, 'redis').length).toBe(2);
 
     deck = removeCardFromDeck(deck, 'redis');
-    expect(countCopies(deck, 'redis')).toBe(2);
+    expect(countCopies(deck, 'redis')).toBe(1);
     expect(canAddCardToDeck(deck, 'redis')).toBe(true);
 
     // Fill to 20 cards using recommended Stage 2 deck
@@ -79,14 +78,15 @@ describe('20-Card Custom Deck Builder Rules', () => {
 
   it('loads a valid custom 20-card deck into combatEngine initial hand + deck', () => {
     const custom = [
-      'browser_cache', 'browser_cache', 'browser_cache',
-      'memcached', 'memcached', 'memcached',
-      'redis', 'redis', 'redis',
+      'browser_cache', 'browser_cache',
+      'memcached', 'memcached',
+      'redis', 'redis',
       'postgres_sql', 'postgres_sql',
       'mongodb', 'mongodb',
       'neo4j_graph', 'neo4j_graph',
-      'cassandra', 'dynamodb',
-      'geodns', 'maglev_lb', 'rabbitmq',
+      'cassandra', 'cassandra',
+      'dynamodb', 'dynamodb',
+      'geodns', 'maglev_lb', 'rabbitmq', 'kafka',
     ];
     expect(validateDeck(custom).valid).toBe(true);
 
