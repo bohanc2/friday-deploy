@@ -1,4 +1,4 @@
-import { CardDef, StageNumber } from '../types/game';
+import { CardDef, CardTierRarity, StageNumber } from '../types/game';
 
 /**
  * Full System Design Card Pool across 6 categories:
@@ -904,10 +904,9 @@ export const PLAYER_CARD_CATALOG: Record<string, CardDef> = {
     def: 5,
     keyword: 'Taunt',
     rarity: 'GOLD',
-    shopExclusive: true,
     shortHint: '邊車分流：登場幫左右鄰居套護盾',
     unlockStage: 1,
-    chapterRef: 'Shop',
+    chapterRef: 'Apex',
   },
   google_spanner: {
     templateId: 'google_spanner',
@@ -921,10 +920,9 @@ export const PLAYER_CARD_CATALOG: Record<string, CardDef> = {
     def: 9,
     keyword: 'Reborn',
     rarity: 'GOLD',
-    shopExclusive: true,
     shortHint: '全球強一致：免疫分區隔離與技術債',
     unlockStage: 1,
-    chapterRef: 'Shop',
+    chapterRef: 'Apex',
   },
   ebpf_cilium: {
     templateId: 'ebpf_cilium',
@@ -936,11 +934,10 @@ export const PLAYER_CARD_CATALOG: Record<string, CardDef> = {
     atk: 0,
     def: 0,
     rarity: 'PURPLE',
-    shopExclusive: true,
     shortHint: '策略：消除敵全體增益並穿透 4 傷',
     spellEffect: { type: 'DISPEL_AND_PIERCE', value: 4 },
     unlockStage: 1,
-    chapterRef: 'Shop',
+    chapterRef: 'Apex',
   },
 };
 
@@ -1220,6 +1217,116 @@ export const BOSS_CARD_CATALOG: Record<string, CardDef> = {
   },
 };
 
+/**
+ * Confirmed 8 starter BASIC cards owned (2 copies each = 16 cards) at campaign start (~14% of pool).
+ * Remaining 49 cards (86%) come from Bonus gacha pulls or Code Shard crafting.
+ */
+export const STARTER_OWNED_CARD_IDS: readonly string[] = [
+  'browser_cache',
+  'dns_resolver',
+  'stateless_web',
+  'nginx_lb',
+  'read_replica',
+  'fixed_window',
+  'heartbeat_mgr',
+  'backpressure',
+];
+
+/**
+ * Confirmed Pyramid Rarity Distribution across all 57 player cards:
+ * - BASIC: 25 (43.9%)
+ * - PLUS:  17 (29.8%)
+ * - PRIME: 11 (19.3%)
+ * - APEX:   4 (7.0%)
+ */
+export const PLAYER_CARD_TIER_RARITY: Record<string, CardTierRarity> = {
+  // === BASIC (25) ===
+  browser_cache: 'BASIC',
+  dns_resolver: 'BASIC',
+  stateless_web: 'BASIC',
+  nginx_lb: 'BASIC',
+  read_replica: 'BASIC',
+  fixed_window: 'BASIC',
+  heartbeat_mgr: 'BASIC',
+  backpressure: 'BASIC',
+  uuid_v4: 'BASIC',
+  leaking_bucket: 'BASIC',
+  base62_encoder: 'BASIC',
+  qps_calculator: 'BASIC',
+  api_contract: 'BASIC',
+  gossip_protocol: 'BASIC',
+  hinted_handoff: 'BASIC',
+  topk_cache: 'BASIC',
+  geodns: 'BASIC',
+  url_frontier: 'BASIC',
+  memcached: 'BASIC',
+  token_bucket: 'BASIC',
+  snowflake_id: 'BASIC',
+  sla_monitor: 'BASIC',
+  trie_tree: 'BASIC',
+  delta_sync: 'BASIC',
+  fanout_read: 'BASIC',
+
+  // === PLUS (17) ===
+  redis: 'PLUS',
+  postgres_sql: 'PLUS',
+  mongodb: 'PLUS',
+  neo4j_graph: 'PLUS',
+  rabbitmq: 'PLUS',
+  api_gateway: 'PLUS',
+  dlq_retry: 'PLUS',
+  websocket_gw: 'PLUS',
+  sliding_window_log: 'PLUS',
+  bloom_filter: 'PLUS',
+  virtual_nodes: 'PLUS',
+  merkle_tree: 'PLUS',
+  block_server: 'PLUS',
+  apns_fcm_worker: 'PLUS',
+  k8s_hpa: 'PLUS',
+  abr_hls: 'PLUS',
+  fanout_write: 'PLUS',
+
+  // === PRIME (11) ===
+  kafka: 'PRIME',
+  cdn: 'PRIME',
+  cassandra: 'PRIME',
+  dynamodb: 'PRIME',
+  sharded_mysql: 'PRIME',
+  maglev_lb: 'PRIME',
+  dag_transcoder: 'PRIME',
+  zookeeper: 'PRIME',
+  auto_scaling: 'PRIME',
+  consistent_hashing: 'PRIME',
+  quorum_consensus: 'PRIME',
+
+  // === APEX (4) ===
+  google_spanner: 'APEX',
+  ebpf_cilium: 'APEX',
+  envoy_proxy: 'APEX',
+  multi_dc: 'APEX',
+};
+
+// Hydrate tierRarity directly onto PLAYER_CARD_CATALOG so every card carries its confirmed tier
+for (const [id, tier] of Object.entries(PLAYER_CARD_TIER_RARITY)) {
+  if (PLAYER_CARD_CATALOG[id]) {
+    PLAYER_CARD_CATALOG[id].tierRarity = tier;
+  }
+}
+
+export function getCardTierRarity(templateId: string): CardTierRarity {
+  return (
+    PLAYER_CARD_TIER_RARITY[templateId] ??
+    PLAYER_CARD_CATALOG[templateId]?.tierRarity ??
+    'BASIC'
+  );
+}
+
+export function getPlayerCardsByRarity(rarity: CardTierRarity): CardDef[] {
+  return Object.values(PLAYER_CARD_CATALOG).filter(
+    (c) => getCardTierRarity(c.templateId) === rarity
+  );
+}
+
 export function getCardsUnlockedAtStage(stage: StageNumber): CardDef[] {
   return Object.values(PLAYER_CARD_CATALOG).filter(
     (c) => (c.unlockStage ?? 1) === stage
@@ -1233,8 +1340,7 @@ export function getUnlockedPlayerCards(maxUnlockedStage: StageNumber): CardDef[]
 }
 
 /**
- * Every stage has a balanced 20-card recommended deck (max 3 copies per card,
- * using only cards unlocked by that stage).
+ * Every stage has a balanced 20-card recommended deck (strictly max 2 copies per card).
  */
 export const PLAYER_DECK_BY_STAGE: Record<StageNumber, string[]> = {
   1: [
@@ -1255,13 +1361,13 @@ export const PLAYER_DECK_BY_STAGE: Record<StageNumber, string[]> = {
   4: [
     'fixed_window', 'fixed_window', 'token_bucket', 'token_bucket', 'leaking_bucket',
     'leaking_bucket', 'backpressure', 'backpressure', 'nginx_lb', 'api_gateway',
-    'api_gateway', 'sliding_window_log', 'sliding_window_log', 'sliding_window_log',
+    'api_gateway', 'sliding_window_log', 'sliding_window_log', 'stateless_web',
     'redis', 'redis', 'kafka', 'auto_scaling', 'cdn', 'sla_monitor',
   ],
   5: [
     'browser_cache', 'nginx_lb', 'stateless_web', 'memcached', 'consistent_hashing',
-    'consistent_hashing', 'consistent_hashing', 'virtual_nodes', 'virtual_nodes',
-    'virtual_nodes', 'redis', 'redis', 'maglev_lb', 'maglev_lb', 'kafka',
+    'consistent_hashing', 'memcached', 'virtual_nodes', 'virtual_nodes',
+    'sla_monitor', 'redis', 'redis', 'maglev_lb', 'maglev_lb', 'kafka',
     'token_bucket', 'backpressure', 'api_gateway', 'auto_scaling', 'cdn',
   ],
   6: [
@@ -1271,49 +1377,49 @@ export const PLAYER_DECK_BY_STAGE: Record<StageNumber, string[]> = {
     'dynamodb', 'dynamodb', 'mongodb', 'zookeeper', 'auto_scaling', 'maglev_lb',
   ],
   7: [
-    'uuid_v4', 'uuid_v4', 'browser_cache', 'snowflake_id', 'snowflake_id', 'snowflake_id',
+    'uuid_v4', 'uuid_v4', 'browser_cache', 'snowflake_id', 'snowflake_id', 'geodns',
     'nginx_lb', 'memcached', 'stateless_web', 'rabbitmq', 'redis', 'postgres_sql',
     'consistent_hashing', 'kafka', 'zookeeper', 'dynamodb', 'k8s_hpa', 'auto_scaling', 'sharded_mysql', 'mongodb',
   ],
   8: [
-    'bloom_filter', 'bloom_filter', 'bloom_filter', 'base62_encoder', 'base62_encoder',
-    'base62_encoder', 'snowflake_id', 'memcached', 'nginx_lb', 'redis', 'redis',
+    'bloom_filter', 'bloom_filter', 'stateless_web', 'base62_encoder', 'base62_encoder',
+    'rabbitmq', 'snowflake_id', 'memcached', 'nginx_lb', 'redis', 'redis',
     'postgres_sql', 'mongodb', 'kafka', 'k8s_hpa', 'cdn', 'auto_scaling', 'sharded_mysql', 'dynamodb', 'api_gateway',
   ],
   9: [
     'bloom_filter', 'bloom_filter', 'dns_resolver', 'dns_resolver', 'browser_cache',
     'rabbitmq', 'rabbitmq', 'nginx_lb', 'backpressure', 'url_frontier', 'url_frontier',
-    'url_frontier', 'redis', 'kafka', 'mongodb', 'consistent_hashing', 'cdn', 'auto_scaling', 'api_gateway', 'sla_monitor',
+    'stateless_web', 'redis', 'kafka', 'mongodb', 'consistent_hashing', 'cdn', 'auto_scaling', 'api_gateway', 'sla_monitor',
   ],
   10: [
     'fixed_window', 'token_bucket', 'rabbitmq', 'rabbitmq', 'nginx_lb', 'backpressure',
-    'dlq_retry', 'dlq_retry', 'dlq_retry', 'kafka', 'kafka', 'redis', 'api_gateway',
+    'dlq_retry', 'dlq_retry', 'redis', 'kafka', 'kafka', 'redis', 'api_gateway',
     'apns_fcm_worker', 'apns_fcm_worker', 'cassandra', 'k8s_hpa', 'auto_scaling', 'zookeeper', 'sla_monitor',
   ],
   11: [
     'browser_cache', 'bloom_filter', 'memcached', 'memcached', 'nginx_lb', 'snowflake_id',
-    'neo4j_graph', 'neo4j_graph', 'fanout_read', 'fanout_read', 'fanout_read',
-    'fanout_write', 'fanout_write', 'fanout_write', 'redis', 'redis', 'kafka', 'cdn', 'auto_scaling', 'cassandra',
+    'neo4j_graph', 'neo4j_graph', 'fanout_read', 'fanout_read', 'postgres_sql',
+    'fanout_write', 'fanout_write', 'sla_monitor', 'redis', 'redis', 'kafka', 'cdn', 'auto_scaling', 'cassandra',
   ],
   12: [
-    'dns_resolver', 'heartbeat_mgr', 'heartbeat_mgr', 'heartbeat_mgr', 'nginx_lb', 'backpressure',
-    'websocket_gw', 'websocket_gw', 'websocket_gw', 'redis', 'kafka', 'api_gateway',
+    'dns_resolver', 'heartbeat_mgr', 'heartbeat_mgr', 'browser_cache', 'nginx_lb', 'backpressure',
+    'websocket_gw', 'websocket_gw', 'rabbitmq', 'redis', 'kafka', 'api_gateway',
     'consistent_hashing', 'cassandra', 'dynamodb', 'zookeeper', 'k8s_hpa', 'auto_scaling', 'cdn', 'dlq_retry',
   ],
   13: [
-    'bloom_filter', 'bloom_filter', 'browser_cache', 'topk_cache', 'topk_cache', 'topk_cache',
-    'nginx_lb', 'memcached', 'trie_tree', 'trie_tree', 'trie_tree', 'redis', 'redis',
+    'bloom_filter', 'bloom_filter', 'browser_cache', 'topk_cache', 'topk_cache', 'stateless_web',
+    'nginx_lb', 'memcached', 'trie_tree', 'trie_tree', 'backpressure', 'redis', 'redis',
     'sliding_window_log', 'kafka', 'mongodb', 'k8s_hpa', 'cdn', 'auto_scaling', 'api_gateway',
   ],
   14: [
     'browser_cache', 'token_bucket', 'nginx_lb', 'rabbitmq', 'redis', 'kafka', 'kafka',
-    'geodns', 'abr_hls', 'abr_hls', 'cdn', 'cdn', 'cdn', 'dag_transcoder',
+    'geodns', 'abr_hls', 'abr_hls', 'cdn', 'cdn', 'redis', 'dag_transcoder',
     'dag_transcoder', 'auto_scaling', 'sharded_mysql', 'api_gateway', 'backpressure', 'sla_monitor',
   ],
   15: [
-    'bloom_filter', 'heartbeat_mgr', 'rabbitmq', 'delta_sync', 'delta_sync', 'delta_sync',
+    'bloom_filter', 'heartbeat_mgr', 'rabbitmq', 'delta_sync', 'delta_sync', 'nginx_lb',
     'redis', 'kafka', 'consistent_hashing', 'merkle_tree', 'dlq_retry', 'quorum_consensus',
-    'block_server', 'block_server', 'block_server', 'dynamodb', 'cdn', 'auto_scaling', 'zookeeper', 'dag_transcoder',
+    'block_server', 'block_server', 'api_gateway', 'dynamodb', 'cdn', 'auto_scaling', 'zookeeper', 'dag_transcoder',
   ],
   16: [
     'bloom_filter', 'token_bucket', 'nginx_lb', 'snowflake_id', 'heartbeat_mgr',

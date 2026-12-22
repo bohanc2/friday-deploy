@@ -12,7 +12,7 @@ export const GAME_CONFIG = {
   INITIAL_HAND_SIZE: 4,
   INITIAL_BOSS_HAND_SIZE: 3,
   DECK_SIZE: 20,
-  MAX_COPIES_PER_CARD: 3,
+  MAX_COPIES_PER_CARD: 2,
   INITIAL_HOTFIX_POINTS: 2,
   HOTFIX_UNLOCK_TURN: 4,
   HOTFIX_ATK_BUFF: 2,
@@ -21,6 +21,16 @@ export const GAME_CONFIG = {
   SLA_SNAP_WIN_BONUS: 30,
   SLA_SNAP_LOSS_PENALTY: 60,
   S_GRADE_TROPHY_BONUS: 15,
+  BONUS_FIRST_CLEAR: 1000,
+  BONUS_REPEAT_CLEAR: 300,
+  BONUS_DEFEAT_OVERTIME: 150,
+  BONUS_FIRST_S_GRADE: 500,
+  TUTORIAL_REWARD_BONUS: 1000,
+  GACHA_SINGLE_COST: 100,
+  GACHA_TEN_COST: 1000,
+  GACHA_APEX_PITY: 50,
+  THEME_SHOP_PRICE: 1200,
+  OLD_TROPHY_TO_BONUS_RATE: 20,
   CHAIN_STEP_MS: 140,
   BLOCK_DAMAGE_CAP: 5,
   DEBT_SLA_PENALTY: 3,
@@ -184,6 +194,52 @@ export const DECK_ARCHETYPE_META: Record<DeckArchetype, DeckArchetypeMeta> = {
   },
 };
 
+export type CardTierRarity = 'BASIC' | 'PLUS' | 'PRIME' | 'APEX';
+
+export interface CardTierRarityMeta {
+  id: CardTierRarity;
+  color: string;
+  glow: string;
+  disenchantShards: number;
+  craftShards: number;
+  pullRate: number;
+}
+
+export const CARD_TIER_RARITY_META: Record<CardTierRarity, CardTierRarityMeta> = {
+  BASIC: {
+    id: 'BASIC',
+    color: '#e2e8f0',
+    glow: 'rgba(226, 232, 240, 0.5)',
+    disenchantShards: 5,
+    craftShards: 20,
+    pullRate: 0.85,
+  },
+  PLUS: {
+    id: 'PLUS',
+    color: '#38bdf8',
+    glow: 'rgba(56, 189, 248, 0.6)',
+    disenchantShards: 20,
+    craftShards: 80,
+    pullRate: 0.1,
+  },
+  PRIME: {
+    id: 'PRIME',
+    color: '#c084fc',
+    glow: 'rgba(192, 132, 252, 0.72)',
+    disenchantShards: 80,
+    craftShards: 320,
+    pullRate: 0.045,
+  },
+  APEX: {
+    id: 'APEX',
+    color: '#fbbf24',
+    glow: 'rgba(251, 191, 36, 0.88)',
+    disenchantShards: 300,
+    craftShards: 1200,
+    pullRate: 0.005,
+  },
+};
+
 export interface CardDef {
   templateId: string;
   name: string;
@@ -191,6 +247,8 @@ export interface CardDef {
   faction: CardFaction;
   category?: CardCategory;
   archetype?: DeckArchetype;
+  /** Collectible pyramid rarity tier (BASIC / PLUS / PRIME / APEX) for player cards */
+  tierRarity?: CardTierRarity;
   cost: number;
   atk: number;
   def: number;
