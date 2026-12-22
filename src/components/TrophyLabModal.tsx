@@ -43,8 +43,6 @@ export const TrophyLabModal: React.FC<Props> = ({
           </div>
         </div>
 
-        <p className="lab-apex-moved-note">{t('trophyLab.apexMovedNote')}</p>
-
         <section className="lab-section">
           <h3 className="lab-sec-title">
             <Palette size={15} color="#38bdf8" /> {t('trophyLab.themesTab')}
