@@ -3,9 +3,19 @@ import {
   STARTER_OWNED_CARD_IDS,
   getCardTierRarity,
 } from '../data/cards';
-import { CARD_TIER_RARITY_META, GAME_CONFIG } from '../types/game';
+import { CardTierRarity, CARD_TIER_RARITY_META, GAME_CONFIG } from '../types/game';
 
 export const COLLECTION_STORAGE_KEY = 'friday_deploy_collection_v1';
+
+export interface GachaHistoryEntry {
+  pullNumber: number;
+  timestamp: number;
+  templateId: string;
+  name: string;
+  rarity: CardTierRarity;
+  pullType: 'SINGLE' | 'TEN';
+  isNew: boolean;
+}
 
 export interface PlayerCollection {
   /** Number of owned copies per templateId */
@@ -14,6 +24,8 @@ export interface PlayerCollection {
   shards: number;
   /** Number of pulls since last APEX card (0..49; pull 50 guarantees APEX) */
   pityCount: number;
+  /** Complete untruncated pull history from pull #1 onward */
+  gachaHistory: GachaHistoryEntry[];
 }
 
 export function getDefaultCollection(): PlayerCollection {
@@ -25,6 +37,7 @@ export function getDefaultCollection(): PlayerCollection {
     ownedCounts,
     shards: 0,
     pityCount: 0,
+    gachaHistory: [],
   };
 }
 
@@ -46,6 +59,28 @@ export function loadCollection(): PlayerCollection {
     for (const id of STARTER_OWNED_CARD_IDS) {
       if (!ownedCounts[id]) ownedCounts[id] = GAME_CONFIG.MAX_COPIES_PER_CARD;
     }
+    const gachaHistory: GachaHistoryEntry[] = Array.isArray(parsed.gachaHistory)
+      ? parsed.gachaHistory
+          .filter(
+            (e): e is GachaHistoryEntry =>
+              Boolean(e) &&
+              typeof e.templateId === 'string' &&
+              typeof e.pullNumber === 'number' &&
+              (e.rarity === 'BASIC' ||
+                e.rarity === 'PLUS' ||
+                e.rarity === 'PRIME' ||
+                e.rarity === 'APEX')
+          )
+          .map((e) => ({
+            pullNumber: Math.max(1, Math.floor(e.pullNumber)),
+            timestamp: Number(e.timestamp) || 0,
+            templateId: e.templateId,
+            name: typeof e.name === 'string' ? e.name : e.templateId,
+            rarity: e.rarity,
+            pullType: e.pullType === 'TEN' ? 'TEN' : 'SINGLE',
+            isNew: Boolean(e.isNew),
+          }))
+      : [];
     return {
       ownedCounts,
       shards: Math.max(0, Math.floor(Number(parsed.shards) || 0)),
@@ -53,6 +88,7 @@ export function loadCollection(): PlayerCollection {
         0,
         Math.min(GAME_CONFIG.GACHA_APEX_PITY - 1, Math.floor(Number(parsed.pityCount) || 0))
       ),
+      gachaHistory,
     };
   } catch {
     return getDefaultCollection();

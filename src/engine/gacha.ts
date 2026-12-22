@@ -1,6 +1,10 @@
-import { getCardTierRarity, getPlayerCardsByRarity } from '../data/cards';
+import {
+  PLAYER_CARD_CATALOG,
+  getCardTierRarity,
+  getPlayerCardsByRarity,
+} from '../data/cards';
 import { CardTierRarity, GAME_CONFIG } from '../types/game';
-import { PlayerCollection, saveCollection } from '../utils/collection';
+import { GachaHistoryEntry, PlayerCollection, saveCollection } from '../utils/collection';
 
 export interface GachaPullItem {
   templateId: string;
@@ -22,6 +26,28 @@ const RARITY_RANK: Record<CardTierRarity, number> = {
   PRIME: 2,
   APEX: 3,
 };
+
+/** Returns the highest rarity tier present in a pull batch (defaults to BASIC). */
+export function computeHighestRarity(rarities: readonly CardTierRarity[]): CardTierRarity {
+  let highest: CardTierRarity = 'BASIC';
+  for (const r of rarities) {
+    if (RARITY_RANK[r] > RARITY_RANK[highest]) {
+      highest = r;
+    }
+  }
+  return highest;
+}
+
+/** Pull buttons stay locked while downloading OR while any card in the current pack is unflipped. */
+export function isGachaPullLocked(
+  hasPendingPack: boolean,
+  isDownloading: boolean,
+  revealed: readonly boolean[]
+): boolean {
+  if (isDownloading) return true;
+  if (!hasPendingPack) return false;
+  return revealed.length > 0 && revealed.some((open) => !open);
+}
 
 /**
  * Rolls independent rarity tier:
@@ -107,15 +133,25 @@ export function performGachaPull(
     }
   }
 
-  let highestRarity: CardTierRarity = 'BASIC';
-  const items: GachaPullItem[] = rawPulls.map((pull) => {
+  const now = Date.now();
+  const basePullNumber = current.gachaHistory.length;
+  const pullType: 'SINGLE' | 'TEN' = count === 10 ? 'TEN' : 'SINGLE';
+  const newHistoryEntries: GachaHistoryEntry[] = [];
+
+  const items: GachaPullItem[] = rawPulls.map((pull, idx) => {
     const templateId = pickCardFromTier(pull.rarity, rng);
     const actualRarity = getCardTierRarity(templateId);
     const isNew = (nextCounts[templateId] ?? 0) === 0;
     nextCounts[templateId] = (nextCounts[templateId] ?? 0) + 1;
-    if (RARITY_RANK[actualRarity] > RARITY_RANK[highestRarity]) {
-      highestRarity = actualRarity;
-    }
+    newHistoryEntries.push({
+      pullNumber: basePullNumber + idx + 1,
+      timestamp: now,
+      templateId,
+      name: PLAYER_CARD_CATALOG[templateId]?.name ?? templateId,
+      rarity: actualRarity,
+      pullType,
+      isNew,
+    });
     return {
       templateId,
       rarity: actualRarity,
@@ -125,10 +161,13 @@ export function performGachaPull(
     };
   });
 
+  const highestRarity = computeHighestRarity(items.map((it) => it.rarity));
+
   const updated: PlayerCollection = {
     ...current,
     ownedCounts: nextCounts,
     pityCount: pity,
+    gachaHistory: [...current.gachaHistory, ...newHistoryEntries],
   };
   saveCollection(updated);
 
