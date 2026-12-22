@@ -15,6 +15,9 @@ const ENTITY_NAMES_EN: Record<string, string> = {
   '雙倍獎盃契約': 'Double Trophy Contract',
   '元件': 'Node',
   '工程師': 'Engineer',
+  '混亂壓力': 'Chaos Pressure',
+  '架構師 SLA': 'Architect SLA',
+  '架構師場地': 'Architect Board',
 };
 
 const EXACT_COMBAT_EN: Record<string, string> = {
@@ -217,6 +220,18 @@ export function localizeDynamicBoss(params: {
         `Welcome to the ${dailyDateStr ?? ''} Daily P0 Incident!`,
         `Today’s twist: ${modEn?.name ?? 'Chaos Mode'}. Good luck on-call!`,
         'Dare to paste today’s score into team Slack?',
+      ],
+    };
+  }
+
+  if (mode === 'CHAOS_REVERSAL') {
+    return {
+      name: `Ch. ${stage} Architect`,
+      signatureThreat: 'T1→T5 Architecture Chain Defense (cap ×1.5)',
+      taunts: [
+        'My architecture chain is online—bring it on!',
+        'Survive 12 turns and this Friday deploy ships clean!',
+        'Rate-limits, caches, and multi-active HA are holding steady!',
       ],
     };
   }
