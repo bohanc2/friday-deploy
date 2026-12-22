@@ -23,6 +23,7 @@ import { OnboardingTutorial } from './components/OnboardingTutorial';
 import { SettingsModal } from './components/SettingsModal';
 import { KeywordBadge } from './components/KeywordBadge';
 import { P0IncidentModal } from './components/P0IncidentModal';
+import { TutorialRewardModal } from './components/Phase2TutorialOverlay';
 import { PhysicalCard } from './components/PhysicalCard';
 import { SpecSelectModal } from './components/SpecSelectModal';
 import { StageBriefing } from './components/StageBriefing';
@@ -138,8 +139,11 @@ import {
   savePlayerSettings,
 } from './utils/settings';
 import {
-  claimTutorialReward,
-  loadTutorialCompleted,
+  TutorialPhase2Step,
+  claimTutorialPhase1Reward,
+  claimTutorialPhase2Reward,
+  loadTutorialPhase1Done,
+  loadTutorialPhase2Done,
 } from './utils/tutorial';
 import {
   CustomDeckSlot,
@@ -271,7 +275,12 @@ export function App() {
   const [stage2UnlockBanner, setStage2UnlockBanner] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
   const [tutorialMandatory, setTutorialMandatory] = useState(false);
-  const [tutorialRewardToast, setTutorialRewardToast] = useState(false);
+  const [tutorialPhase2Step, setTutorialPhase2Step] = useState<TutorialPhase2Step | null>(null);
+  const [tutorialPhase2Mandatory, setTutorialPhase2Mandatory] = useState(false);
+  const [tutorialRewardModal, setTutorialRewardModal] = useState<{
+    phase: 1 | 2;
+    bonusAwarded: number;
+  } | null>(null);
   const [slaBannerText, setSlaBannerText] = useState<string | null>(null);
   const [chainGlowIds, setChainGlowIds] = useState<Record<string, string>>({});
   const recordedOutcomeKeyRef = useRef<string | null>(null);
@@ -831,8 +840,9 @@ export function App() {
       state.screen === 'COMBAT' &&
       state.mode === 'CAMPAIGN' &&
       state.stage === 1 &&
-      !loadTutorialCompleted()
+      !loadTutorialPhase1Done()
     ) {
+      setTutorialMandatory(true);
       setShowTutorial(true);
     }
   }, [state.screen, state.mode, state.stage]);
@@ -1028,6 +1038,8 @@ export function App() {
     setHotfixMode(false);
     setHoveredHandIdx(null);
     setTutorialMandatory(false);
+    setTutorialPhase2Mandatory(false);
+    setTutorialPhase2Step(null);
     const stage1Rec = getRecommendedDeck(1);
     const fresh = createInitialState(1, Date.now(), true, stage1Rec);
     setState({ ...fresh, archChainEnabled: unlockedFeatures.archChain });
@@ -1035,19 +1047,51 @@ export function App() {
   };
 
   const handleCompleteTutorial = () => {
-    const reward = claimTutorialReward();
+    const reward = claimTutorialPhase1Reward();
     if (reward.claimedNow && reward.bonusAwarded > 0) {
       sfx.playAchievement();
       setProgress((prev) => addBonus(prev, reward.bonusAwarded));
-      setTutorialRewardToast(true);
-      window.setTimeout(() => setTutorialRewardToast(false), 4500);
     }
     const wasMandatory = tutorialMandatory;
     setTutorialMandatory(false);
     setShowTutorial(false);
-    if (wasMandatory) {
-      handleSelectStage(1, 'BATTLE');
+    handleSelectStage(1, 'BATTLE');
+    if (reward.claimedNow || wasMandatory || !loadTutorialPhase2Done()) {
+      setTutorialRewardModal({
+        phase: 1,
+        bonusAwarded: reward.bonusAwarded,
+      });
+    } else {
+      // Replay mode: allow jumping directly into Phase 2 hands-on guide (skippable, no duplicate bonus)
+      setTutorialPhase2Mandatory(false);
+      setTutorialPhase2Step('PROMPT_GACHA');
     }
+  };
+
+  const handleCompleteTutorialPhase2 = () => {
+    const reward = claimTutorialPhase2Reward();
+    const wasMandatory = tutorialPhase2Mandatory;
+    setTutorialPhase2Step(null);
+    setTutorialPhase2Mandatory(false);
+    if (reward.claimedNow && reward.bonusAwarded > 0) {
+      sfx.playAchievement();
+      setProgress((prev) => addBonus(prev, reward.bonusAwarded));
+      setTutorialRewardModal({
+        phase: 2,
+        bonusAwarded: reward.bonusAwarded,
+      });
+    } else if (wasMandatory) {
+      setTutorialRewardModal({
+        phase: 2,
+        bonusAwarded: 0,
+      });
+    }
+  };
+
+  const handleSkipTutorialPhase2 = () => {
+    if (tutorialPhase2Mandatory) return;
+    setTutorialPhase2Step(null);
+    setTutorialPhase2Mandatory(false);
   };
 
   const handleSkipTutorial = () => {
@@ -1088,7 +1132,9 @@ export function App() {
     setSelectedDeployCardId(null);
     setShowTutorial(false);
     setTutorialMandatory(false);
-    setTutorialRewardToast(false);
+    setTutorialPhase2Step(null);
+    setTutorialPhase2Mandatory(false);
+    setTutorialRewardModal(null);
     setShowSettings(false);
     setLobbyTab('BATTLE');
     recordedOutcomeKeyRef.current = null;
@@ -1285,12 +1331,16 @@ export function App() {
           audioMixer.applySettings(audioSettings);
           bgm.start();
           setShowTitle(false);
-          if (!loadTutorialCompleted()) {
+          if (!loadTutorialPhase1Done()) {
             const stage1Rec = getRecommendedDeck(1);
             const fresh = createInitialState(1, Date.now(), true, stage1Rec);
             setState({ ...fresh, archChainEnabled: unlockedFeatures.archChain });
             setTutorialMandatory(true);
             setShowTutorial(true);
+          } else if (!loadTutorialPhase2Done()) {
+            setLobbyTab('BATTLE');
+            setTutorialPhase2Mandatory(true);
+            setTutorialPhase2Step('PROMPT_GACHA');
           }
         }}
       />
@@ -1332,7 +1382,29 @@ export function App() {
           onStartDaily={handleStartDaily}
           onStartTutorial={handleOpenTutorial}
           onOpenSettings={() => setShowSettings(true)}
+          tutorialPhase2Step={tutorialPhase2Step}
+          tutorialPhase2Mandatory={tutorialPhase2Mandatory}
+          onTutorialAdvancePhase2={(next) => setTutorialPhase2Step(next)}
+          onTutorialCompletePhase2={handleCompleteTutorialPhase2}
+          onTutorialSkipPhase2={handleSkipTutorialPhase2}
         />
+        {tutorialRewardModal && (
+          <TutorialRewardModal
+            phase={tutorialRewardModal.phase}
+            bonusAwarded={tutorialRewardModal.bonusAwarded}
+            onAction={() => {
+              const p = tutorialRewardModal.phase;
+              setTutorialRewardModal(null);
+              if (p === 1) {
+                setLobbyTab('BATTLE');
+                setTutorialPhase2Mandatory(!loadTutorialPhase2Done());
+                setTutorialPhase2Step('PROMPT_GACHA');
+              } else {
+                setLobbyTab('BATTLE');
+              }
+            }}
+          />
+        )}
         {showSettings && (
           <SettingsModal
             playerName={settings.playerName}
@@ -1343,13 +1415,6 @@ export function App() {
             onResetProgress={handleResetProgress}
             onClose={() => setShowSettings(false)}
           />
-        )}
-        {tutorialRewardToast && (
-          <div className="achievement-toast tutorial-reward-toast" role="status">
-            <div className="ach-toast-title">
-              💰 {t('tutorial.rewardToast')}
-            </div>
-          </div>
         )}
         {activeToast && (() => {
           const toastAch = getLocalizedAchievement(activeToast, locale);

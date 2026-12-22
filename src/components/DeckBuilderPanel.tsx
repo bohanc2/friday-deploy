@@ -1,15 +1,16 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Coins,
-  Lock,
-  Minus,
   Plus,
+  Minus,
   RotateCw,
   Shield,
   Skull,
   Sparkles,
   Swords,
   Trash2,
+  Wrench,
+  X,
 } from 'lucide-react';
 import { BOSS_CATALOG } from '../data/bosses';
 import {
@@ -29,6 +30,7 @@ import { useI18n } from '../i18n/useI18n';
 import {
   CardCategory,
   CardDef,
+  CardInstance,
   DECK_ARCHETYPE_META,
   DeckArchetype,
   GAME_CONFIG,
@@ -50,6 +52,7 @@ import {
 } from '../utils/collection';
 import { CardArt } from './CardArt';
 import { KeywordBadge } from './KeywordBadge';
+import { PhysicalCard } from './PhysicalCard';
 
 const CATEGORY_IDS: Array<'ALL' | CardCategory> = [
   'ALL',
@@ -92,6 +95,13 @@ interface GroupedEntry {
   count: number;
 }
 
+function toPreviewInstance(def: CardDef): CardInstance {
+  return {
+    ...def,
+    instanceId: `preview_${def.templateId}`,
+  };
+}
+
 function groupCards(
   ids: string[],
   catalog: Record<string, CardDef>
@@ -130,13 +140,35 @@ export const DeckBuilderPanel: React.FC<Props> = ({
   const [archetypeFilter, setArchetypeFilter] = useState<'ALL' | DeckArchetype>('ALL');
   const [viewBossIntel, setViewBossIntel] = useState(false);
   const [flippedIds, setFlippedIds] = useState<Record<string, boolean>>({});
+  const [inspectedCardId, setInspectedCardId] = useState<string | null>(null);
+  const [wallFeedback, setWallFeedback] = useState<{
+    text: string;
+    kind: 'ok' | 'warn';
+  } | null>(null);
+  const feedbackTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current !== null) {
+        window.clearTimeout(feedbackTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showFeedback = (text: string, kind: 'ok' | 'warn') => {
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+    }
+    setWallFeedback({ text, kind });
+    feedbackTimerRef.current = window.setTimeout(() => setWallFeedback(null), 1800);
+  };
+
   const excessPreview = useMemo(
     () => previewExcessDisenchant(collection),
     [collection]
   );
 
-  const activeSlot =
-    slots.find((s) => s.id === activeSlotId) ?? slots[0];
+  const activeSlot = slots.find((s) => s.id === activeSlotId) ?? slots[0];
   const deckCards = activeSlot.cards;
   const boss = BOSS_CATALOG[selectedStage];
 
@@ -196,9 +228,47 @@ export const DeckBuilderPanel: React.FC<Props> = ({
     setFlippedIds((prev) => ({ ...prev, [templateId]: !prev[templateId] }));
   };
 
+  const handleTileClick = (card: CardDef) => {
+    const owned = getOwnedCount(collection, card.templateId);
+    if (owned <= 0) {
+      showFeedback(t('deckBuilder.feedbackNotOwned'), 'warn');
+      return;
+    }
+    const copies = countCopies(deckCards, card.templateId);
+    const maxAllowed = Math.min(owned, GAME_CONFIG.MAX_COPIES_PER_CARD);
+    if (deckCards.length >= GAME_CONFIG.DECK_SIZE) {
+      showFeedback(t('deckBuilder.feedbackDeckFull'), 'warn');
+      return;
+    }
+    if (copies >= maxAllowed) {
+      showFeedback(
+        t('deckBuilder.feedbackMaxCopies', { cur: copies, max: maxAllowed }),
+        'warn'
+      );
+      return;
+    }
+    if (
+      canAddCardToDeck(
+        deckCards,
+        card.templateId,
+        unlockedStage,
+        shopUnlockedCardIds,
+        collection.ownedCounts
+      )
+    ) {
+      onAddCard(card.templateId);
+      showFeedback(
+        t('deckBuilder.feedbackAdded', { name: getLocalizedCardName(card, locale) }),
+        'ok'
+      );
+    }
+  };
+
+  const inspectedCard = inspectedCardId ? PLAYER_CARD_CATALOG[inspectedCardId] : null;
+
   return (
     <div className="deck-builder-layout">
-      {/* Left / Main Area: Card Collection OR Boss Intel */}
+      {/* Left / Main Area: Hearthstone Card Wall OR Boss Intel */}
       <div className="db-main-col">
         <div className="db-top-toolbar">
           <div className="db-cat-tabs">
@@ -256,6 +326,7 @@ export const DeckBuilderPanel: React.FC<Props> = ({
             <span className="db-shards-balance">
               ◆ {t('shards.balanceLabel', { count: collection.shards.toLocaleString() })}
             </span>
+            <span className="hs-wall-hint">{t('deckBuilder.wallHint')}</span>
             <button
               className="cr-btn db-dust-excess-btn"
               disabled={excessPreview.excessCopies === 0}
@@ -282,228 +353,148 @@ export const DeckBuilderPanel: React.FC<Props> = ({
           </div>
         )}
 
-        <div className="db-collection-grid">
-          {viewBossIntel
-            ? groupedBoss.map(({ card, count }) => {
-                const isFlipped = Boolean(flippedIds[`boss_${card.templateId}`]);
-                const kb = getLocalizedKnowledge(card.templateId, locale);
-                return (
-                  <div
-                    key={card.templateId}
-                    className={`flip-card-scene ${isFlipped ? 'is-flipped' : ''}`}
-                    onClick={() => toggleFlip(`boss_${card.templateId}`)}
-                  >
-                    <div className="flip-card-inner">
-                      <div className="flip-face flip-front intel-card-row boss-row">
-                        <div className="intel-art-thumb">
-                          <CardArt card={card} size={22} />
-                        </div>
-                        <div className="intel-card-info">
-                          <div className="intel-card-head">
-                            <span className="intel-card-name">
-                              {getLocalizedCardName(card, locale)}
-                            </span>
-                            <span className="intel-copy-count">×{count}</span>
-                            {card.keyword && <KeywordBadge keyword={card.keyword} />}
-                          </div>
-                          <div className="intel-card-hint">
-                            {getLocalizedCardHint(card, locale)}
-                          </div>
-                        </div>
-                        <div className="intel-card-stats">
-                          <span className="intel-cost-coin">
-                            <Coins size={11} /> {card.cost}
+        {wallFeedback && !viewBossIntel && (
+          <div className={`hs-wall-feedback ${wallFeedback.kind}`} role="status">
+            {wallFeedback.text}
+          </div>
+        )}
+
+        {viewBossIntel ? (
+          <div className="db-collection-grid">
+            {groupedBoss.map(({ card, count }) => {
+              const isFlipped = Boolean(flippedIds[`boss_${card.templateId}`]);
+              const kb = getLocalizedKnowledge(card.templateId, locale);
+              return (
+                <div
+                  key={card.templateId}
+                  className={`flip-card-scene ${isFlipped ? 'is-flipped' : ''}`}
+                  onClick={() => toggleFlip(`boss_${card.templateId}`)}
+                >
+                  <div className="flip-card-inner">
+                    <div className="flip-face flip-front intel-card-row boss-row">
+                      <div className="intel-art-thumb">
+                        <CardArt card={card} size={22} />
+                      </div>
+                      <div className="intel-card-info">
+                        <div className="intel-card-head">
+                          <span className="intel-card-name">
+                            {getLocalizedCardName(card, locale)}
                           </span>
-                          {card.kind === 'MINION' ? (
-                            <span className="intel-atkdef">
-                              <Swords size={11} color="#f59e0b" /> {card.atk}{' '}
-                              <Shield size={11} color="#16a34a" /> {card.def}
-                            </span>
-                          ) : (
-                            <span className="intel-spell-pill">{t('common.strategy')}</span>
-                          )}
-                          <RotateCw size={10} color="#64748b" />
+                          <span className="intel-copy-count">×{count}</span>
+                          {card.keyword && <KeywordBadge keyword={card.keyword} />}
+                        </div>
+                        <div className="intel-card-hint">
+                          {getLocalizedCardHint(card, locale)}
                         </div>
                       </div>
-                      <div className="flip-face flip-back">
-                        <div className="kb-line">
-                          <span className="kb-tag pain">{t('deckBuilder.kbPain')}</span>
-                          <span>{kb.painPoint}</span>
-                        </div>
-                        <div className="kb-line">
-                          <span className="kb-tag cost">{t('deckBuilder.kbCost')}</span>
-                          <span>{kb.tradeOff}</span>
-                        </div>
-                        <div className="kb-line">
-                          <span className="kb-tag real">{t('deckBuilder.kbReal')}</span>
-                          <span>{kb.realWorld}</span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })
-            : filteredCollection.map((card) => {
-                const rarityTier = getCardTierRarity(card.templateId);
-                const rarityCls = `tier-${rarityTier.toLowerCase()}`;
-                const owned = getOwnedCount(collection, card.templateId);
-                const notOwned = owned === 0;
-                const craftCost = getCraftCost(card.templateId);
-                const disenchantVal = getDisenchantValue(card.templateId);
-                const canCraft = collection.shards >= craftCost;
-                const copies = countCopies(deckCards, card.templateId);
-                const maxAllowed = Math.min(owned, GAME_CONFIG.MAX_COPIES_PER_CARD);
-                const addable =
-                  !notOwned &&
-                  canAddCardToDeck(
-                    deckCards,
-                    card.templateId,
-                    unlockedStage,
-                    shopUnlockedCardIds,
-                    collection.ownedCounts
-                  );
-                const isFlipped = Boolean(flippedIds[card.templateId]);
-                const kb = getLocalizedKnowledge(card.templateId, locale);
-
-                return (
-                  <div
-                    key={card.templateId}
-                    className={`db-card-item db-rarity-item ${rarityCls} ${
-                      notOwned ? 'is-locked' : ''
-                    }`}
-                  >
-                    <div
-                      className={`flip-card-scene ${isFlipped ? 'is-flipped' : ''}`}
-                      onClick={() => toggleFlip(card.templateId)}
-                      title={t('deckBuilder.clickToFlip')}
-                    >
-                      <div className="flip-card-inner">
-                        <div className="flip-face flip-front intel-card-row">
-                          <div className={`intel-art-thumb ${rarityCls}`}>
-                            <CardArt card={card} size={22} />
-                          </div>
-                          <div className="intel-card-info">
-                            <div className="intel-card-head">
-                              <span className="intel-card-name">
-                                {getLocalizedCardName(card, locale)}
-                              </span>
-                              <span className={`db-rarity-badge ${rarityCls}`}>
-                                {t(`rarity.${rarityTier}`)}
-                              </span>
-                              {card.kind === 'MINION' && (() => {
-                                const tb = getArchTierBadge(card.templateId);
-                                return tb ? (
-                                  <span className="intel-tier-chip">
-                                    {t(`tiers.${tb.tier}`)}
-                                  </span>
-                                ) : null;
-                              })()}
-                              {card.archetype && (
-                                <span
-                                  className={`intel-arch-chip arch-${card.archetype}`}
-                                  title={t(`archetypes.${card.archetype}_bonus`)}
-                                >
-                                  {DECK_ARCHETYPE_META[card.archetype].icon}{' '}
-                                  {t(`archetypes.${card.archetype}`)}
-                                </span>
-                              )}
-                              {notOwned ? (
-                                <span className="db-lock-chip">
-                                  <Lock size={10} /> {t('shards.notOwnedChip')}
-                                </span>
-                              ) : (
-                                <span className="intel-copy-count">
-                                  {t('shards.ownedLabel', { count: owned })} · {copies}/{maxAllowed}
-                                </span>
-                              )}
-                              {card.keyword && <KeywordBadge keyword={card.keyword} />}
-                            </div>
-                            <div className="intel-card-hint">
-                              {getLocalizedCardHint(card, locale)}
-                            </div>
-                          </div>
-                          <div className="intel-card-stats">
-                            <span className="intel-cost-coin">
-                              <Coins size={11} /> {card.cost}
-                            </span>
-                            {card.kind === 'MINION' ? (
-                              <span className="intel-atkdef">
-                                <Swords size={11} color="#f59e0b" /> {card.atk}{' '}
-                                <Shield size={11} color="#16a34a" /> {card.def}
-                              </span>
-                            ) : (
-                              <span className="intel-spell-pill">{t('common.strategy')}</span>
-                            )}
-                            <RotateCw size={10} color="#64748b" />
-                          </div>
-                        </div>
-
-                        <div className="flip-face flip-back">
-                          <div className="kb-line">
-                            <span className="kb-tag pain">{t('deckBuilder.kbPain')}</span>
-                            <span>{kb.painPoint}</span>
-                          </div>
-                          <div className="kb-line">
-                            <span className="kb-tag cost">{t('deckBuilder.kbCost')}</span>
-                            <span>{kb.tradeOff}</span>
-                          </div>
-                          <div className="kb-line">
-                            <span className="kb-tag real">{t('deckBuilder.kbReal')}</span>
-                            <span>{kb.realWorld}</span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="db-card-btn-col">
-                      <button
-                        className={`cr-btn db-add-btn ${addable ? 'add-ok' : 'add-max'}`}
-                        disabled={!addable}
-                        onClick={() => onAddCard(card.templateId)}
-                        title={
-                          notOwned
-                            ? t('shards.notOwnedChip')
-                            : deckCards.length >= GAME_CONFIG.DECK_SIZE
-                              ? t('deckBuilder.addFullDeckTitle')
-                              : copies >= maxAllowed
-                                ? t('deckBuilder.addMaxCopiesTitle')
-                                : t('deckBuilder.addTitle')
-                        }
-                      >
-                        {notOwned ? <Lock size={13} /> : <Plus size={14} />}
-                        <span>
-                          {notOwned
-                            ? t('shards.notOwnedChip')
-                            : copies >= maxAllowed
-                              ? t('deckBuilder.addFull')
-                              : t('deckBuilder.addBtn')}
+                      <div className="intel-card-stats">
+                        <span className="intel-cost-coin">
+                          <Coins size={11} /> {card.cost}
                         </span>
-                      </button>
-
-                      <div className="db-shard-btn-row">
-                        <button
-                          className="cr-btn db-mini-shard-btn craft"
-                          disabled={!canCraft}
-                          onClick={() => onCraftCard(card.templateId)}
-                          title={`${t('shards.craftBtn', { cost: craftCost })} ◆`}
-                        >
-                          +{t('shards.craftBtn', { cost: craftCost })}
-                        </button>
-                        {owned > 0 && (
-                          <button
-                            className="cr-btn db-mini-shard-btn dust"
-                            onClick={() => onDisenchantCard(card.templateId)}
-                            title={`${t('shards.disenchantBtn', { gain: disenchantVal })} ◆`}
-                          >
-                            {t('shards.disenchantBtn', { gain: disenchantVal })}
-                          </button>
+                        {card.kind === 'MINION' ? (
+                          <span className="intel-atkdef">
+                            <Swords size={11} color="#f59e0b" /> {card.atk}{' '}
+                            <Shield size={11} color="#16a34a" /> {card.def}
+                          </span>
+                        ) : (
+                          <span className="intel-spell-pill">{t('common.strategy')}</span>
                         )}
+                        <RotateCw size={10} color="#64748b" />
+                      </div>
+                    </div>
+                    <div className="flip-face flip-back">
+                      <div className="kb-line">
+                        <span className="kb-tag pain">{t('deckBuilder.kbPain')}</span>
+                        <span>{kb.painPoint}</span>
+                      </div>
+                      <div className="kb-line">
+                        <span className="kb-tag cost">{t('deckBuilder.kbCost')}</span>
+                        <span>{kb.tradeOff}</span>
+                      </div>
+                      <div className="kb-line">
+                        <span className="kb-tag real">{t('deckBuilder.kbReal')}</span>
+                        <span>{kb.realWorld}</span>
                       </div>
                     </div>
                   </div>
-                );
-              })}
-        </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="hs-card-wall">
+            {filteredCollection.map((card) => {
+              const rarityTier = getCardTierRarity(card.templateId);
+              const rarityCls = `tier-${rarityTier.toLowerCase()}`;
+              const owned = getOwnedCount(collection, card.templateId);
+              const notOwned = owned === 0;
+              const copies = countCopies(deckCards, card.templateId);
+              const maxAllowed = Math.min(owned, GAME_CONFIG.MAX_COPIES_PER_CARD);
+              const atMax = !notOwned && copies >= maxAllowed;
+              const previewInst = toPreviewInstance(card);
+
+              return (
+                <div
+                  key={card.templateId}
+                  className={`hs-wall-tile ${notOwned ? 'is-unowned' : ''} ${
+                    atMax ? 'is-maxed' : ''
+                  }`}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setInspectedCardId(card.templateId);
+                  }}
+                >
+                  <div
+                    className="hs-tile-card-slot"
+                    onClick={() => handleTileClick(card)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleTileClick(card);
+                      }
+                    }}
+                    title={getLocalizedCardHint(card, locale)}
+                  >
+                    <PhysicalCard
+                      card={previewInst}
+                      playable={!notOwned}
+                      showTooltip={false}
+                      className="hs-wall-phys-card"
+                    />
+                  </div>
+
+                  <button
+                    className="hs-inspect-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setInspectedCardId(card.templateId);
+                    }}
+                    title={t('deckBuilder.inspectTitle')}
+                    aria-label={t('deckBuilder.inspectTitle')}
+                  >
+                    <Wrench size={12} />
+                  </button>
+
+                  <div className="hs-tile-caption">
+                    <span className={`hs-rarity-dot ${rarityCls}`} />
+                    <span className="hs-caption-text">
+                      {notOwned
+                        ? t('deckBuilder.notOwnedShort')
+                        : t('deckBuilder.ownedShort', {
+                            count: Math.min(owned, GAME_CONFIG.MAX_COPIES_PER_CARD),
+                          })}
+                    </span>
+                    {copies > 0 && (
+                      <span className="hs-in-deck-pill">×{copies}</span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Right Fixed Column: Current Deck X / 20 + Budget Curve */}
@@ -613,6 +604,154 @@ export const DeckBuilderPanel: React.FC<Props> = ({
           )}
         </div>
       </aside>
+
+      {/* Hearthstone-style Single Card Inspect / Craft / Disenchant Modal */}
+      {inspectedCard && (() => {
+        const rarityTier = getCardTierRarity(inspectedCard.templateId);
+        const rarityCls = `tier-${rarityTier.toLowerCase()}`;
+        const owned = getOwnedCount(collection, inspectedCard.templateId);
+        const copies = countCopies(deckCards, inspectedCard.templateId);
+        const maxAllowed = Math.min(owned, GAME_CONFIG.MAX_COPIES_PER_CARD);
+        const craftCost = getCraftCost(inspectedCard.templateId);
+        const disenchantVal = getDisenchantValue(inspectedCard.templateId);
+        const canCraft = collection.shards >= craftCost;
+        const canAdd =
+          owned > 0 &&
+          canAddCardToDeck(
+            deckCards,
+            inspectedCard.templateId,
+            unlockedStage,
+            shopUnlockedCardIds,
+            collection.ownedCounts
+          );
+        const kb = getLocalizedKnowledge(inspectedCard.templateId, locale);
+        const tierBadge =
+          inspectedCard.kind === 'MINION'
+            ? getArchTierBadge(inspectedCard.templateId)
+            : null;
+
+        return (
+          <div
+            className="modal-backdrop hs-inspect-backdrop"
+            onClick={() => setInspectedCardId(null)}
+          >
+            <div
+              className={`hs-inspect-modal ${rarityCls}`}
+              role="dialog"
+              aria-label={getLocalizedCardName(inspectedCard, locale)}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                className="cr-btn icon-btn hs-inspect-close"
+                onClick={() => setInspectedCardId(null)}
+                aria-label={t('common.close')}
+              >
+                <X size={16} />
+              </button>
+
+              <div className="hs-inspect-card-stage">
+                <div className={`hs-inspect-card-zoom ${owned === 0 ? 'is-unowned' : ''}`}>
+                  <PhysicalCard
+                    card={toPreviewInstance(inspectedCard)}
+                    playable={owned > 0}
+                    showTooltip={false}
+                  />
+                </div>
+              </div>
+
+              <div className="hs-inspect-details">
+                <div className="hs-inspect-head">
+                  <h3 className="cr-title hs-inspect-name">
+                    {getLocalizedCardName(inspectedCard, locale)}
+                  </h3>
+                  <span className={`db-rarity-badge ${rarityCls}`}>
+                    {t(`rarity.${rarityTier}`)}
+                  </span>
+                </div>
+
+                <div className="hs-inspect-meta-row">
+                  <span className="hs-meta-chip">
+                    {t(`categories.${inspectedCard.category}`)}
+                  </span>
+                  {tierBadge && (
+                    <span className="intel-tier-chip">
+                      {t(`tiers.${tierBadge.tier}`)}
+                    </span>
+                  )}
+                  {inspectedCard.archetype && (
+                    <span className={`intel-arch-chip arch-${inspectedCard.archetype}`}>
+                      {DECK_ARCHETYPE_META[inspectedCard.archetype].icon}{' '}
+                      {t(`archetypes.${inspectedCard.archetype}`)}
+                    </span>
+                  )}
+                  <span className="hs-meta-chip owned-chip">
+                    {t('deckBuilder.ownedCountLabel', { count: owned })}
+                  </span>
+                  <span className="hs-meta-chip deck-chip">
+                    {t('deckBuilder.inDeckLabel', {
+                      cur: copies,
+                      max: Math.max(0, maxAllowed),
+                    })}
+                  </span>
+                </div>
+
+                <div className="hs-inspect-hint">
+                  {getLocalizedCardHint(inspectedCard, locale)}
+                </div>
+
+                <div className="hs-inspect-kb">
+                  <div className="kb-line">
+                    <span className="kb-tag pain">{t('deckBuilder.kbPain')}</span>
+                    <span>{kb.painPoint}</span>
+                  </div>
+                  <div className="kb-line">
+                    <span className="kb-tag cost">{t('deckBuilder.kbCost')}</span>
+                    <span>{kb.tradeOff}</span>
+                  </div>
+                  <div className="kb-line">
+                    <span className="kb-tag real">{t('deckBuilder.kbReal')}</span>
+                    <span>{kb.realWorld}</span>
+                  </div>
+                </div>
+
+                <div className="hs-inspect-shards-bar">
+                  <span className="db-shards-balance">
+                    ◆ {t('shards.balanceLabel', { count: collection.shards.toLocaleString() })}
+                  </span>
+                </div>
+
+                <div className="hs-inspect-actions">
+                  <button
+                    className="cr-btn hs-btn-craft"
+                    disabled={!canCraft}
+                    onClick={() => onCraftCard(inspectedCard.templateId)}
+                  >
+                    <Sparkles size={14} />
+                    <span>{t('deckBuilder.craftAction', { cost: craftCost })}</span>
+                  </button>
+                  <button
+                    className="cr-btn hs-btn-dust"
+                    disabled={owned === 0}
+                    onClick={() => onDisenchantCard(inspectedCard.templateId)}
+                  >
+                    <span>
+                      {t('deckBuilder.disenchantAction', { gain: disenchantVal })}
+                    </span>
+                  </button>
+                  <button
+                    className="cr-btn hs-btn-add"
+                    disabled={!canAdd}
+                    onClick={() => handleTileClick(inspectedCard)}
+                  >
+                    <Plus size={14} />
+                    <span>{t('deckBuilder.addBtn')}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

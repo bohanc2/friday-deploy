@@ -12,6 +12,8 @@ import { CardArt } from './CardArt';
 interface Props {
   bonusBalance: number;
   collection: PlayerCollection;
+  tutorialBannerText?: string;
+  onAllCardsRevealed?: () => void;
   onPull: (count: 1 | 10) => GachaPullResult | null;
   onClose: () => void;
 }
@@ -198,6 +200,8 @@ const WorshipApexIllustration: React.FC = () => (
 export const GachaModal: React.FC<Props> = ({
   bonusBalance,
   collection,
+  tutorialBannerText,
+  onAllCardsRevealed,
   onPull,
   onClose,
 }) => {
@@ -278,7 +282,13 @@ export const GachaModal: React.FC<Props> = ({
   const revealOne = (idx: number) => {
     if (phase !== 'CARDS' || revealed[idx]) return;
     sfx.playCardReveal();
-    setRevealed((prev) => prev.map((v, i) => (i === idx ? true : v)));
+    setRevealed((prev) => {
+      const next = prev.map((v, i) => (i === idx ? true : v));
+      if (next.length > 0 && next.every(Boolean)) {
+        onAllCardsRevealed?.();
+      }
+      return next;
+    });
   };
 
   const newestFirstHistory = useMemo(
@@ -326,6 +336,12 @@ export const GachaModal: React.FC<Props> = ({
         aria-label={t('gacha.title')}
         onClick={(e) => e.stopPropagation()}
       >
+        {tutorialBannerText && (
+          <div className="gacha-tutorial-banner" role="status">
+            <Sparkles size={15} color="#fde047" />
+            <span>{tutorialBannerText}</span>
+          </div>
+        )}
         <div className="gacha-header">
           <div className="gacha-title-wrap">
             <PackageOpen size={22} color="#fbbf24" />

@@ -27,12 +27,14 @@ import { EndlessProgress } from '../utils/endlessProgress';
 import { CampaignProgress, getBonusBalance, getUnlockedFeatures } from '../utils/progress';
 import { ShopState } from '../utils/shopProgress';
 import { ShopThemeId } from '../data/shop';
+import { TutorialPhase2Step } from '../utils/tutorial';
 import { AchievementModal } from './AchievementModal';
 import { BlueprintViewer } from './BlueprintViewer';
 import { BossAvatar } from './BossAvatar';
 import { DeckBuilderPanel } from './DeckBuilderPanel';
 import { EndlessPanel } from './EndlessPanel';
 import { GachaModal } from './GachaModal';
+import { Phase2TutorialOverlay } from './Phase2TutorialOverlay';
 import { TrophyLabModal } from './TrophyLabModal';
 
 type LobbyTab = 'BATTLE' | 'INTEL' | 'STAGES' | 'ENDLESS';
@@ -69,6 +71,11 @@ interface Props {
   onStartDaily: () => void;
   onStartTutorial: () => void;
   onOpenSettings: () => void;
+  tutorialPhase2Step?: TutorialPhase2Step | null;
+  tutorialPhase2Mandatory?: boolean;
+  onTutorialAdvancePhase2?: (next: TutorialPhase2Step) => void;
+  onTutorialCompletePhase2?: () => void;
+  onTutorialSkipPhase2?: () => void;
 }
 
 export const StageBriefing: React.FC<Props> = ({
@@ -103,6 +110,11 @@ export const StageBriefing: React.FC<Props> = ({
   onStartDaily,
   onStartTutorial,
   onOpenSettings,
+  tutorialPhase2Step = null,
+  tutorialPhase2Mandatory = false,
+  onTutorialAdvancePhase2,
+  onTutorialCompletePhase2,
+  onTutorialSkipPhase2,
 }) => {
   const { locale, t } = useI18n();
   const [tab, setTab] = useState<LobbyTab>(initialTab);
@@ -283,7 +295,12 @@ export const StageBriefing: React.FC<Props> = ({
                 </button>
                 <button
                   className="cr-btn lobby-intel-btn"
-                  onClick={() => changeTab('INTEL')}
+                  onClick={() => {
+                    changeTab('INTEL');
+                    if (tutorialPhase2Step === 'PROMPT_INTEL') {
+                      onTutorialAdvancePhase2?.('DECK_GUIDE');
+                    }
+                  }}
                 >
                   <BookOpen size={20} />
                   <span>{t('lobby.deckIntelBtn')}</span>
@@ -512,8 +529,33 @@ export const StageBriefing: React.FC<Props> = ({
         <GachaModal
           bonusBalance={bonusBalance}
           collection={collection}
+          tutorialBannerText={
+            tutorialPhase2Step === 'PROMPT_GACHA'
+              ? t('tutorial.phase2GachaInsideBanner')
+              : undefined
+          }
           onPull={onGachaPull}
-          onClose={() => setShowGacha(false)}
+          onClose={() => {
+            setShowGacha(false);
+            if (tutorialPhase2Step === 'PROMPT_GACHA') {
+              onTutorialAdvancePhase2?.('PROMPT_INTEL');
+            }
+          }}
+        />
+      )}
+
+      {tutorialPhase2Step && (
+        <Phase2TutorialOverlay
+          step={tutorialPhase2Step}
+          mandatory={tutorialPhase2Mandatory}
+          isGachaOpen={showGacha}
+          onOpenGacha={() => setShowGacha(true)}
+          onOpenIntel={() => {
+            changeTab('INTEL');
+            onTutorialAdvancePhase2?.('DECK_GUIDE');
+          }}
+          onComplete={() => onTutorialCompletePhase2?.()}
+          onSkip={() => onTutorialSkipPhase2?.()}
         />
       )}
     </div>
