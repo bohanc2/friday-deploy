@@ -55,8 +55,6 @@ import {
   getValidTargets,
   hasDyingUnits,
   isHotfixUnlocked,
-  isResilienceResonanceActive,
-  isZeroDbResonanceActive,
   openSpecSelect,
   peekNextEnemyAttack,
   pickEndlessRewardCard,
@@ -74,11 +72,11 @@ import {
   BoardUnit,
   CardInstance,
   CombatEvent,
-  DECK_ARCHETYPE_META,
   GAME_CONFIG,
   GameState,
   StageNumber,
 } from './types/game';
+import { ARCHETYPE_MAP } from './data/archetypes';
 import {
   ACHIEVEMENT_MAP,
   AchievementDef,
@@ -89,7 +87,7 @@ import {
   loadUnlockedAchievements,
   mergeUnlockedAchievements,
 } from './utils/achievements';
-import { PLAYER_CARD_CATALOG, getCardsUnlockedAtStage } from './data/cards';
+import { getCardsUnlockedAtStage } from './data/cards';
 import { getTodayDateString } from './data/daily';
 import { RELIC_CATALOG } from './data/endless';
 import {
@@ -633,13 +631,17 @@ export function App() {
       } else if (evt.type === 'ARCHETYPE_RESONANCE') {
         const text = evt.text ?? '';
         if (text.includes('邊緣快取') || text.includes('Edge Cache')) {
-          sfx.playArchetypeResonance('ZERO_DB');
+          sfx.playArchetypeResonance('EDGE_CACHE');
         } else if (text.includes('非同步削峰') || text.includes('Async')) {
-          sfx.playArchetypeResonance('EVENT_DRIVEN');
+          sfx.playArchetypeResonance('ASYNC_PEAK');
           setEventBeamActive(true);
           setTimeout(() => setEventBeamActive(false), 950);
+        } else if (text.includes('雲原生') || text.includes('Cloud Native')) {
+          sfx.playArchetypeResonance('CLOUD_NATIVE');
+        } else if (text.includes('分片儲存') || text.includes('Sharded Storage')) {
+          sfx.playArchetypeResonance('SHARDED_STORAGE');
         } else {
-          sfx.playArchetypeResonance('RESILIENCE');
+          sfx.playArchetypeResonance('MULTI_DC_HA');
         }
         setComboBanner(text || t('combat.archetypeResonanceFallback'));
         setTimeout(() => setComboBanner(null), 1900);
@@ -2088,77 +2090,31 @@ export function App() {
           )}
 
           {(() => {
-            const zeroDbLit = isZeroDbResonanceActive(state.board);
-            const resilienceIndices = state.board
-              .map((u, i) =>
-                u && !u.isDying && PLAYER_CARD_CATALOG[u.templateId]?.archetype === 'RESILIENCE'
-                  ? i
-                  : -1
-              )
-              .filter((i) => i >= 0);
-            const resilienceLit = isResilienceResonanceActive(state.board);
-            const meshPairs: Array<[number, number]> = [];
-            if (resilienceLit) {
-              for (let a = 0; a < resilienceIndices.length - 1; a++) {
-                meshPairs.push([resilienceIndices[a], resilienceIndices[a + 1]]);
-              }
-              if (resilienceIndices.length >= 3) {
-                meshPairs.push([
-                  resilienceIndices[0],
-                  resilienceIndices[resilienceIndices.length - 1],
-                ]);
-              }
-            }
-            const activeMeta = state.activeArchetype
-              ? DECK_ARCHETYPE_META[state.activeArchetype]
-              : null;
+            const activeArchs = state.activeArchetypes ?? [];
+            const hasEdge = activeArchs.includes('EDGE_CACHE');
+            const hasMultiDc = activeArchs.includes('MULTI_DC_HA');
 
             return (
               <section
                 className={`board-section player-board ${
-                  zeroDbLit ? 'arch-zero-db-active' : ''
-                } ${resilienceLit ? 'arch-resilience-active' : ''}`}
+                  hasEdge ? 'arch-zero-db-active' : ''
+                } ${hasMultiDc ? 'arch-resilience-active' : ''}`}
               >
-                {activeMeta && (
-                  <div
-                    className={`archetype-live-pill arch-${activeMeta.id}`}
-                    title={t(`archetypes.${activeMeta.id}_bonus`)}
-                  >
-                    {activeMeta.icon} {t('archetypes.livePill', { name: t(`archetypes.${activeMeta.id}`) })}
-                  </div>
-                )}
-
-                {resilienceLit && (
-                  <svg
-                    className="resilience-mesh-svg"
-                    viewBox="0 0 100 100"
-                    preserveAspectRatio="none"
-                    aria-hidden="true"
-                  >
-                    {meshPairs.map(([fromIdx, toIdx]) => {
-                      const x1 = (fromIdx + 0.5) * 20;
-                      const x2 = (toIdx + 0.5) * 20;
+                {activeArchs.length > 0 && (
+                  <div className="archetype-live-pill-row">
+                    {activeArchs.map((aid) => {
+                      const def = ARCHETYPE_MAP[aid];
                       return (
-                        <line
-                          key={`${fromIdx}-${toIdx}`}
-                          x1={x1}
-                          y1={50}
-                          x2={x2}
-                          y2={50}
-                          className="resilience-mesh-line"
-                        />
+                        <div
+                          key={aid}
+                          className={`archetype-live-pill arch-${aid}`}
+                          title={t(`archetypes.${aid}_bonus`)}
+                        >
+                          {def.icon} {t('archetypes.livePill', { name: t(`archetypes.${aid}`) })}
+                        </div>
                       );
                     })}
-                    {resilienceIndices.map((idx) => (
-                      <circle
-                        key={`node_${idx}`}
-                        cx={(idx + 0.5) * 20}
-                        cy={50}
-                        r={2.2}
-                        className="resilience-mesh-node"
-                      />
-                    ))}
-                  </svg>
+                  </div>
                 )}
 
                 {Array.from({ length: GAME_CONFIG.MAX_BOARD_SIZE }).map((_, idx) => {

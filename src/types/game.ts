@@ -163,43 +163,12 @@ export interface SpellEffect {
   secondaryValue?: number;
 }
 
-export type DeckArchetype = 'ZERO_DB' | 'EVENT_DRIVEN' | 'RESILIENCE';
-
-export interface DeckArchetypeMeta {
-  id: DeckArchetype;
-  name: string;
-  shortLabel: string;
-  icon: string;
-  color: string;
-  bonusText: string;
-}
-
-export const DECK_ARCHETYPE_META: Record<DeckArchetype, DeckArchetypeMeta> = {
-  ZERO_DB: {
-    id: 'ZERO_DB',
-    name: '邊緣快取流',
-    shortLabel: '邊緣快取',
-    icon: '🟦',
-    color: '#38bdf8',
-    bonusText: '場上 ≥2 帶盾邊緣快取節點：敵方每回合首攻傷害 -2',
-  },
-  EVENT_DRIVEN: {
-    id: 'EVENT_DRIVEN',
-    name: '非同步削峰流',
-    shortLabel: '非同步削峰',
-    icon: '🟨',
-    color: '#f59e0b',
-    bonusText: '單回合打出第 3 張牌：抽 1 張並造成 2 穿透傷（每回合 1 次）',
-  },
-  RESILIENCE: {
-    id: 'RESILIENCE',
-    name: '高可用多活流',
-    shortLabel: '高可用多活',
-    icon: '🟩',
-    color: '#10b981',
-    bonusText: '場上 ≥2 多活節點：SLA 受傷未死回 2 SLA 且全體 +1 ATK（每回合上限 2 次）',
-  },
-};
+export type DeckArchetype =
+  | 'EDGE_CACHE'
+  | 'ASYNC_PEAK'
+  | 'CLOUD_NATIVE'
+  | 'MULTI_DC_HA'
+  | 'SHARDED_STORAGE';
 
 export type CardTierRarity = 'BASIC' | 'PLUS' | 'PRIME' | 'APEX';
 
@@ -740,17 +709,27 @@ export interface GameState {
   pendingEnemyPlayCardId: string | null;
   pendingEvents: CombatEvent[];
   actionTags: BattleActionTag[];
-  /** Current live archetype resonance active on board/deck */
+  /** Up to 2 full 5-card archetypes activated by the player's 20-card deck (disabled in CHAOS_REVERSAL) */
+  activeArchetypes: DeckArchetype[];
+  /** Primary active archetype (activeArchetypes[0] ?? null) */
   activeArchetype: DeckArchetype | null;
+  /** True once EDGE_CACHE's first-deployed-node +3 shield bonus has fired this match */
+  edgeCacheFirstShieldUsed: boolean;
+  /** True once ASYNC_PEAK's first-strategy-card extra draw has fired this player turn */
+  asyncPeakSpellDrawUsedThisTurn: boolean;
+  /** True once CLOUD_NATIVE's first cost>=4 minion +1 Budget refund has fired this player turn */
+  cloudNativeRefundUsedThisTurn: boolean;
+  /** True once MULTI_DC_HA's emergency +10 SLA / +3 shields rescue has fired this match */
+  multiDcRescueUsed: boolean;
   /** Number of cards played by the player in the current turn */
   cardsPlayedThisTurn: number;
-  /** True once ZERO_DB首攻減傷(-2) has triggered during the current enemy turn */
+  /** True once EDGE_CACHE first-hit mitigation (-2) has triggered during the current enemy turn */
   zeroDbMitigatedThisTurn: boolean;
-  /** True once EVENT_DRIVEN 3-card surge triggered this player turn */
+  /** Legacy turn flag kept for state resets */
   eventDrivenTriggeredThisTurn: boolean;
-  /** Number of RESILIENCE self-heal triggers fired this turn (max 2) */
+  /** Legacy counter kept for state resets */
   resilienceTriggersThisTurn: number;
-  /** True if player's deck or board contains at least one EVENT_DRIVEN card */
+  /** Legacy flag kept for state resets */
   hasEventDrivenCard: boolean;
   /** Per-match telemetry for evaluating Hidden Achievements */
   matchStats: MatchStats;

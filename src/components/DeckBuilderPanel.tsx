@@ -12,6 +12,14 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import {
+  ARCHETYPE_DEFS,
+  ARCHETYPE_MAP,
+  MAX_ACTIVE_ARCHETYPES,
+  MAX_POSSIBLE_ARCHETYPE_WEIGHT,
+  evaluateDeckArchetypes,
+  getArchetypesForCard,
+} from '../data/archetypes';
 import { BOSS_CATALOG } from '../data/bosses';
 import {
   BOSS_CARD_CATALOG,
@@ -31,7 +39,6 @@ import {
   CardCategory,
   CardDef,
   CardInstance,
-  DECK_ARCHETYPE_META,
   DeckArchetype,
   GAME_CONFIG,
   StageNumber,
@@ -64,11 +71,9 @@ const CATEGORY_IDS: Array<'ALL' | CardCategory> = [
   'DISTRIBUTED',
 ];
 
-const ARCHETYPE_IDS: Array<'ALL' | DeckArchetype> = [
+const ARCHETYPE_FILTER_IDS: Array<'ALL' | DeckArchetype> = [
   'ALL',
-  'ZERO_DB',
-  'EVENT_DRIVEN',
-  'RESILIENCE',
+  ...ARCHETYPE_DEFS.map((d) => d.id),
 ];
 
 const CURVE_LABELS = ['1', '2', '3', '4', '5', '6+'];
@@ -179,29 +184,22 @@ export const DeckBuilderPanel: React.FC<Props> = ({
     const byArch =
       archetypeFilter === 'ALL'
         ? byCat
-        : byCat.filter((c) => c.archetype === archetypeFilter);
+        : byCat.filter((c) => ARCHETYPE_MAP[archetypeFilter].cards.includes(c.templateId));
     return byArch.sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name));
   }, [category, archetypeFilter]);
 
-  const dominantArchetype = useMemo(() => {
-    const counts: Record<DeckArchetype, number> = {
-      ZERO_DB: 0,
-      EVENT_DRIVEN: 0,
-      RESILIENCE: 0,
-    };
-    for (const id of deckCards) {
-      const arch = PLAYER_CARD_CATALOG[id]?.archetype;
-      if (arch) counts[arch] += 1;
-    }
-    const entries = (Object.entries(counts) as Array<[DeckArchetype, number]>).sort(
-      (a, b) => b[1] - a[1]
-    );
-    if (entries[0][1] === 0) return null;
-    return {
-      meta: DECK_ARCHETYPE_META[entries[0][0]],
-      count: entries[0][1],
-    };
-  }, [deckCards]);
+  const archEval = useMemo(
+    () => evaluateDeckArchetypes(deckCards, 'CAMPAIGN'),
+    [deckCards]
+  );
+
+  const selectedArchEntry = useMemo(
+    () =>
+      archetypeFilter === 'ALL'
+        ? null
+        : archEval.entries.find((e) => e.def.id === archetypeFilter) ?? null,
+    [archEval, archetypeFilter]
+  );
 
   const groupedDeck = useMemo(
     () => groupCards(deckCards, PLAYER_CARD_CATALOG),
@@ -304,20 +302,102 @@ export const DeckBuilderPanel: React.FC<Props> = ({
         </div>
 
         {!viewBossIntel && (
-          <div className="db-arch-tabs">
-            {ARCHETYPE_IDS.map((aid) => (
-              <button
-                key={aid}
-                className={`cr-btn db-arch-tab ${
-                  archetypeFilter === aid ? `arch-active arch-${aid}` : 'tab-idle'
-                }`}
-                onClick={() => setArchetypeFilter(aid)}
-              >
-                {aid === 'ALL'
-                  ? t('archetypes.ALL')
-                  : `${DECK_ARCHETYPE_META[aid].icon} ${t(`archetypes.${aid}`)}`}
-              </button>
-            ))}
+          <div className="db-arch-section">
+            <div className="db-arch-tabs">
+              {ARCHETYPE_FILTER_IDS.map((aid) => {
+                if (aid === 'ALL') {
+                  return (
+                    <button
+                      key={aid}
+                      className={`cr-btn db-arch-tab ${
+                        archetypeFilter === 'ALL' ? 'arch-active arch-ALL' : 'tab-idle'
+                      }`}
+                      onClick={() => setArchetypeFilter('ALL')}
+                    >
+                      {t('archetypes.ALL')}
+                    </button>
+                  );
+                }
+                const entry = archEval.entries.find((e) => e.def.id === aid)!;
+                return (
+                  <button
+                    key={aid}
+                    className={`cr-btn db-arch-tab ${
+                      archetypeFilter === aid ? `arch-active arch-${aid}` : 'tab-idle'
+                    } ${entry.isComplete ? 'is-set-complete' : ''} ${
+                      entry.isActive ? 'is-set-active' : ''
+                    }`}
+                    onClick={() => setArchetypeFilter(aid)}
+                  >
+                    <span>
+                      {entry.def.icon} {t(`archetypes.${aid}`)}
+                    </span>
+                    <span className="arch-tab-prog">
+                      {entry.count}/5
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              className={`db-arch-preview-bar ${
+                selectedArchEntry ? `arch-border-${selectedArchEntry.def.id}` : ''
+              }`}
+            >
+              {selectedArchEntry ? (
+                <>
+                  <div className="db-arch-preview-top">
+                    <span className="db-arch-preview-name">
+                      {selectedArchEntry.def.icon}{' '}
+                      {t(`archetypes.${selectedArchEntry.def.id}`)} ({selectedArchEntry.count}/5)
+                    </span>
+                    <span className={`db-arch-weight-pill tier-${selectedArchEntry.def.tier.toLowerCase()}`}>
+                      {t('archetypes.weightLabel', {
+                        weight: selectedArchEntry.def.weight,
+                        max: MAX_POSSIBLE_ARCHETYPE_WEIGHT,
+                        tier: t(`archetypes.tier${selectedArchEntry.def.tier}`),
+                      })}
+                    </span>
+                  </div>
+                  <div className="db-arch-preview-bonus">
+                    {t(`archetypes.${selectedArchEntry.def.id}_bonus`)}
+                  </div>
+                  <div className="db-arch-missing-row">
+                    {selectedArchEntry.missingInDeck.length === 0 ? (
+                      <span className="db-arch-ready-text">
+                        ✅ {t('archetypes.missingNone')}
+                      </span>
+                    ) : (
+                      <>
+                        <span className="db-arch-missing-lbl">
+                          {t('archetypes.missingLabel')}
+                        </span>
+                        {selectedArchEntry.missingInDeck.map((tid) => {
+                          const def = PLAYER_CARD_CATALOG[tid];
+                          if (!def) return null;
+                          const ownedCopy = getOwnedCount(collection, tid);
+                          return (
+                            <button
+                              key={tid}
+                              className={`arch-missing-chip ${ownedCopy > 0 ? 'owned' : 'unowned'}`}
+                              onClick={() => setInspectedCardId(tid)}
+                              title={t('deckBuilder.inspectTitle')}
+                            >
+                              {getLocalizedCardName(def, locale)}
+                            </button>
+                          );
+                        })}
+                      </>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="db-arch-preview-hint">
+                  {t('archetypes.filterHint')}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -524,28 +604,47 @@ export const DeckBuilderPanel: React.FC<Props> = ({
           </span>
         </div>
 
-        {/* Dominant Archetype Summary */}
-        <div
-          className={`db-dominant-arch ${
-            dominantArchetype ? `arch-${dominantArchetype.meta.id}` : ''
-          }`}
-        >
-          {dominantArchetype ? (
-            <>
-              <div className="db-dom-line">
-                {t('archetypes.dominantLabel', {
-                  icon: dominantArchetype.meta.icon,
-                  name: t(`archetypes.${dominantArchetype.meta.id}`),
-                  count: dominantArchetype.count,
-                })}
-              </div>
-              <div className="db-dom-hint">
-                {t(`archetypes.${dominantArchetype.meta.id}_bonus`)}
-              </div>
-            </>
+        {/* Active Archetypes Summary (max 2) + Compact Set Progress */}
+        <div className="db-dominant-arch db-arch-summary-box">
+          <div className="db-dom-line">
+            {t('archetypes.activeSummaryTitle', {
+              cur: archEval.activeIds.length,
+              max: MAX_ACTIVE_ARCHETYPES,
+            })}
+          </div>
+          {archEval.activeIds.length === 0 ? (
+            <div className="db-dom-hint">{t('archetypes.activeSummaryEmpty')}</div>
           ) : (
-            <div className="db-dom-line">{t('archetypes.dominantEmpty')}</div>
+            <div className="db-active-arch-list">
+              {archEval.activeIds.map((aid) => {
+                const def = ARCHETYPE_MAP[aid];
+                return (
+                  <div
+                    key={aid}
+                    className={`db-active-arch-pill arch-${aid}`}
+                    title={t(`archetypes.${aid}_bonus`)}
+                  >
+                    {def.icon} {t(`archetypes.${aid}`)} (5/5)
+                  </div>
+                );
+              })}
+            </div>
           )}
+          <div className="db-arch-mini-grid">
+            {archEval.entries.map((entry) => (
+              <button
+                key={entry.def.id}
+                className={`db-arch-mini-chip ${
+                  entry.isActive ? 'is-active' : entry.isComplete ? 'is-complete' : ''
+                }`}
+                onClick={() => setArchetypeFilter(entry.def.id)}
+                title={t(`archetypes.${entry.def.id}_bonus`)}
+              >
+                <span>{entry.def.icon}</span>
+                <span className="mini-chip-count">{entry.count}/5</span>
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Budget Cost Curve (1 ~ 6+) */}
@@ -678,12 +777,15 @@ export const DeckBuilderPanel: React.FC<Props> = ({
                       {t(`tiers.${tierBadge.tier}`)}
                     </span>
                   )}
-                  {inspectedCard.archetype && (
-                    <span className={`intel-arch-chip arch-${inspectedCard.archetype}`}>
-                      {DECK_ARCHETYPE_META[inspectedCard.archetype].icon}{' '}
-                      {t(`archetypes.${inspectedCard.archetype}`)}
+                  {getArchetypesForCard(inspectedCard.templateId).map((aid) => (
+                    <span
+                      key={aid}
+                      className={`intel-arch-chip arch-${aid}`}
+                      title={t(`archetypes.${aid}_bonus`)}
+                    >
+                      {ARCHETYPE_MAP[aid].icon} {t(`archetypes.${aid}`)}
                     </span>
-                  )}
+                  ))}
                   <span className="hs-meta-chip owned-chip">
                     {t('deckBuilder.ownedCountLabel', { count: owned })}
                   </span>

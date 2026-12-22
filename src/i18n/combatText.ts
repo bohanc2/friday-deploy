@@ -53,6 +53,14 @@ const EXACT_COMBAT_EN: Record<string, string> = {
   '網路不穩隔離!': 'Unstable network isolated!',
   'Combo! 增量護盾補回': 'Combo! Delta Shield restored',
   '流派共鳴觸發！': 'Archetype resonance triggered!',
+  '流派! 邊緣快取首部署 +3 護盾': 'Edge Cache! First node +3 Shield',
+  '流派! 邊緣快取首攻 -2': 'Edge Cache! First enemy hit -2 dmg',
+  '流派! 非同步削峰策略抽 1 牌': 'Async Peak-Shave! Strategy draw +1',
+  '流派! 非同步削峰 AOE -2': 'Async Peak-Shave! Enemy AOE -2 dmg',
+  '流派! 雲原生高費返還 +1 Budget': 'Cloud Native! Cost ≥4 refunded +1 Budget',
+  '流派! 雲原生擴縮全體 +1/+1': 'Cloud Native! Scale Up +1/+1 all nodes',
+  '流派! 高可用多活 +10 SLA / 全場 +3 護盾': 'Multi-DC HA! +10 SLA / +3 Shield all',
+  '流派! 分片儲存 +2 穿透傷害': 'Sharded Storage! +2 piercing dmg',
 };
 
 const DAILY_BOSS_TITLES_EN: Record<string, string> = {

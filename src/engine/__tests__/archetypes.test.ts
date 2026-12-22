@@ -1,49 +1,24 @@
 import { describe, expect, it } from 'vitest';
+import {
+  ARCHETYPE_DEFS,
+  ARCHETYPE_MAP,
+  evaluateDeckArchetypes,
+  getArchetypesForCard,
+} from '../../data/archetypes';
 import { PLAYER_CARD_CATALOG } from '../../data/cards';
+import { BoardUnit, CardInstance, GameState } from '../../types/game';
 import {
   advanceEnemyPhase,
+  applyHotfix,
+  createChaosReversalState,
   createInitialState,
-  isResilienceResonanceActive,
-  isZeroDbResonanceActive,
+  executeUnitAttack,
   playCard,
-  startEndTurn,
 } from '../combatEngine';
-import { BoardUnit, CardInstance, GameState } from '../../types/game';
 
 function makeHandCard(templateId: string, instanceId: string): CardInstance {
   const def = PLAYER_CARD_CATALOG[templateId];
   return { ...def, instanceId };
-}
-
-function makePlayerUnit(
-  templateId: string,
-  instanceId: string,
-  overrides: Partial<BoardUnit> = {}
-): BoardUnit {
-  const def = PLAYER_CARD_CATALOG[templateId];
-  return {
-    instanceId,
-    templateId: def.templateId,
-    name: def.name,
-    owner: 'PLAYER',
-    cost: def.cost,
-    atk: def.atk,
-    def: def.def,
-    baseAtk: def.atk,
-    baseDef: def.def,
-    maxDef: def.def,
-    keyword: def.keyword,
-    shortHint: def.shortHint,
-    shield: def.keyword === 'Shield' ? 1 : 0,
-    maxShield: def.keyword === 'Shield' ? 1 : 0,
-    rebornUsed: false,
-    hotfixed: false,
-    hasAutoScaling: Boolean(def.hasAutoScaling),
-    canAttack: false,
-    attacksLeft: 0,
-    silencedTurns: 0,
-    ...overrides,
-  };
 }
 
 function makeEnemyUnit(
@@ -75,192 +50,305 @@ function makeEnemyUnit(
   };
 }
 
-describe('Deck Archetype tags', () => {
-  it('tags all 24 requested cards accurately across ZERO_DB, EVENT_DRIVEN, and RESILIENCE', () => {
-    const zeroDb = ['cdn', 'bloom_filter', 'redis', 'memcached', 'browser_cache', 'dns_resolver', 'topk_cache'];
-    const eventDriven = ['kafka', 'rabbitmq', 'dlq_retry', 'backpressure', 'token_bucket', 'sliding_window_log', 'leaking_bucket', 'dag_transcoder'];
-    const resilience = ['consistent_hashing', 'virtual_nodes', 'quorum_consensus', 'cassandra', 'multi_dc', 'heartbeat_mgr', 'zookeeper', 'sharded_mysql', 'google_spanner'];
+function padTo20(core: string[]): string[] {
+  const out = [...core];
+  const filler = 'dns_resolver';
+  while (out.length < 20) out.push(filler);
+  return out;
+}
 
-    for (const id of zeroDb) {
-      expect(PLAYER_CARD_CATALOG[id].archetype, id).toBe('ZERO_DB');
-    }
-    for (const id of eventDriven) {
-      expect(PLAYER_CARD_CATALOG[id].archetype, id).toBe('EVENT_DRIVEN');
-    }
-    for (const id of resilience) {
-      expect(PLAYER_CARD_CATALOG[id].archetype, id).toBe('RESILIENCE');
+describe('5 Realistic Archetypes — Full 5-Card Set System', () => {
+  it('validates all 5 archetypes exist in PLAYER_CARD_CATALOG with exact rarity weights (3, 4, 6, 7, 8)', () => {
+    expect(ARCHETYPE_DEFS.length).toBe(5);
+    expect(ARCHETYPE_MAP.EDGE_CACHE.weight).toBe(3);
+    expect(ARCHETYPE_MAP.ASYNC_PEAK.weight).toBe(4);
+    expect(ARCHETYPE_MAP.CLOUD_NATIVE.weight).toBe(6);
+    expect(ARCHETYPE_MAP.MULTI_DC_HA.weight).toBe(7);
+    expect(ARCHETYPE_MAP.SHARDED_STORAGE.weight).toBe(8);
+
+    for (const def of ARCHETYPE_DEFS) {
+      expect(def.cards.length).toBe(5);
+      for (const id of def.cards) {
+        expect(PLAYER_CARD_CATALOG[id], `Missing card ${id} in ${def.id}`).toBeTruthy();
+      }
     }
   });
-});
 
-describe('Archetype Resonance Engine', () => {
-  it('ZERO_DB reduces only the FIRST enemy attack per turn by 2 when >=2 ZERO_DB units all have shield', () => {
-    const base = createInitialState(3, 1, true);
-    const shielded = [
-      makePlayerUnit('redis', 'p_r', { shield: 1, maxShield: 1 }),
-      makePlayerUnit('cdn', 'p_c', { shield: 1, maxShield: 1 }),
-    ];
-    expect(isZeroDbResonanceActive(shielded)).toBe(true);
-    // Disabled if any ZERO_DB node lost its shield
-    expect(
-      isZeroDbResonanceActive([
-        shielded[0],
-        makePlayerUnit('cdn', 'p_c2', { shield: 0, maxShield: 1 }),
-      ])
-    ).toBe(false);
+  it('requires ALL 5 unique cards (4/5 does NOT activate), supports overlapping cards, caps active sets at 2, and disables in CHAOS_REVERSAL', () => {
+    // 4/5 of EDGE_CACHE -> NOT active
+    const fourOfFive = padTo20(['browser_cache', 'nginx_lb', 'memcached', 'redis']);
+    const eval4 = evaluateDeckArchetypes(fourOfFive);
+    expect(eval4.activeIds).toEqual([]);
+    const edgeEntry = eval4.entries.find((e) => e.def.id === 'EDGE_CACHE')!;
+    expect(edgeEntry.count).toBe(4);
+    expect(edgeEntry.missingInDeck).toEqual(['cdn']);
+    expect(edgeEntry.isActive).toBe(false);
 
-    let state: GameState = {
-      ...base,
+    // Overlapping cards: nginx_lb belongs to EDGE_CACHE & CLOUD_NATIVE; redis belongs to EDGE_CACHE & SHARDED_STORAGE
+    expect(getArchetypesForCard('nginx_lb').sort()).toEqual([
+      'CLOUD_NATIVE',
+      'EDGE_CACHE',
+    ]);
+    expect(getArchetypesForCard('redis').sort()).toEqual([
+      'EDGE_CACHE',
+      'SHARDED_STORAGE',
+    ]);
+
+    // Deck holding 3 complete sets (EDGE_CACHE weight 3, ASYNC_PEAK weight 4, CLOUD_NATIVE weight 6)
+    // Shared nginx_lb means 5 + 5 + 4 = 14 unique cards fits cleanly in 20!
+    const threeSetsDeck = padTo20([
+      ...ARCHETYPE_MAP.EDGE_CACHE.cards,
+      ...ARCHETYPE_MAP.ASYNC_PEAK.cards,
+      'stateless_web',
+      'k8s_hpa',
+      'auto_scaling',
+      'envoy_proxy', // nginx_lb already included!
+    ]);
+    const eval3 = evaluateDeckArchetypes(threeSetsDeck);
+    expect(eval3.completeIds.length).toBe(3);
+    // Capped strictly at 2 highest-weight archetypes: CLOUD_NATIVE (6) & ASYNC_PEAK (4)
+    expect(eval3.activeIds).toEqual(['CLOUD_NATIVE', 'ASYNC_PEAK']);
+
+    // CHAOS_REVERSAL strictly disables player archetypes
+    const chaosState = createChaosReversalState(8, 42);
+    expect(chaosState.activeArchetypes).toEqual([]);
+    expect(evaluateDeckArchetypes(threeSetsDeck, 'CHAOS_REVERSAL').activeIds).toEqual([]);
+  });
+
+  it('EDGE_CACHE grants +3 Shield on first deployed node and reduces first enemy attack per turn by 2', () => {
+    const deck = padTo20([...ARCHETYPE_MAP.EDGE_CACHE.cards]);
+    let st: GameState = {
+      ...createInitialState(3, 1, true, deck),
+      mana: 10,
+      maxMana: 10,
+      hand: [
+        makeHandCard('stateless_web', 'h1'),
+        makeHandCard('stateless_web', 'h2'),
+      ],
+      board: [null, null, null, null, null],
+    };
+    expect(st.activeArchetypes).toEqual(['EDGE_CACHE']);
+
+    // First deployed node gets +3 shield
+    st = playCard(st, 'h1', 0);
+    expect(st.board[0]?.shield).toBe(3);
+    expect(st.edgeCacheFirstShieldUsed).toBe(true);
+
+    // Second deployed node does NOT get +3 shield
+    st = playCard(st, 'h2', 1);
+    expect(st.board[1]?.shield).toBe(0);
+
+    // Enemy attacks: 1st hit 5-2=3, 2nd hit full 5
+    st = {
+      ...st,
       phase: 'ENEMY_ATTACK',
       sla: 50,
       maxSla: 50,
-      board: shielded,
-      boss: {
-        ...base.boss,
-        board: [
-          makeEnemyUnit('e1', 5, 4),
-          makeEnemyUnit('e2', 5, 4),
-        ],
-      },
       enemyAttackCursor: 0,
       zeroDbMitigatedThisTurn: false,
-    };
-
-    // First attack: 5 - 2 = 3 damage to SLA (Stage 3 bypasses without Taunt)
-    state = advanceEnemyPhase(state);
-    expect(state.sla).toBe(47);
-    expect(state.zeroDbMitigatedThisTurn).toBe(true);
-    expect(state.pendingEvents.some((e) => e.type === 'ARCHETYPE_RESONANCE')).toBe(true);
-
-    // Second attack in same turn: full 5 damage (no mitigation)
-    state = advanceEnemyPhase(state);
-    expect(state.sla).toBe(42);
-  });
-
-  it('EVENT_DRIVEN triggers once per turn on the 3rd card played, drawing 1 and dealing 2 piercing damage', () => {
-    const base = createInitialState(1, 2, true);
-    let state: GameState = {
-      ...base,
-      mana: 20,
-      maxMana: 20,
-      hasEventDrivenCard: true,
-      cardsPlayedThisTurn: 0,
-      eventDrivenTriggeredThisTurn: false,
-      deck: [
-        makeHandCard('browser_cache', 'd1'),
-        makeHandCard('stateless_web', 'd2'),
-      ],
-      hand: [
-        makeHandCard('token_bucket', 'h1'),
-        makeHandCard('browser_cache', 'h2'),
-        makeHandCard('memcached', 'h3'),
-        makeHandCard('dns_resolver', 'h4'),
-      ],
       boss: {
-        ...base.boss,
-        board: [makeEnemyUnit('e1', 3, 5, 1)], // shielded enemy to confirm piercing!
-      },
-    };
-
-    // 1st & 2nd cards do not trigger
-    state = playCard(state, 'h1');
-    expect(state.cardsPlayedThisTurn).toBe(1);
-    expect(state.eventDrivenTriggeredThisTurn).toBe(false);
-    state = playCard(state, 'h2');
-    expect(state.cardsPlayedThisTurn).toBe(2);
-    expect(state.eventDrivenTriggeredThisTurn).toBe(false);
-    const handBefore3rd = state.hand.length;
-
-    // 3rd card triggers EVENT_DRIVEN surge: +1 draw (net same hand size) & 2 piercing dmg (ignores shield!)
-    state = playCard(state, 'h3');
-    expect(state.cardsPlayedThisTurn).toBe(3);
-    expect(state.eventDrivenTriggeredThisTurn).toBe(true);
-    expect(state.activeArchetype).toBe('EVENT_DRIVEN');
-    expect(state.hand.length).toBe(handBefore3rd);
-    expect(state.boss.board[0]!.def).toBe(3); // 5 - 2 piercing
-    expect(state.boss.board[0]!.shield).toBe(1); // shield bypassed!
-    expect(state.battleLog.some((l) => l.resultText.includes('非同步削峰'))).toBe(true);
-
-    // 4th card in same turn MUST NOT re-trigger
-    const deckAfter3rd = state.deck.length;
-    state = playCard(state, 'h4');
-    expect(state.cardsPlayedThisTurn).toBe(4);
-    expect(state.deck.length).toBe(deckAfter3rd);
-    expect(state.boss.board[0]!.def).toBe(3);
-  });
-
-  it('RESILIENCE heals +2 SLA and buffs all living nodes +1 ATK on SLA damage, capped at 2 triggers per turn', () => {
-    const base = createInitialState(3, 3, true);
-    const resBoard = [
-      makePlayerUnit('cassandra', 'r1'),
-      makePlayerUnit('zookeeper', 'r2'),
-    ];
-    expect(isResilienceResonanceActive(resBoard)).toBe(true);
-
-    let state: GameState = {
-      ...base,
-      phase: 'ENEMY_ATTACK',
-      sla: 40,
-      maxSla: 50,
-      board: resBoard,
-      resilienceTriggersThisTurn: 0,
-      boss: {
-        ...base.boss,
+        ...st.boss,
         board: [
           makeEnemyUnit('e1', 5, 4),
           makeEnemyUnit('e2', 5, 4),
-          makeEnemyUnit('e3', 5, 4),
+          null,
+          null,
+          null,
         ],
       },
-      enemyAttackCursor: 0,
     };
+    st = advanceEnemyPhase(st);
+    expect(st.sla).toBe(47);
+    st = advanceEnemyPhase(st);
+    expect(st.sla).toBe(42);
+  });
 
-    // Hit 1: hits zookeeper (Taunt) -> wait, use non-Taunt RESILIENCE nodes so SLA takes direct damage!
-    state = {
-      ...state,
-      board: [
-        makePlayerUnit('cassandra', 'r1'),
-        makePlayerUnit('sharded_mysql', 'r2'),
+  it('ASYNC_PEAK reduces enemy AOE damage by 2 and draws +1 card on first Strategy played each turn', () => {
+    const deck = padTo20([...ARCHETYPE_MAP.ASYNC_PEAK.cards]);
+    let st: GameState = {
+      ...createInitialState(3, 2, true, deck),
+      mana: 10,
+      maxMana: 10,
+      deck: [makeHandCard('dns_resolver', 'd1'), makeHandCard('dns_resolver', 'd2')],
+      hand: [
+        makeHandCard('k8s_hpa', 's1'),
+        makeHandCard('k8s_hpa', 's2'),
       ],
+      board: [null, null, null, null, null],
     };
-    const atk1Start = state.board[0]!.atk;
+    expect(st.activeArchetypes).toEqual(['ASYNC_PEAK']);
 
-    // 1st SLA hit: -5 + 2 = -3 net (40 -> 37), ATK +1
-    state = advanceEnemyPhase(state);
-    expect(state.sla).toBe(37);
-    expect(state.board[0]!.atk).toBe(atk1Start + 1);
-    expect(state.resilienceTriggersThisTurn).toBe(1);
+    // First Strategy draws +1 card (hand size stays 2: -1 played +1 bonus draw)
+    st = playCard(st, 's1');
+    expect(st.asyncPeakSpellDrawUsedThisTurn).toBe(true);
+    expect(st.hand.length).toBe(2);
 
-    // 2nd SLA hit: -5 + 2 = -3 net (37 -> 34), ATK +1
-    state = advanceEnemyPhase(state);
-    expect(state.sla).toBe(34);
-    expect(state.board[0]!.atk).toBe(atk1Start + 2);
-    expect(state.resilienceTriggersThisTurn).toBe(2);
+    // Second Strategy same turn does NOT trigger extra draw
+    st = playCard(st, 's2');
+    expect(st.hand.length).toBe(1);
 
-    // 3rd SLA hit in same turn: capped! Full -5 (34 -> 29), ATK unchanged
-    state = advanceEnemyPhase(state);
-    expect(state.sla).toBe(29);
-    expect(state.board[0]!.atk).toBe(atk1Start + 2);
-    expect(state.resilienceTriggersThisTurn).toBe(2);
+    // Enemy AOE (value 4) reduced by 2 => 2 dmg!
+    const aoeCard = {
+      templateId: 'node_crash_rehash',
+      name: 'Node Rehashing',
+      kind: 'SPELL' as const,
+      faction: 'BOSS' as const,
+      cost: 3,
+      atk: 0,
+      def: 0,
+      shortHint: 'AOE 4',
+      spellEffect: { type: 'AOE_DAMAGE' as const, value: 4 },
+      instanceId: 'boss_aoe',
+    };
+    st = {
+      ...st,
+      phase: 'ENEMY_PLAY_REVEAL',
+      board: [
+        {
+          instanceId: 'p1',
+          templateId: 'stateless_web',
+          name: 'Stateless Web',
+          owner: 'PLAYER',
+          cost: 2,
+          atk: 2,
+          baseAtk: 2,
+          def: 6,
+          baseDef: 6,
+          maxDef: 6,
+          shortHint: '',
+          shield: 0,
+          maxShield: 0,
+          rebornUsed: false,
+          hotfixed: false,
+          canAttack: false,
+          attacksLeft: 0,
+          silencedTurns: 0,
+          hasAutoScaling: false,
+        },
+        null,
+        null,
+        null,
+        null,
+      ],
+      boss: {
+        ...st.boss,
+        mana: 10,
+        hand: [aoeCard],
+        revealedCard: aoeCard,
+      },
+    };
+    st = advanceEnemyPhase(st);
+    expect(st.board[0]?.def).toBe(4); // 6 - (4 - 2) = 4
+  });
 
-    // Verify battleLog captured RESILIENCE resonance
-    expect(state.battleLog.some((l) => l.resultText.includes('高可用多活'))).toBe(true);
+  it('CLOUD_NATIVE refunds +1 Budget on first cost>=4 node per turn and buffs all nodes +1/+1 on Scale Up', () => {
+    const deck = padTo20([...ARCHETYPE_MAP.CLOUD_NATIVE.cards]);
+    let st: GameState = {
+      ...createInitialState(3, 3, true, deck),
+      turn: 4,
+      hotfixPoints: 2,
+      scaleUpUsedThisTurn: false,
+      mana: 10,
+      maxMana: 10,
+      hand: [
+        makeHandCard('auto_scaling', 'h1'), // cost 5
+        makeHandCard('auto_scaling', 'h2'), // cost 5
+      ],
+      board: [null, null, null, null, null],
+    };
+    expect(st.activeArchetypes).toEqual(['CLOUD_NATIVE']);
 
-    // Also verify Debt triggers RESILIENCE cleanly via startEndTurn
-    let debtState: GameState = {
-      ...createInitialState(1, 9, true),
-      sla: 40,
+    // 1st cost>=4 node refunds +1 Budget (10 - 5 + 1 = 6)
+    st = playCard(st, 'h1', 0);
+    expect(st.mana).toBe(6);
+    expect(st.cloudNativeRefundUsedThisTurn).toBe(true);
+
+    // 2nd cost>=4 node same turn does NOT refund (6 - 5 = 1)
+    st = playCard(st, 'h2', 1);
+    expect(st.mana).toBe(1);
+
+    // Scale Up buffs target +2/+2 AND CLOUD_NATIVE adds +1/+1 to all living nodes (+3/+3 target, +1/+1 other)
+    const atk0Before = st.board[0]!.atk;
+    const def0Before = st.board[0]!.def;
+    const atk1Before = st.board[1]!.atk;
+    const def1Before = st.board[1]!.def;
+    st = applyHotfix(st, 'h1');
+    expect(st.board[0]!.atk).toBe(atk0Before + 3);
+    expect(st.board[0]!.def).toBe(def0Before + 3);
+    expect(st.board[1]!.atk).toBe(atk1Before + 1);
+    expect(st.board[1]!.def).toBe(def1Before + 1);
+  });
+
+  it('MULTI_DC_HA gives +1 Shield on deploy and triggers once-per-match +10 SLA / +3 Shield rescue below 15', () => {
+    const deck = padTo20([...ARCHETYPE_MAP.MULTI_DC_HA.cards]);
+    let st: GameState = {
+      ...createInitialState(3, 4, true, deck),
+      mana: 10,
+      maxMana: 10,
+      hand: [makeHandCard('stateless_web', 'p1')],
+      board: [null, null, null, null, null],
+    };
+    expect(st.activeArchetypes).toEqual(['MULTI_DC_HA']);
+
+    // Node deploys with +1 bonus shield even without Shield keyword
+    st = playCard(st, 'p1', 0);
+    expect(st.board[0]?.shield).toBe(1);
+
+    // Drop SLA from 16 to 11 via enemy attack -> rescue heals +10 (to 21, <=50) & adds +3 shield (1 -> 4)
+    st = {
+      ...st,
+      phase: 'ENEMY_ATTACK',
+      sla: 16,
       maxSla: 50,
-      board: [
-        makePlayerUnit('cassandra', 'r1'),
-        makePlayerUnit('sharded_mysql', 'r2'),
-        makePlayerUnit('read_replica', 'rd'),
-      ],
-      resilienceTriggersThisTurn: 0,
+      multiDcRescueUsed: false,
+      enemyAttackCursor: 0,
+      boss: {
+        ...st.boss,
+        board: [
+          makeEnemyUnit('e1', 5, 4),
+          makeEnemyUnit('e2', 5, 4),
+          null,
+          null,
+          null,
+        ],
+      },
     };
-    debtState = startEndTurn(debtState);
-    // Debt deals 3, RESILIENCE heals 2 => 39 net
-    expect(debtState.sla).toBe(39);
-    expect(debtState.resilienceTriggersThisTurn).toBe(1);
+    st = advanceEnemyPhase(st);
+    expect(st.sla).toBe(21);
+    expect(st.multiDcRescueUsed).toBe(true);
+    expect(st.board[0]?.shield).toBe(4);
+
+    // Second drop below 15 MUST NOT re-trigger rescue
+    st = { ...st, sla: 16, enemyAttackCursor: 1 };
+    st = advanceEnemyPhase(st);
+    expect(st.sla).toBe(11);
+  });
+
+  it('SHARDED_STORAGE grants +1 ATK to all player nodes and deals +2 piercing dmg vs shielded targets', () => {
+    const deck = padTo20([...ARCHETYPE_MAP.SHARDED_STORAGE.cards]);
+    let st: GameState = {
+      ...createInitialState(3, 5, true, deck),
+      mana: 10,
+      maxMana: 10,
+      hand: [makeHandCard('stateless_web', 'p1')], // base ATK 2 -> +1 => 3
+      board: [null, null, null, null, null],
+    };
+    expect(st.activeArchetypes).toEqual(['SHARDED_STORAGE']);
+
+    st = playCard(st, 'p1', 0);
+    expect(st.board[0]?.atk).toBe(3);
+
+    // Attack shielded enemy (def 5, shield 1): shield breaks AND +2 piercing dmg reduces def to 3!
+    st = {
+      ...st,
+      board: [{ ...st.board[0]!, canAttack: true, attacksLeft: 1 }, null, null, null, null],
+      boss: {
+        ...st.boss,
+        board: [makeEnemyUnit('e_sh', 1, 5, 1), null, null, null, null],
+      },
+    };
+    st = executeUnitAttack(st, 'p1', 'e_sh');
+    expect(st.boss.board[0]?.shield).toBe(0);
+    expect(st.boss.board[0]?.def).toBe(3);
   });
 });

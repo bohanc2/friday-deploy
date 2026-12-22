@@ -1,3 +1,4 @@
+import { evaluateDeckArchetypes } from '../data/archetypes';
 import { BOSS_CATALOG } from '../data/bosses';
 import {
   BOSS_CARD_CATALOG,
@@ -299,9 +300,18 @@ function cardToUnit(
   const eff = owner === 'PLAYER' ? state?.activeSpec?.effects : undefined;
   const enemyEff = owner === 'BOSS' ? state?.activeSpec?.effects : undefined;
 
+  const shardedAtkBonus =
+    owner === 'PLAYER' && state?.activeArchetypes?.includes('SHARDED_STORAGE')
+      ? 1
+      : 0;
+  const multiDcShieldBonus =
+    owner === 'PLAYER' && state?.activeArchetypes?.includes('MULTI_DC_HA')
+      ? 1
+      : 0;
   const atkDelta =
     (eff?.playerAtkDelta ?? 0) +
     (enemyEff?.enemyAtkDelta ?? 0) +
+    shardedAtkBonus +
     (owner === 'BOSS' && state?.slaPledgeBossBuffed ? 1 : 0);
   const seniorDbaBonus =
     owner === 'PLAYER' &&
@@ -318,8 +328,9 @@ function cardToUnit(
   const hasKeywordShield = card.keyword === 'Shield';
   const relicShield = owner === 'PLAYER' && state && hasRelic(state, 'cdn_edge_shield');
   const grantShield = Boolean(eff?.grantShieldOnDeploy) || Boolean(relicShield);
-  const maxShield =
+  const baseShield =
     hasKeywordShield || grantShield ? (eff?.doubleCacheShield ? 2 : 1) : 0;
+  const maxShield = baseShield + multiDcShieldBonus;
 
   return {
     instanceId: card.instanceId,
@@ -517,64 +528,45 @@ function applyHitCalc(
 /**
  * Removes all units marked `isDying: true` after their 280ms shatter/fade animation finishes.
  */
-export function isZeroDbResonanceActive(board: readonly BoardSlot[]): boolean {
-  const zeroUnits = liveUnits(board).filter(
-    (u) => PLAYER_CARD_CATALOG[u.templateId]?.archetype === 'ZERO_DB'
-  );
-  return zeroUnits.length >= 2 && zeroUnits.every((u) => u.shield > 0);
-}
-
-export function isResilienceResonanceActive(board: readonly BoardSlot[]): boolean {
-  return (
-    liveUnits(board).filter(
-      (u) => PLAYER_CARD_CATALOG[u.templateId]?.archetype === 'RESILIENCE'
-    ).length >= 2
-  );
-}
-
-export function computeActiveArchetype(
-  board: readonly BoardSlot[],
-  eventDrivenTriggeredThisTurn = false
-): DeckArchetype | null {
-  if (eventDrivenTriggeredThisTurn) return 'EVENT_DRIVEN';
-  if (isZeroDbResonanceActive(board)) return 'ZERO_DB';
-  if (isResilienceResonanceActive(board)) return 'RESILIENCE';
-  return null;
-}
-
-function applyResilienceOnSlaDamage(
-  prevSla: number,
-  nextSla: number,
+function applyMultiDcRescue(
+  sla: number,
   maxSla: number,
   board: BoardSlot[],
-  triggersUsed: number,
+  activeArchetypes: readonly DeckArchetype[],
+  alreadyUsed: boolean,
   events: CombatEvent[],
   phase: GameState['phase'],
   nextIdRef: { value: number }
-): { sla: number; board: BoardSlot[]; triggersUsed: number } {
+): { sla: number; board: BoardSlot[]; used: boolean } {
   if (
-    nextSla >= prevSla ||
-    nextSla <= 0 ||
-    triggersUsed >= 2 ||
-    !isResilienceResonanceActive(board)
+    alreadyUsed ||
+    sla <= 0 ||
+    sla >= GAME_CONFIG.CIRCUIT_BREAKER_THRESHOLD ||
+    !activeArchetypes.includes('MULTI_DC_HA')
   ) {
-    return { sla: nextSla, board, triggersUsed };
+    return { sla, board, used: alreadyUsed };
   }
-  const healedSla = Math.min(maxSla, nextSla + 2);
-  const buffedBoard: BoardSlot[] = normalizeBoard(board).map((u) =>
-    !u || u.isDying ? u : { ...u, atk: u.atk + 1 }
-  );
+  const healedSla = Math.min(maxSla, sla + 10);
+  const shieldedBoard: BoardSlot[] = normalizeBoard(board).map((u) => {
+    if (!u || u.isDying) return u;
+    const nextShield = u.shield + 3;
+    return {
+      ...u,
+      shield: nextShield,
+      maxShield: Math.max(u.maxShield, nextShield),
+    };
+  });
   events.push({
     id: `evt_${nextIdRef.value++}`,
     phase,
     type: 'ARCHETYPE_RESONANCE',
     targetId: 'PLAYER_SLA',
-    text: '共鳴! 高可用多活 +2 SLA / 全體+1攻',
+    text: '流派! 高可用多活 +10 SLA / 全場 +3 護盾',
   });
   return {
     sla: healedSla,
-    board: buffedBoard,
-    triggersUsed: triggersUsed + 1,
+    board: shieldedBoard,
+    used: true,
   };
 }
 
@@ -593,10 +585,6 @@ export function purgeDeadUnits(state: GameState): GameState {
   return {
     ...state,
     board: nextBoard,
-    activeArchetype: computeActiveArchetype(
-      nextBoard,
-      state.eventDrivenTriggeredThisTurn
-    ),
     boss: {
       ...state.boss,
       board: nextBossBoard,
@@ -758,6 +746,10 @@ export function createInitialState(
   const playerTplIds = isCustomValid
     ? customDeckIds!
     : (PLAYER_DECK_BY_STAGE[stage] ?? PLAYER_DECK_BY_STAGE[1]);
+  const initialActiveArchetypes = evaluateDeckArchetypes(
+    playerTplIds,
+    'CAMPAIGN'
+  ).activeIds;
   const rawPlayerDeck = playerTplIds.map((tplId) =>
     makeCardInstance(PLAYER_CARD_CATALOG, tplId, nextId++)
   );
@@ -834,12 +826,17 @@ export function createInitialState(
     pendingEnemyPlayCardId: null,
     pendingEvents: [],
     actionTags: [],
-    activeArchetype: null,
+    activeArchetypes: initialActiveArchetypes,
+    activeArchetype: initialActiveArchetypes[0] ?? null,
+    edgeCacheFirstShieldUsed: false,
+    asyncPeakSpellDrawUsedThisTurn: false,
+    cloudNativeRefundUsedThisTurn: false,
+    multiDcRescueUsed: false,
     cardsPlayedThisTurn: 0,
     zeroDbMitigatedThisTurn: false,
     eventDrivenTriggeredThisTurn: false,
     resilienceTriggersThisTurn: 0,
-    hasEventDrivenCard: rawPlayerDeck.some((c) => c.archetype === 'EVENT_DRIVEN'),
+    hasEventDrivenCard: false,
     matchStats: {
       maxPlayerBoardCount: 0,
       usedScaleUp: false,
@@ -953,6 +950,10 @@ export function playCard(
   const nextIdRef = { value: state.nextId };
   const events: CombatEvent[] = [];
   let chaosSpellBossDmg = 0;
+  let nextEdgeFirstShieldUsed = state.edgeCacheFirstShieldUsed;
+  let nextAsyncSpellDrawUsed = state.asyncPeakSpellDrawUsedThisTurn;
+  let nextCloudRefundUsed = state.cloudNativeRefundUsedThisTurn;
+  let cloudNativeRefundMana = 0;
 
   const mappedTag = TEMPLATE_ACTION_TAG[card.templateId];
   if (mappedTag) nextTags = addTag(nextTags, mappedTag);
@@ -963,6 +964,36 @@ export function playCard(
     if (!isValidEmptySlot(nextBoard, slot)) return state;
 
     const unit = cardToUnit(card, 'PLAYER', state);
+    if (
+      state.activeArchetypes.includes('EDGE_CACHE') &&
+      !nextEdgeFirstShieldUsed
+    ) {
+      unit.shield += 3;
+      unit.maxShield = Math.max(unit.maxShield, unit.shield);
+      nextEdgeFirstShieldUsed = true;
+      events.push({
+        id: `evt_${nextIdRef.value++}`,
+        phase: 'PLAYER_TURN',
+        type: 'ARCHETYPE_RESONANCE',
+        targetId: unit.instanceId,
+        text: '流派! 邊緣快取首部署 +3 護盾',
+      });
+    }
+    if (
+      state.activeArchetypes.includes('CLOUD_NATIVE') &&
+      !nextCloudRefundUsed &&
+      card.cost >= 4
+    ) {
+      cloudNativeRefundMana = 1;
+      nextCloudRefundUsed = true;
+      events.push({
+        id: `evt_${nextIdRef.value++}`,
+        phase: 'PLAYER_TURN',
+        type: 'ARCHETYPE_RESONANCE',
+        targetId: unit.instanceId,
+        text: '流派! 雲原生高費返還 +1 Budget',
+      });
+    }
     nextBoard[slot] = unit;
     events.push({
       id: `evt_${nextIdRef.value++}`,
@@ -1130,6 +1161,20 @@ export function playCard(
         nextFatigueCount = fat.fatigueCount;
       }
     };
+
+    if (
+      state.activeArchetypes.includes('ASYNC_PEAK') &&
+      !nextAsyncSpellDrawUsed
+    ) {
+      nextAsyncSpellDrawUsed = true;
+      doDraw(1);
+      events.push({
+        id: `evt_${nextIdRef.value++}`,
+        phase: 'PLAYER_TURN',
+        type: 'ARCHETYPE_RESONANCE',
+        text: '流派! 非同步削峰策略抽 1 牌',
+      });
+    }
 
     if (eff.type === 'SCALE_OUT_BUFF') {
       const buff = eff.value;
@@ -1503,89 +1548,21 @@ export function playCard(
     }
   }
 
-  // EVENT_DRIVEN Archetype Resonance: 3rd card played in a single turn
-  // (when deck or board contains at least one EVENT_DRIVEN card) => draw 1 + 2 piercing dmg!
   const nextCardsPlayed = state.cardsPlayedThisTurn + 1;
-  const hasEventDrivenNow =
-    state.hasEventDrivenCard ||
-    card.archetype === 'EVENT_DRIVEN' ||
-    nextBoard.some(
-      (u) => u && !u.isDying && PLAYER_CARD_CATALOG[u.templateId]?.archetype === 'EVENT_DRIVEN'
-    );
-  let nextEventDrivenTriggered = state.eventDrivenTriggeredThisTurn;
-  let nextBossHpAfterPlay = Math.max(0, state.boss.hp - chaosSpellBossDmg);
-  if (
-    nextCardsPlayed >= 3 &&
-    !nextEventDrivenTriggered &&
-    hasEventDrivenNow
-  ) {
-    nextEventDrivenTriggered = true;
-    const bonusDraw = drawCards(nextDeck, finalHand, 1);
-    nextDeck = bonusDraw.deck;
-    finalHand = bonusDraw.hand;
+  const nextBossHpAfterPlay = Math.max(0, state.boss.hp - chaosSpellBossDmg);
 
-    const liveEnemies = nextBossBoard
-      .map((u, i) => (u && !u.isDying ? { u, i } : null))
-      .filter((x): x is { u: BoardUnit; i: number } => x !== null);
-    if (liveEnemies.length > 0) {
-      const pick =
-        liveEnemies[
-          (nextIdRef.value + state.turn + nextCardsPlayed) % liveEnemies.length
-        ];
-      const tgt = pick.u;
-      const newDef = Math.max(0, tgt.def - 2);
-      const canReborn = tgt.keyword === 'Reborn' && !tgt.rebornUsed;
-      const pierceCalc = {
-        damageTaken: 2,
-        afterDef: newDef,
-        dies: newDef <= 0 && !canReborn,
-        reborns: newDef <= 0 && canReborn,
-        shieldBreaks: false,
-        blocked: false,
-      };
-      const applied = applyHitCalc(
-        tgt,
-        pierceCalc,
-        events,
-        nextTags,
-        'PLAYER_TURN',
-        nextIdRef
-      );
-      nextBossBoard[pick.i] = applied.unit;
-      nextTags = applied.tags;
-      events.push({
-        id: `evt_${nextIdRef.value++}`,
-        phase: 'PLAYER_TURN',
-        type: 'ARCHETYPE_RESONANCE',
-        targetId: tgt.instanceId,
-        value: 2,
-        text: `共鳴! 非同步削峰 抽1牌 + ${tgt.name} 2穿透`,
-      });
-    } else {
-      nextBossHpAfterPlay = Math.max(0, nextBossHpAfterPlay - 2);
-      events.push({
-        id: `evt_${nextIdRef.value++}`,
-        phase: 'PLAYER_TURN',
-        type: 'BOSS_DAMAGE',
-        targetId: 'BOSS',
-        value: 2,
-        text: '-2 削峰穿透',
-      });
-      events.push({
-        id: `evt_${nextIdRef.value++}`,
-        phase: 'PLAYER_TURN',
-        type: 'ARCHETYPE_RESONANCE',
-        targetId: 'BOSS',
-        value: 2,
-        text: '共鳴! 非同步削峰 抽1牌 + Boss 2穿透',
-      });
-    }
-  }
-
-  const nextActiveArchetype = computeActiveArchetype(
+  const multiDcAfterPlay = applyMultiDcRescue(
+    nextSla,
+    state.maxSla,
     nextBoard,
-    nextEventDrivenTriggered
+    state.activeArchetypes,
+    state.multiDcRescueUsed,
+    events,
+    'PLAYER_TURN',
+    nextIdRef
   );
+  nextSla = multiDcAfterPlay.sla;
+  nextBoard = multiDcAfterPlay.board;
 
   const cbAfterPlay = checkCircuitBreaker(
     {
@@ -1620,23 +1597,25 @@ export function playCard(
 
   const bossDmgThisPlay = Math.max(0, state.boss.hp - nextBossHpAfterPlay);
   const nextTotalArchDmg = (state.totalArchitectSlaDamage ?? 0) + bossDmgThisPlay;
+  const nextPlayerMana = Math.max(0, state.mana - paidCost + cloudNativeRefundMana);
 
   if (nextBossHpAfterPlay <= 0) {
     return {
       ...state,
       sla: cbAfterPlay.sla,
       fatigueCount: cbAfterPlay.fatigueCount,
-      mana: state.mana - paidCost,
+      mana: nextPlayerMana,
       deck: cbAfterPlay.deck,
       hand: cbAfterPlay.hand,
       board: nextBoard,
       boss: { ...state.boss, hp: 0, board: nextBossBoard },
       triggeredSynergies: nextTriggered,
       activeStrategies: nextActiveStrategies,
-      activeArchetype: nextActiveArchetype,
+      edgeCacheFirstShieldUsed: nextEdgeFirstShieldUsed,
+      asyncPeakSpellDrawUsedThisTurn: nextAsyncSpellDrawUsed,
+      cloudNativeRefundUsedThisTurn: nextCloudRefundUsed,
+      multiDcRescueUsed: multiDcAfterPlay.used,
       cardsPlayedThisTurn: nextCardsPlayed,
-      eventDrivenTriggeredThisTurn: nextEventDrivenTriggered,
-      hasEventDrivenCard: hasEventDrivenNow,
       totalArchitectSlaDamage: nextTotalArchDmg,
       phase: 'GAME_OVER',
       screen: 'GAME_OVER',
@@ -1659,17 +1638,18 @@ export function playCard(
       ...state,
       sla: 0,
       fatigueCount: cbAfterPlay.fatigueCount,
-      mana: state.mana - paidCost,
+      mana: nextPlayerMana,
       deck: cbAfterPlay.deck,
       hand: cbAfterPlay.hand,
       board: nextBoard,
       boss: { ...state.boss, hp: nextBossHpAfterPlay, board: nextBossBoard },
       triggeredSynergies: nextTriggered,
       activeStrategies: nextActiveStrategies,
-      activeArchetype: nextActiveArchetype,
+      edgeCacheFirstShieldUsed: nextEdgeFirstShieldUsed,
+      asyncPeakSpellDrawUsedThisTurn: nextAsyncSpellDrawUsed,
+      cloudNativeRefundUsedThisTurn: nextCloudRefundUsed,
+      multiDcRescueUsed: multiDcAfterPlay.used,
       cardsPlayedThisTurn: nextCardsPlayed,
-      eventDrivenTriggeredThisTurn: nextEventDrivenTriggered,
-      hasEventDrivenCard: hasEventDrivenNow,
       totalArchitectSlaDamage: nextTotalArchDmg,
       chaosDefeatReason:
         state.mode === 'CHAOS_REVERSAL' ? 'PRESSURE_DEPLETED' : null,
@@ -1691,17 +1671,18 @@ export function playCard(
     fatigueCount: cbAfterPlay.fatigueCount,
     circuitBreakerTriggered: cbAfterPlay.circuitBreakerTriggered,
     pendingBonusMana: cbAfterPlay.pendingBonusMana,
-    mana: state.mana - paidCost,
+    mana: nextPlayerMana,
     deck: cbAfterPlay.deck,
     hand: cbAfterPlay.hand,
     board: nextBoard,
     boss: { ...state.boss, hp: nextBossHpAfterPlay, board: nextBossBoard },
     triggeredSynergies: nextTriggered,
     activeStrategies: nextActiveStrategies,
-    activeArchetype: nextActiveArchetype,
+    edgeCacheFirstShieldUsed: nextEdgeFirstShieldUsed,
+    asyncPeakSpellDrawUsedThisTurn: nextAsyncSpellDrawUsed,
+    cloudNativeRefundUsedThisTurn: nextCloudRefundUsed,
+    multiDcRescueUsed: multiDcAfterPlay.used,
     cardsPlayedThisTurn: nextCardsPlayed,
-    eventDrivenTriggeredThisTurn: nextEventDrivenTriggered,
-    hasEventDrivenCard: hasEventDrivenNow,
     totalArchitectSlaDamage: nextTotalArchDmg,
     selectedHandCardId: null,
     selectedAttackerId: null,
@@ -1804,7 +1785,7 @@ export function applyHotfix(state: GameState, unitInstanceId: string): GameState
   const events: CombatEvent[] = [];
   const defaultShieldMax = state.activeSpec?.effects.doubleCacheShield ? 2 : 1;
 
-  const nextBoard: BoardSlot[] = normalizeBoard(state.board).map((u) => {
+  let nextBoard: BoardSlot[] = normalizeBoard(state.board).map((u) => {
     if (!u || u.instanceId !== unitInstanceId) return u;
     const newMaxShield = Math.max(u.maxShield, defaultShieldMax);
     events.push({
@@ -1824,6 +1805,25 @@ export function applyHotfix(state: GameState, unitInstanceId: string): GameState
       hotfixed: true,
     };
   });
+
+  if (state.activeArchetypes.includes('CLOUD_NATIVE')) {
+    nextBoard = nextBoard.map((u) =>
+      !u || u.isDying
+        ? u
+        : {
+            ...u,
+            atk: u.atk + 1,
+            def: u.def + 1,
+            maxDef: u.maxDef + 1,
+          }
+    );
+    events.push({
+      id: `evt_${nextIdRef.value++}`,
+      phase: 'PLAYER_TURN',
+      type: 'ARCHETYPE_RESONANCE',
+      text: '流派! 雲原生擴縮全體 +1/+1',
+    });
+  }
 
   const scaledUnit = findUnitById(nextBoard, unitInstanceId);
   const nextBattleLog = appendLog(
@@ -2144,6 +2144,39 @@ export function executeUnitAttack(
   );
   nextTags = defApplied.tags;
 
+  // SHARDED_STORAGE passive: attacking a shielded target deals +2 piercing damage to DEF!
+  let finalDefUnit = defApplied.unit;
+  if (
+    defender.shield > 0 &&
+    state.activeArchetypes.includes('SHARDED_STORAGE') &&
+    !finalDefUnit.isDying
+  ) {
+    const piercedDef = finalDefUnit.def - 2;
+    if (piercedDef <= 0) {
+      if (finalDefUnit.keyword === 'Reborn' && !finalDefUnit.rebornUsed) {
+        finalDefUnit = { ...finalDefUnit, def: 1, rebornUsed: true };
+      } else {
+        finalDefUnit = {
+          ...finalDefUnit,
+          def: 0,
+          isDying: true,
+          canAttack: false,
+          attacksLeft: 0,
+        };
+      }
+    } else {
+      finalDefUnit = { ...finalDefUnit, def: piercedDef };
+    }
+    events.push({
+      id: `evt_${nextIdRef.value++}`,
+      phase: 'PLAYER_TURN',
+      type: 'ARCHETYPE_RESONANCE',
+      targetId: defender.instanceId,
+      value: 2,
+      text: '流派! 分片儲存 +2 穿透傷害',
+    });
+  }
+
   const atkApplied = applyHitCalc(
     { ...attacker, canAttack: false, attacksLeft: 0 },
     atkCalc,
@@ -2173,13 +2206,13 @@ export function executeUnitAttack(
   }
 
   // Keep dying units on board until purgeDeadUnits() runs after 280ms shatter animation!
-  nextBossBoard[defenderIdx] = defApplied.unit;
+  nextBossBoard[defenderIdx] = finalDefUnit;
   nextBoard[attackerIdx] = atkApplied.unit;
 
   const killedCelebrityWithHybrid =
     state.stage === 11 &&
     defender.templateId === 'celebrity_hotkey' &&
-    Boolean(defApplied.unit.isDying) &&
+    Boolean(finalDefUnit.isDying) &&
     hasActiveComponent(nextBoard, state.activeStrategies, 'fanout_write') &&
     hasActiveComponent(nextBoard, state.activeStrategies, 'fanout_read');
 
@@ -2204,10 +2237,6 @@ export function executeUnitAttack(
     deck: nextDeck,
     hand: nextHand,
     board: nextBoard,
-    activeArchetype: computeActiveArchetype(
-      nextBoard,
-      state.eventDrivenTriggeredThisTurn
-    ),
     boss: { ...state.boss, board: nextBossBoard },
     matchStats: killedCelebrityWithHybrid
       ? { ...state.matchStats, defeatedCelebrityWithHybrid: true }
@@ -2650,12 +2679,12 @@ export function startEndTurn(state: GameState): GameState {
 
   const prevSlaBeforeDebt = nextSla;
   nextSla = Math.max(0, nextSla - debtDamage);
-  const debtRes = applyResilienceOnSlaDamage(
-    prevSlaBeforeDebt,
+  const debtRes = applyMultiDcRescue(
     nextSla,
     clean.maxSla,
     nextBoard,
-    clean.resilienceTriggersThisTurn,
+    clean.activeArchetypes,
+    clean.multiDcRescueUsed,
     events,
     'PLAYER_TURN',
     nextIdRef
@@ -2732,8 +2761,7 @@ export function startEndTurn(state: GameState): GameState {
     slaDamagedThisTurn: debtBreach.slaDamagedThisTurn,
     slaCleanTurnsStreak: debtBreach.slaCleanTurnsStreak,
     slaPenaltyPending: debtBreach.slaPenaltyPending,
-    resilienceTriggersThisTurn: debtRes.triggersUsed,
-    activeArchetype: computeActiveArchetype(nextBoard, clean.eventDrivenTriggeredThisTurn),
+    multiDcRescueUsed: debtRes.used,
     pendingBonusMana: cb.pendingBonusMana,
     unspentManaLastTurn: unspentMana,
     selectedHandCardId: null,
@@ -3075,6 +3103,15 @@ export function advanceEnemyPhase(state: GameState): GameState {
             hasActiveComponent(nextPlayerBoard, state.activeStrategies, 'consistent_hashing') &&
             hasActiveComponent(nextPlayerBoard, state.activeStrategies, 'virtual_nodes');
           let dmg = Math.max(1, eff.value - (state.activeSpec?.effects.aoeDamageReduce ?? 0));
+          if (state.activeArchetypes.includes('ASYNC_PEAK')) {
+            dmg = Math.max(0, dmg - 2);
+            events.push({
+              id: `evt_${nextIdRef.value++}`,
+              phase: 'ENEMY_PLAY_RESOLVE',
+              type: 'ARCHETYPE_RESONANCE',
+              text: '流派! 非同步削峰 AOE -2',
+            });
+          }
           // Combo 5: Consistent Hashing + Quorum halves Node Rehashing damage
           if (
             eff.type === 'REHASH_SHUFFLE' &&
@@ -3196,9 +3233,20 @@ export function advanceEnemyPhase(state: GameState): GameState {
     }
 
     const prevSlaBeforePlay = state.sla;
+    const playRes = applyMultiDcRescue(
+      nextSla,
+      state.maxSla,
+      nextPlayerBoard,
+      state.activeArchetypes,
+      state.multiDcRescueUsed,
+      events,
+      'ENEMY_PLAY_RESOLVE',
+      nextIdRef
+    );
+    nextPlayerBoard = playRes.board;
     const cb = checkCircuitBreaker(
       {
-        sla: nextSla,
+        sla: playRes.sla,
         circuitBreakerTriggered: state.circuitBreakerTriggered,
         slaPledgeSigned: state.slaPledgeSigned,
         deck: state.deck,
@@ -3219,17 +3267,6 @@ export function advanceEnemyPhase(state: GameState): GameState {
       'ENEMY_PLAY_RESOLVE',
       nextIdRef
     );
-    const playRes = applyResilienceOnSlaDamage(
-      prevSlaBeforePlay,
-      cb.sla,
-      state.maxSla,
-      nextPlayerBoard,
-      state.resilienceTriggersThisTurn,
-      events,
-      'ENEMY_PLAY_RESOLVE',
-      nextIdRef
-    );
-    nextPlayerBoard = playRes.board;
 
     const bossPlayLogBase = appendLog(
       state.battleLog,
@@ -3287,8 +3324,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
       slaDamagedThisTurn: playBreach.slaDamagedThisTurn,
       slaCleanTurnsStreak: playBreach.slaCleanTurnsStreak,
       slaPenaltyPending: playBreach.slaPenaltyPending,
-      resilienceTriggersThisTurn: playRes.triggersUsed,
-      activeArchetype: computeActiveArchetype(nextPlayerBoard, state.eventDrivenTriggeredThisTurn),
+      multiDcRescueUsed: playRes.used,
       pendingBonusMana: cb.pendingBonusMana,
       board: nextPlayerBoard,
       boss: {
@@ -3398,14 +3434,14 @@ export function advanceEnemyPhase(state: GameState): GameState {
         ? ` (架構鏈 ×${enemyChainInfo.multiplier.toFixed(1)})`
         : '';
     let nextZeroDbMitigated = state.zeroDbMitigatedThisTurn;
-    if (!nextZeroDbMitigated && isZeroDbResonanceActive(nextPlayerBoard)) {
+    if (!nextZeroDbMitigated && state.activeArchetypes.includes('EDGE_CACHE')) {
       incomingAtk = Math.max(0, incomingAtk - 2);
       nextZeroDbMitigated = true;
       events.push({
         id: `evt_${nextIdRef.value++}`,
         phase: 'ENEMY_ATTACK',
         type: 'ARCHETYPE_RESONANCE',
-        text: '共鳴! 邊緣快取首攻 -2',
+        text: '流派! 邊緣快取首攻 -2',
       });
     }
     // Combo 2: Bloom Filter + Redis halves crawler damage
@@ -3579,9 +3615,20 @@ export function advanceEnemyPhase(state: GameState): GameState {
     }
 
     const prevSlaBeforeAtk = state.sla;
+    const atkRes = applyMultiDcRescue(
+      nextSla,
+      state.maxSla,
+      nextPlayerBoard,
+      state.activeArchetypes,
+      state.multiDcRescueUsed,
+      events,
+      'ENEMY_ATTACK',
+      nextIdRef
+    );
+    nextPlayerBoard = atkRes.board;
     const cb = checkCircuitBreaker(
       {
-        sla: nextSla,
+        sla: atkRes.sla,
         circuitBreakerTriggered: state.circuitBreakerTriggered,
         slaPledgeSigned: state.slaPledgeSigned,
         deck: nextDeck,
@@ -3602,17 +3649,6 @@ export function advanceEnemyPhase(state: GameState): GameState {
       'ENEMY_ATTACK',
       nextIdRef
     );
-    const atkRes = applyResilienceOnSlaDamage(
-      prevSlaBeforeAtk,
-      cb.sla,
-      state.maxSla,
-      nextPlayerBoard,
-      state.resilienceTriggersThisTurn,
-      events,
-      'ENEMY_ATTACK',
-      nextIdRef
-    );
-    nextPlayerBoard = atkRes.board;
 
     const bossAtkLogBase = appendLog(
       state.battleLog,
@@ -3661,8 +3697,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
       slaCleanTurnsStreak: atkBreach.slaCleanTurnsStreak,
       slaPenaltyPending: atkBreach.slaPenaltyPending,
       zeroDbMitigatedThisTurn: nextZeroDbMitigated,
-      resilienceTriggersThisTurn: atkRes.triggersUsed,
-      activeArchetype: computeActiveArchetype(nextPlayerBoard, state.eventDrivenTriggeredThisTurn),
+      multiDcRescueUsed: atkRes.used,
       pendingBonusMana: cb.pendingBonusMana,
       board: nextPlayerBoard,
       boss: { ...state.boss, board: nextBossBoard },
@@ -3715,12 +3750,12 @@ export function advanceEnemyPhase(state: GameState): GameState {
       'NEXT_TURN',
       nextIdRef
     );
-    const fatRes = applyResilienceOnSlaDamage(
-      state.sla,
+    const fatRes = applyMultiDcRescue(
       fat.hp,
       state.maxSla,
       state.board,
-      0,
+      state.activeArchetypes,
+      state.multiDcRescueUsed,
       events,
       'NEXT_TURN',
       nextIdRef
@@ -3866,11 +3901,13 @@ export function advanceEnemyPhase(state: GameState): GameState {
       deck: cb.deck,
       hand: cb.hand,
       board: refreshUnits(fatRes.board, true),
-      activeArchetype: computeActiveArchetype(fatRes.board, false),
       cardsPlayedThisTurn: 0,
       zeroDbMitigatedThisTurn: false,
+      asyncPeakSpellDrawUsedThisTurn: false,
+      cloudNativeRefundUsedThisTurn: false,
+      multiDcRescueUsed: fatRes.used,
       eventDrivenTriggeredThisTurn: false,
-      resilienceTriggersThisTurn: fatRes.triggersUsed,
+      resilienceTriggersThisTurn: 0,
       boss: {
         ...state.boss,
         board: refreshUnits(state.boss.board, false),
@@ -4215,6 +4252,12 @@ export function createChaosReversalState(
     deck: pDraw.deck,
     hand: pDraw.hand,
     board: createEmptyBoard(),
+    activeArchetypes: [],
+    activeArchetype: null,
+    edgeCacheFirstShieldUsed: false,
+    asyncPeakSpellDrawUsedThisTurn: false,
+    cloudNativeRefundUsedThisTurn: false,
+    multiDcRescueUsed: false,
     hasEventDrivenCard: false,
     boss: {
       ...base.boss,
