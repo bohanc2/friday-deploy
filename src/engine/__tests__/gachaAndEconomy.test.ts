@@ -14,6 +14,7 @@ import {
   disenchantCard,
   getDefaultCollection,
   getOwnedCount,
+  loadCollection,
   previewExcessDisenchant,
 } from '../../utils/collection';
 import {
@@ -22,12 +23,18 @@ import {
   loadProgress,
   recordBattleOutcome,
 } from '../../utils/progress';
+import { resetAllGameProgress } from '../../utils/settings';
 import {
   claimTutorialReward,
   loadTutorialCompleted,
   loadTutorialRewardClaimed,
 } from '../../utils/tutorial';
-import { performGachaPull, rollIndependentRarity } from '../gacha';
+import {
+  computeHighestRarity,
+  isGachaPullLocked,
+  performGachaPull,
+  rollIndependentRarity,
+} from '../gacha';
 
 function installMockStorage() {
   const store = new Map<string, string>();
@@ -243,5 +250,55 @@ describe('Pyramid Card Rarity, Gacha, Project Bonus, Code Shards & Tutorial Rewa
     const second = claimTutorialReward();
     expect(second.claimedNow).toBe(false);
     expect(second.bonusAwarded).toBe(0);
+  });
+
+  it('computes highest rarity across all combinations accurately', () => {
+    expect(computeHighestRarity([])).toBe('BASIC');
+    expect(computeHighestRarity(['BASIC', 'BASIC'])).toBe('BASIC');
+    expect(computeHighestRarity(['BASIC', 'PLUS', 'BASIC'])).toBe('PLUS');
+    expect(computeHighestRarity(['PLUS', 'PRIME', 'BASIC'])).toBe('PRIME');
+    expect(computeHighestRarity(['BASIC', 'APEX', 'PRIME'])).toBe('APEX');
+  });
+
+  it('locks gacha pull buttons during downloading or while any card remains unflipped', () => {
+    expect(isGachaPullLocked(false, false, [])).toBe(false);
+    expect(isGachaPullLocked(false, true, [])).toBe(true);
+    expect(isGachaPullLocked(true, true, [true, true])).toBe(true);
+    expect(isGachaPullLocked(true, false, [false, false])).toBe(true);
+    expect(isGachaPullLocked(true, false, [true, false, true])).toBe(true);
+    expect(isGachaPullLocked(true, false, [true, true, true])).toBe(false);
+  });
+
+  it('logs complete untruncated gacha history across single and 10-pulls and clears on reset', () => {
+    let col = getDefaultCollection();
+    expect(col.gachaHistory).toEqual([]);
+
+    // 1 single pull
+    const s1 = performGachaPull(col, 1, () => 0.99);
+    col = s1.collection;
+    expect(col.gachaHistory.length).toBe(1);
+    expect(col.gachaHistory[0].pullNumber).toBe(1);
+    expect(col.gachaHistory[0].pullType).toBe('SINGLE');
+
+    // 12 ten-pulls => 121 total untruncated history entries (> 100)
+    for (let i = 0; i < 12; i++) {
+      const batch = performGachaPull(col, 10, () => 0.5);
+      col = batch.collection;
+    }
+    expect(col.gachaHistory.length).toBe(121);
+    expect(col.gachaHistory[0].pullNumber).toBe(1);
+    expect(col.gachaHistory[1].pullType).toBe('TEN');
+    expect(col.gachaHistory[120].pullNumber).toBe(121);
+
+    // Reload from storage verifies zero truncation
+    const reloaded = loadCollection();
+    expect(reloaded.gachaHistory.length).toBe(121);
+    expect(reloaded.gachaHistory[120].pullNumber).toBe(121);
+
+    // Reset clears history cleanly
+    resetAllGameProgress();
+    const afterReset = loadCollection();
+    expect(afterReset.gachaHistory).toEqual([]);
+    expect(afterReset.pityCount).toBe(0);
   });
 });
