@@ -1,4 +1,7 @@
+import { GAME_CONFIG } from '../types/game';
+
 const TUTORIAL_KEY = 'friday_deploy_tutorial_completed_v1';
+const TUTORIAL_REWARD_KEY = 'friday_deploy_tutorial_reward_claimed_v1';
 
 export interface OnboardingStepDef {
   id: string;
@@ -64,6 +67,38 @@ export function setTutorialCompleted(completed: boolean): void {
   } catch {
     // ignore storage errors
   }
+}
+
+export function loadTutorialRewardClaimed(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(TUTORIAL_REWARD_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setTutorialRewardClaimed(claimed: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (claimed) window.localStorage.setItem(TUTORIAL_REWARD_KEY, '1');
+    else window.localStorage.removeItem(TUTORIAL_REWARD_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/**
+ * Marks the tutorial completed and awards the one-time $1,000 Project Bonus reward.
+ * Subsequent calls NEVER grant duplicate bonus currency.
+ */
+export function claimTutorialReward(): { claimedNow: boolean; bonusAwarded: number } {
+  setTutorialCompleted(true);
+  if (loadTutorialRewardClaimed()) {
+    return { claimedNow: false, bonusAwarded: 0 };
+  }
+  setTutorialRewardClaimed(true);
+  return { claimedNow: true, bonusAwarded: GAME_CONFIG.TUTORIAL_REWARD_BONUS };
 }
 
 /**

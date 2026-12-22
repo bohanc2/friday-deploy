@@ -61,8 +61,12 @@ export function markStage2ChainHintSeen(): void {
 export interface CampaignProgress {
   unlockedStage: StageNumber;
   clearedStages: StageNumber[];
-  /** Cumulative trophy adjustment from 99.999% SLA bonuses (+30), first S-grade (+15), and losses (-60) */
+  /** Legacy trophy adjustment kept for backwards compatibility */
   trophyDelta?: number;
+  /** Spendable Project Bonus currency ($) used for gacha pulls & arena themes */
+  bonusBalance?: number;
+  /** True once legacy trophies have been migrated to Project Bonus ($) */
+  bonusMigrated?: boolean;
   /** Stages conquered while 99.999% SLA pledge was active */
   fiveNinesStages?: StageNumber[];
   /** Highest architecture grade achieved per stage */
@@ -74,9 +78,44 @@ export function getDefaultProgress(): CampaignProgress {
     unlockedStage: 1,
     clearedStages: [],
     trophyDelta: 0,
+    bonusBalance: 0,
+    bonusMigrated: true,
     fiveNinesStages: [],
     bestGrades: {},
   };
+}
+
+export function getBonusBalance(progress: CampaignProgress): number {
+  return Math.max(0, Math.floor(progress.bonusBalance ?? 0));
+}
+
+export function addBonus(current: CampaignProgress, amount: number): CampaignProgress {
+  const delta = Math.max(0, Math.floor(amount));
+  const updated: CampaignProgress = {
+    ...current,
+    bonusBalance: getBonusBalance(current) + delta,
+    bonusMigrated: true,
+  };
+  saveProgress(updated);
+  return updated;
+}
+
+export function spendBonus(
+  current: CampaignProgress,
+  amount: number
+): { progress: CampaignProgress; ok: boolean } {
+  const cost = Math.max(0, Math.floor(amount));
+  const balance = getBonusBalance(current);
+  if (balance < cost) {
+    return { progress: current, ok: false };
+  }
+  const updated: CampaignProgress = {
+    ...current,
+    bonusBalance: balance - cost,
+    bonusMigrated: true,
+  };
+  saveProgress(updated);
+  return { progress: updated, ok: true };
 }
 
 export function loadProgress(): CampaignProgress {
@@ -113,6 +152,13 @@ export function loadProgress(): CampaignProgress {
       typeof parsed.trophyDelta === 'number' && Number.isFinite(parsed.trophyDelta)
         ? parsed.trophyDelta
         : 0;
+    const legacyTrophies = Math.max(0, cleared.length * 30 + trophyDelta);
+    const hasBonus =
+      parsed.bonusMigrated === true ||
+      (typeof parsed.bonusBalance === 'number' && Number.isFinite(parsed.bonusBalance));
+    const bonusBalance = hasBonus
+      ? Math.max(0, Math.floor(Number(parsed.bonusBalance) || 0))
+      : legacyTrophies * GAME_CONFIG.OLD_TROPHY_TO_BONUS_RATE;
     const bestGrades: Partial<Record<StageNumber, ArchitectureGrade>> = {};
     if (parsed.bestGrades && typeof parsed.bestGrades === 'object') {
       for (const [k, v] of Object.entries(parsed.bestGrades)) {
@@ -122,13 +168,19 @@ export function loadProgress(): CampaignProgress {
         }
       }
     }
-    return {
+    const loaded: CampaignProgress = {
       unlockedStage: unlocked,
       clearedStages: cleared,
       trophyDelta,
+      bonusBalance,
+      bonusMigrated: true,
       fiveNinesStages: fiveNines,
       bestGrades,
     };
+    if (!hasBonus && legacyTrophies > 0) {
+      saveProgress(loaded);
+    }
+    return loaded;
   } catch {
     return getDefaultProgress();
   }
@@ -173,16 +225,18 @@ export function markStageCleared(
 export interface BattleOutcomeDelta {
   progress: CampaignProgress;
   trophyChange: number;
+  bonusChange: number;
+  overtimePay: boolean;
   earnedFiveNinesBadge: boolean;
   earnedSGradeBonus: boolean;
 }
 
 /**
- * Records win/loss trophies including 99.999% SLA pledge & first S-grade bonus:
- * - Normal first clear: +30 trophies.
- * - First clear of a stage with SLA signed (even if previously cleared normally): +30 extra & badge.
- * - First S grade on a stage: +15 extra trophies (no duplicate on replay).
- * - Loss with SLA signed: -60 trophies (clamped so total trophies >= 0).
+ * Records win/loss Project Bonus ($) & legacy trophies:
+ * - First clear: +$1,000 | Repeat clear: +$300 (doubled if 99.999% SLA signed!)
+ * - First S-grade on a stage: +$500 flat bonus (not doubled)
+ * - Defeat without SLA pledge: +$150 Overtime Pay
+ * - Defeat WITH SLA pledge: $0 Overtime Pay (cancelled) + P0 Resignation modal
  */
 export function recordBattleOutcome(
   current: CampaignProgress,
@@ -192,6 +246,7 @@ export function recordBattleOutcome(
   grade?: ArchitectureGrade
 ): BattleOutcomeDelta {
   const prevTrophies = getTrophyCount(current);
+  const prevBonus = getBonusBalance(current);
   const prevFiveNines = current.fiveNinesStages ?? [];
   const prevGrades = current.bestGrades ?? {};
   const prevDelta = current.trophyDelta ?? 0;
@@ -224,10 +279,19 @@ export function recordBattleOutcome(
     if (isFirstFiveNines) nextDelta += GAME_CONFIG.SLA_SNAP_WIN_BONUS;
     if (earnedSGradeBonus) nextDelta += GAME_CONFIG.S_GRADE_TROPHY_BONUS;
 
+    const baseStageBonus = isFirstNormalClear
+      ? GAME_CONFIG.BONUS_FIRST_CLEAR
+      : GAME_CONFIG.BONUS_REPEAT_CLEAR;
+    const multipliedStageBonus = slaPledgeSigned ? baseStageBonus * 2 : baseStageBonus;
+    const sBonus = earnedSGradeBonus ? GAME_CONFIG.BONUS_FIRST_S_GRADE : 0;
+    const bonusChange = multipliedStageBonus + sBonus;
+
     const updated: CampaignProgress = {
       unlockedStage: nextUnlocked,
       clearedStages: nextCleared,
       trophyDelta: nextDelta,
+      bonusBalance: prevBonus + bonusChange,
+      bonusMigrated: true,
       fiveNinesStages: nextFiveNines,
       bestGrades: nextGrades,
     };
@@ -235,6 +299,8 @@ export function recordBattleOutcome(
     return {
       progress: updated,
       trophyChange: getTrophyCount(updated) - prevTrophies,
+      bonusChange,
+      overtimePay: false,
       earnedFiveNinesBadge: isFirstFiveNines,
       earnedSGradeBonus,
     };
@@ -242,19 +308,31 @@ export function recordBattleOutcome(
 
   // DEFEAT
   if (!slaPledgeSigned) {
+    const bonusChange = GAME_CONFIG.BONUS_DEFEAT_OVERTIME;
+    const updated: CampaignProgress = {
+      ...current,
+      bonusBalance: prevBonus + bonusChange,
+      bonusMigrated: true,
+    };
+    saveProgress(updated);
     return {
-      progress: current,
+      progress: updated,
       trophyChange: 0,
+      bonusChange,
+      overtimePay: true,
       earnedFiveNinesBadge: false,
       earnedSGradeBonus: false,
     };
   }
 
+  // Defeat WITH 99.999% SLA signed -> $0 Overtime Pay (cancelled)
   const base = current.clearedStages.length * 30;
   const targetTotal = Math.max(0, prevTrophies - GAME_CONFIG.SLA_SNAP_LOSS_PENALTY);
   const updated: CampaignProgress = {
     ...current,
     trophyDelta: targetTotal - base,
+    bonusBalance: prevBonus,
+    bonusMigrated: true,
     fiveNinesStages: prevFiveNines,
     bestGrades: prevGrades,
   };
@@ -262,6 +340,8 @@ export function recordBattleOutcome(
   return {
     progress: updated,
     trophyChange: targetTotal - prevTrophies,
+    bonusChange: 0,
+    overtimePay: false,
     earnedFiveNinesBadge: false,
     earnedSGradeBonus: false,
   };

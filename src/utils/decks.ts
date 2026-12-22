@@ -69,14 +69,18 @@ export function canAddCardToDeck(
   cards: string[],
   templateId: string,
   maxUnlockedStage: StageNumber = 16,
-  shopUnlockedCardIds: string[] = []
+  shopUnlockedCardIds: string[] = [],
+  ownedCounts?: Record<string, number>
 ): boolean {
   const def = PLAYER_CARD_CATALOG[templateId];
   if (!def) return false;
   if (def.shopExclusive && !shopUnlockedCardIds.includes(templateId)) return false;
-  if ((def.unlockStage ?? 1) > maxUnlockedStage) return false;
+  if (!ownedCounts && (def.unlockStage ?? 1) > maxUnlockedStage) return false;
   if (cards.length >= GAME_CONFIG.DECK_SIZE) return false;
-  if (countCopies(cards, templateId) >= GAME_CONFIG.MAX_COPIES_PER_CARD) return false;
+  const maxAllowed = ownedCounts
+    ? Math.min(ownedCounts[templateId] ?? 0, GAME_CONFIG.MAX_COPIES_PER_CARD)
+    : GAME_CONFIG.MAX_COPIES_PER_CARD;
+  if (countCopies(cards, templateId) >= maxAllowed) return false;
   return true;
 }
 
@@ -84,9 +88,18 @@ export function addCardToDeck(
   cards: string[],
   templateId: string,
   maxUnlockedStage: StageNumber = 16,
-  shopUnlockedCardIds: string[] = []
+  shopUnlockedCardIds: string[] = [],
+  ownedCounts?: Record<string, number>
 ): string[] {
-  if (!canAddCardToDeck(cards, templateId, maxUnlockedStage, shopUnlockedCardIds)) {
+  if (
+    !canAddCardToDeck(
+      cards,
+      templateId,
+      maxUnlockedStage,
+      shopUnlockedCardIds,
+      ownedCounts
+    )
+  ) {
     return cards;
   }
   return [...cards, templateId];
@@ -98,7 +111,10 @@ export function removeCardFromDeck(cards: string[], templateId: string): string[
   return [...cards.slice(0, idx), ...cards.slice(idx + 1)];
 }
 
-export function validateDeck(cards: string[]): DeckValidationResult {
+export function validateDeck(
+  cards: string[],
+  ownedCounts?: Record<string, number>
+): DeckValidationResult {
   const count = cards.length;
   if (count !== GAME_CONFIG.DECK_SIZE) {
     return {
@@ -118,6 +134,13 @@ export function validateDeck(cards: string[]): DeckValidationResult {
         valid: false,
         count,
         reason: `${PLAYER_CARD_CATALOG[id].name} 超過上限 ${GAME_CONFIG.MAX_COPIES_PER_CARD} 張`,
+      };
+    }
+    if (ownedCounts && next > (ownedCounts[id] ?? 0)) {
+      return {
+        valid: false,
+        count,
+        reason: `${PLAYER_CARD_CATALOG[id].name} 超過上限 ${ownedCounts[id] ?? 0} 張`,
       };
     }
     freq.set(id, next);
