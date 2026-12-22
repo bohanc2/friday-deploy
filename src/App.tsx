@@ -45,6 +45,7 @@ import {
   canPlayCard,
   canScaleUp,
   canSignSlaPledge,
+  createChaosReversalState,
   createDailyIncidentState,
   createEndlessRunState,
   createInitialState,
@@ -117,6 +118,7 @@ import {
   loadProgress,
   markStage2ChainHintSeen,
   recordBattleOutcome,
+  recordChaosOutcome,
   spendBonus,
 } from './utils/progress';
 import {
@@ -265,6 +267,7 @@ export function App() {
     overtimePay: boolean;
     earnedFiveNinesBadge: boolean;
     earnedSGradeBonus: boolean;
+    isFirstChaosClear?: boolean;
   }>({
     trophyChange: 0,
     bonusChange: 0,
@@ -704,6 +707,24 @@ export function App() {
                 markDailyCompleted(prev, state.dailyChallenge!.dateStr)
               );
             }
+          } else if (state.mode === 'CHAOS_REVERSAL') {
+            setProgress((prev) => {
+              const chaosRes = recordChaosOutcome(
+                prev,
+                state.stage,
+                state.result!,
+                state.turn
+              );
+              setLastOutcomeDelta({
+                trophyChange: 0,
+                bonusChange: chaosRes.bonusChange,
+                overtimePay: false,
+                earnedFiveNinesBadge: false,
+                earnedSGradeBonus: false,
+                isFirstChaosClear: chaosRes.isFirstChaosClear,
+              });
+              return chaosRes.progress;
+            });
           } else {
             const gradeReport =
               state.result === 'VICTORY'
@@ -1005,6 +1026,28 @@ export function App() {
     tauntIdxRef.current = 0;
     const validCustom = validateDeck(activeDeck).valid ? activeDeck : undefined;
     setState(createInitialState(stage, Date.now(), false, validCustom));
+  };
+
+  const handleStartChaosReversal = (stage: StageNumber) => {
+    setHotfixMode(false);
+    setSelectedDeployCardId(null);
+    setHoveredHandIdx(null);
+    setBossBubbleText(null);
+    setIsPlayerAttacking(false);
+    setSlaBannerText(null);
+    setStage2UnlockBanner(false);
+    setCopiedReport(false);
+    setLastOutcomeDelta({
+      trophyChange: 0,
+      bonusChange: 0,
+      overtimePay: false,
+      earnedFiveNinesBadge: false,
+      earnedSGradeBonus: false,
+      isFirstChaosClear: false,
+    });
+    recordedOutcomeKeyRef.current = null;
+    sfx.playStartGame();
+    setState(createChaosReversalState(stage, Date.now()));
   };
 
   const handleStartEndless = () => {
@@ -1378,6 +1421,7 @@ export function App() {
           onClearDeck={handleClearDeck}
           onSelectOrBuyTheme={handleSelectOrBuyTheme}
           onStart={handleOpenSpecSelect}
+          onStartChaos={handleStartChaosReversal}
           onStartEndless={handleStartEndless}
           onStartDaily={handleStartDaily}
           onStartTutorial={handleOpenTutorial}
@@ -1528,7 +1572,7 @@ export function App() {
 
   return (
     <div
-      className={`arena ${shaking ? 'screen-shake' : ''}`}
+      className={`arena ${state.mode === 'CHAOS_REVERSAL' ? 'chaos-mode' : ''} ${shaking ? 'screen-shake' : ''}`}
       onContextMenu={(e) => {
         if (state.selectedAttackerId || selectedDeployCardId) {
           e.preventDefault();
@@ -1538,7 +1582,7 @@ export function App() {
       }}
     >
       {/* Hearthstone-style Left Vertical History Bar */}
-      <HistoryBar entries={state.battleLog} />
+      <HistoryBar entries={state.battleLog} isChaosMode={state.mode === 'CHAOS_REVERSAL'} />
 
       {/* Top Royal Blue Ribbon */}
       <header className="top-bar">
@@ -1557,12 +1601,21 @@ export function App() {
                 ? `🔥 ${t('combat.dailyHeader', {
                     date: state.dailyChallenge.dateStr,
                   })}`
-                : t('combat.campaignHeader', {
-                    stage: state.stage,
-                    chapter: state.boss.chapter,
-                  })}
+                : state.mode === 'CHAOS_REVERSAL'
+                  ? `🔥 ${t('combat.chaosHeader', { stage: state.stage })}`
+                  : t('combat.campaignHeader', {
+                      stage: state.stage,
+                      chapter: state.boss.chapter,
+                    })}
           </span>
-          <span className="turn-pill">{t('combat.turnBadge', { turn: state.turn })}</span>
+          <span className={`turn-pill ${state.mode === 'CHAOS_REVERSAL' ? 'chaos-turn-pill' : ''}`}>
+            {state.mode === 'CHAOS_REVERSAL'
+              ? t('combat.chaosTurnBadge', {
+                  turn: state.turn,
+                  max: state.chaosMaxTurns ?? GAME_CONFIG.CHAOS_MAX_TURNS,
+                })
+              : t('combat.turnBadge', { turn: state.turn })}
+          </span>
           {state.mode === 'DAILY' && state.dailyChallenge && localizedDailyMod && (
             <span
               className="daily-mod-pill"
@@ -1620,12 +1673,14 @@ export function App() {
           >
             ⚙️ {t('combat.settingsBtn')}
           </button>
-          <button
-            className="cr-btn icon-btn"
-            onClick={() => handleSelectStage(state.stage, 'INTEL')}
-          >
-            <BookOpen size={13} /> {t('combat.intelBtn')}
-          </button>
+          {state.mode !== 'CHAOS_REVERSAL' && (
+            <button
+              className="cr-btn icon-btn"
+              onClick={() => handleSelectStage(state.stage, 'INTEL')}
+            >
+              <BookOpen size={13} /> {t('combat.intelBtn')}
+            </button>
+          )}
           <button
             className="cr-btn icon-btn"
             onClick={() => handleSelectStage(state.stage, 'BATTLE')}
@@ -1635,6 +1690,10 @@ export function App() {
           <button
             className="cr-btn icon-btn"
             onClick={() => {
+              if (state.mode === 'CHAOS_REVERSAL') {
+                handleStartChaosReversal(state.stage);
+                return;
+              }
               if (state.mode === 'ENDLESS') {
                 handleStartEndless();
                 return;
@@ -1752,9 +1811,30 @@ export function App() {
           <div className="boss-hp-bar">
             <div className="boss-hp-fill" style={{ width: `${bossHpPct}%` }} />
             <div className="boss-hp-text arena-num">
-              {state.boss.hp} / {state.boss.maxHp}
+              {state.mode === 'CHAOS_REVERSAL'
+                ? t('combat.architectSlaLabel', {
+                    hp: state.boss.hp,
+                    max: state.boss.maxHp,
+                  })
+                : `${state.boss.hp} / ${state.boss.maxHp}`}
             </div>
           </div>
+          {state.mode === 'CHAOS_REVERSAL' && (() => {
+            const enemyChain = computeArchitectureChain(state.boss.board);
+            if (enemyChain.length === 0) return null;
+            const cappedMult = Math.min(GAME_CONFIG.ENEMY_CHAIN_MAX_MULT, enemyChain.multiplier);
+            return (
+              <div className={`enemy-arch-chain-strip ${enemyChain.length >= 2 ? 'is-lit' : ''}`}>
+                <span>
+                  {t('combat.enemyChainLabel', {
+                    count: enemyChain.length,
+                    mult: cappedMult.toFixed(1),
+                  })}
+                </span>
+                <span className="enemy-chain-cap">{t('combat.enemyChainCapNote')}</span>
+              </div>
+            );
+          })()}
         </div>
 
         <div className="boss-right-cluster">
@@ -2270,7 +2350,12 @@ export function App() {
           >
             <Shield size={18} color="#fff" />
             <span className="sla-val arena-num">
-              SLA {state.sla}/{state.maxSla}
+              {state.mode === 'CHAOS_REVERSAL'
+                ? t('combat.chaosPressureLabel', {
+                    hp: state.sla,
+                    max: state.maxSla,
+                  })
+                : `SLA ${state.sla}/${state.maxSla}`}
             </span>
             {popups['PLAYER_SLA'] && (
               <div className="floating-pop buff">
@@ -2337,7 +2422,8 @@ export function App() {
         </div>
 
         <div className="hud-actions">
-          {unlockedFeatures.slaContract &&
+          {state.mode !== 'CHAOS_REVERSAL' &&
+            unlockedFeatures.slaContract &&
             state.turn >= GAME_CONFIG.SLA_SNAP_UNLOCK_TURN && (
               <button
               className={`cr-btn sla-snap-btn ${
@@ -2661,6 +2747,84 @@ export function App() {
             );
           }}
         />
+      ) : state.screen === 'GAME_OVER' &&
+        state.phase === 'GAME_OVER' &&
+        state.result &&
+        state.mode === 'CHAOS_REVERSAL' ? (
+        <div className="modal-backdrop">
+          <div className="review-card chaos-review-card">
+            <div
+              className={`review-title arena-num ${
+                state.result === 'VICTORY' ? 'win' : 'loss'
+              }`}
+            >
+              {state.result === 'VICTORY'
+                ? `🔥 ${t('victory.chaosWinTitle', { stage: state.stage })}`
+                : state.chaosDefeatReason === 'TURN_LIMIT'
+                  ? `🛡️ ${t('victory.chaosLossTitleTurnLimit')}`
+                  : `💥 ${t('victory.chaosLossTitlePressure')}`}
+            </div>
+            <div style={{ color: '#fde68a', fontSize: '0.86rem', fontWeight: 800 }}>
+              {t('victory.chaosMeta', {
+                chapter: state.boss.chapter,
+                turn: state.turn,
+                max: state.chaosMaxTurns ?? GAME_CONFIG.CHAOS_MAX_TURNS,
+              })}
+            </div>
+            <div className="chaos-summary-stats">
+              <div className="chaos-stat-box">
+                <span>
+                  {t('victory.chaosTurnsStat', {
+                    turn: state.turn,
+                    max: state.chaosMaxTurns ?? GAME_CONFIG.CHAOS_MAX_TURNS,
+                  })}
+                </span>
+              </div>
+              <div className="chaos-stat-box">
+                <span>
+                  {t('victory.chaosDamageStat', {
+                    dmg: state.totalArchitectSlaDamage ?? 0,
+                  })}
+                </span>
+              </div>
+            </div>
+            {state.result === 'DEFEAT' && (
+              <div className="review-summary">
+                {state.chaosDefeatReason === 'TURN_LIMIT'
+                  ? t('victory.chaosLossSubTurnLimit')
+                  : t('victory.chaosLossSubPressure')}
+              </div>
+            )}
+            {state.result === 'VICTORY' && lastOutcomeDelta.bonusChange > 0 ? (
+              <div className="trophy-earn-pill">
+                💰 {t('victory.bonusGain', {
+                  amount: lastOutcomeDelta.bonusChange.toLocaleString(),
+                })}
+                {lastOutcomeDelta.isFirstChaosClear
+                  ? t('victory.chaosFirstBonus')
+                  : t('victory.chaosRepeatBonus')}
+              </div>
+            ) : (
+              <div className="trophy-earn-pill loss-pill">
+                {t('victory.chaosNoBonus')}
+              </div>
+            )}
+            <div className="review-actions">
+              <button
+                className="cr-btn restart-btn"
+                onClick={() => handleSelectStage(state.stage, 'STAGES')}
+              >
+                {t('victory.returnMapBtn')}
+              </button>
+              <button
+                className="cr-btn chaos-start-btn"
+                onClick={() => handleStartChaosReversal(state.stage)}
+              >
+                <RotateCcw size={15} /> {t('combat.restartBtn')}
+              </button>
+            </div>
+          </div>
+        </div>
       ) : (
         state.screen === 'GAME_OVER' &&
         state.phase === 'GAME_OVER' &&

@@ -16,6 +16,7 @@ import { CardArt } from './CardArt';
 
 interface Props {
   entries: BattleLogEntry[];
+  isChaosMode?: boolean;
 }
 
 interface HoveredState {
@@ -25,13 +26,20 @@ interface HoveredState {
 
 function localizeResultText(
   entry: BattleLogEntry,
-  locale: 'en' | 'zh-TW'
+  locale: 'en' | 'zh-TW',
+  isChaosMode = false
 ): string {
-  if (locale !== 'en') return entry.resultText;
+  let out = entry.resultText;
+  if (isChaosMode) {
+    out = out
+      .replace(/Boss -(\d+) HP/g, locale === 'en' ? 'Architect SLA -$1' : '架構師 SLA -$1')
+      .replace(/^SLA -(\d+)/, locale === 'en' ? 'Chaos Pressure -$1' : '混亂壓力 -$1');
+  }
+  if (locale !== 'en') return out;
   if (entry.sourceTemplateId && CARDS_EN[entry.sourceTemplateId]?.shortHint && entry.actionType === 'SPELL') {
     return CARDS_EN[entry.sourceTemplateId].shortHint;
   }
-  return localizeCombatText(entry.resultText, locale);
+  return localizeCombatText(out, locale);
 }
 
 function renderTileVisual(entry: BattleLogEntry) {
@@ -61,7 +69,7 @@ function renderTileVisual(entry: BattleLogEntry) {
   }
 }
 
-export const HistoryBar: React.FC<Props> = ({ entries }) => {
+export const HistoryBar: React.FC<Props> = ({ entries, isChaosMode = false }) => {
   const { locale, t } = useI18n();
   const [hovered, setHovered] = useState<HoveredState | null>(null);
 
@@ -195,7 +203,7 @@ export const HistoryBar: React.FC<Props> = ({ entries }) => {
           </div>
 
           <div className="hist-pop-result">
-            {localizeResultText(hovered.entry, locale)}
+            {localizeResultText(hovered.entry, locale, isChaosMode)}
           </div>
         </div>
       )}

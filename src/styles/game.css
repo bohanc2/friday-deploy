@@ -7916,3 +7916,236 @@ body.theme-matrix_green .minion-token.ready-attack {
   box-shadow: 0 5px 0 #92400e;
   margin-top: 4px;
 }
+
+/* === CHAOS REVERSAL (RED TEAM MODE) === */
+.lobby-mode-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px;
+  border-radius: 999px;
+  background: rgba(2, 6, 23, 0.55);
+  border: 2px solid rgba(148, 163, 184, 0.35);
+}
+
+.mode-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  font-size: 0.8rem;
+  font-weight: 900;
+  border-radius: 999px;
+  background: transparent;
+  color: #cbd5e1;
+  box-shadow: none;
+  white-space: nowrap;
+}
+
+.mode-toggle-btn.active-std {
+  background: linear-gradient(180deg, #38bdf8, #0284c7);
+  color: #fff;
+  box-shadow: 0 3px 0 #075985;
+}
+
+.mode-toggle-btn.active-chaos {
+  background: linear-gradient(180deg, #f43f5e, #be123c);
+  color: #fff;
+  box-shadow: 0 3px 0 #881337;
+}
+
+.mode-toggle-btn.is-locked {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.chaos-preview-card {
+  width: 100%;
+  max-width: 780px;
+  background: linear-gradient(180deg, rgba(69, 10, 10, 0.92), rgba(15, 23, 42, 0.96));
+  border: 3.5px solid #f43f5e;
+  border-radius: 22px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 8px 0 #450a0a, 0 0 32px rgba(244, 63, 94, 0.28);
+}
+
+.chaos-fixed-ribbon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: #be123c;
+  color: #ffe4e6;
+  border: 1.5px solid #fda4af;
+  font-size: 0.74rem;
+  font-weight: 900;
+}
+
+.chaos-deck-preview-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 4px;
+}
+
+@media (max-width: 680px) {
+  .chaos-deck-preview-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.chaos-deck-col {
+  background: rgba(2, 6, 23, 0.6);
+  border-radius: 14px;
+  padding: 10px 12px;
+  border: 1.5px solid rgba(148, 163, 184, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chaos-deck-col.you { border-color: rgba(244, 63, 94, 0.55); }
+.chaos-deck-col.foe { border-color: rgba(56, 189, 248, 0.55); }
+
+.chaos-deck-col-title {
+  font-size: 0.78rem;
+  font-weight: 900;
+  color: #f8fafc;
+}
+
+.chaos-deck-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.chaos-preview-chip {
+  font-size: 0.68rem;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.chaos-preview-chip.red {
+  background: rgba(190, 18, 60, 0.28);
+  border: 1px solid rgba(251, 113, 133, 0.55);
+  color: #fecdd3;
+}
+
+.chaos-preview-chip.blue {
+  background: rgba(2, 132, 199, 0.28);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  color: #bae6fd;
+}
+
+.chaos-start-btn {
+  background: linear-gradient(180deg, #f43f5e, #be123c) !important;
+  color: #fff !important;
+  box-shadow: 0 5px 0 #881337 !important;
+}
+
+.chaos-map-mini-btn {
+  width: 100%;
+  margin-top: 3px;
+  padding: 3px 6px;
+  font-size: 0.64rem;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  background: rgba(30, 41, 59, 0.92);
+  color: #fda4af;
+  border: 1.5px solid rgba(244, 63, 94, 0.5);
+  box-shadow: 0 2px 0 #0f172a;
+  white-space: nowrap;
+}
+
+.chaos-map-mini-btn.is-chaos-cleared {
+  background: linear-gradient(180deg, #f43f5e, #be123c);
+  color: #fff;
+  border-color: #ffe4e6;
+  box-shadow: 0 2px 0 #881337;
+}
+
+/* Red Team 60-30-10 Combat Theme Accent Swap */
+.arena.chaos-mode .top-bar {
+  border-bottom-color: rgba(244, 63, 94, 0.65);
+  background: rgba(24, 10, 18, 0.92);
+}
+
+.arena.chaos-mode .stage-pill {
+  background: rgba(190, 18, 60, 0.32);
+  border-color: #fb7185;
+  color: #ffe4e6;
+}
+
+.arena.chaos-mode .turn-pill.chaos-turn-pill {
+  background: rgba(245, 158, 11, 0.25);
+  border-color: #fbbf24;
+  color: #fef08a;
+}
+
+.arena.chaos-mode .sla-badge {
+  background: linear-gradient(180deg, #be123c, #881337);
+  border-color: #fb7185;
+}
+
+.arena.chaos-mode .arena-river {
+  background: linear-gradient(90deg, transparent, rgba(244, 63, 94, 0.6), rgba(251, 191, 36, 0.6), transparent);
+}
+
+.enemy-arch-chain-strip {
+  margin-top: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  color: #7dd3fc;
+  font-size: 0.66rem;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.enemy-arch-chain-strip.is-lit {
+  border-color: #fbbf24;
+  color: #fde047;
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.4);
+}
+
+.enemy-chain-cap {
+  color: #94a3b8;
+  font-size: 0.6rem;
+}
+
+.chaos-review-card {
+  border-color: #f43f5e;
+}
+
+.chaos-summary-stats {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.chaos-stat-box {
+  background: rgba(15, 23, 42, 0.82);
+  border: 1.5px solid rgba(244, 63, 94, 0.45);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #fde68a;
+  text-align: center;
+}

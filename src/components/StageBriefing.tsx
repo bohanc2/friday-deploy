@@ -15,9 +15,15 @@ import {
 } from 'lucide-react';
 import { ACHIEVEMENTS, AchievementId } from '../data/achievements';
 import { STAGE_BRIEFINGS } from '../data/bosses';
+import { BOSS_CARD_CATALOG, PLAYER_CARD_CATALOG } from '../data/cards';
+import {
+  CHAOS_REVERSAL_CONFIGS,
+  isChaosEligibleStage,
+  isChaosStageUnlocked,
+} from '../data/chaosReversal';
 import { GachaPullResult } from '../engine/gacha';
 import { localizeDeckWarning, localizePlayerName } from '../i18n/combatText';
-import { getLocalizedBoss, getLocalizedBriefing } from '../i18n/localize';
+import { getLocalizedBoss, getLocalizedBriefing, getLocalizedCardName } from '../i18n/localize';
 import { useI18n } from '../i18n/useI18n';
 import { GAME_CONFIG, StageNumber } from '../types/game';
 import { PlayerCollection } from '../utils/collection';
@@ -67,6 +73,7 @@ interface Props {
   onClearDeck: () => void;
   onSelectOrBuyTheme: (themeId: ShopThemeId) => void;
   onStart: () => void;
+  onStartChaos: (stage: StageNumber) => void;
   onStartEndless: () => void;
   onStartDaily: () => void;
   onStartTutorial: () => void;
@@ -106,6 +113,7 @@ export const StageBriefing: React.FC<Props> = ({
   onClearDeck,
   onSelectOrBuyTheme,
   onStart,
+  onStartChaos,
   onStartEndless,
   onStartDaily,
   onStartTutorial,
@@ -122,10 +130,17 @@ export const StageBriefing: React.FC<Props> = ({
   const [showAchievements, setShowAchievements] = useState(false);
   const [showShop, setShowShop] = useState(false);
   const [showGacha, setShowGacha] = useState(false);
+  const [lobbyMode, setLobbyMode] = useState<'STANDARD' | 'CHAOS'>('STANDARD');
 
   useEffect(() => {
     setTab(initialTab);
   }, [initialTab]);
+
+  useEffect(() => {
+    if (!isChaosStageUnlocked(progress.clearedStages, selectedStage)) {
+      setLobbyMode('STANDARD');
+    }
+  }, [progress.clearedStages, selectedStage]);
 
   useEffect(() => {
     if (autoOpenBlueprintStage !== null) {
@@ -202,17 +217,19 @@ export const StageBriefing: React.FC<Props> = ({
                 </>
               )}
             </button>
-            <button
-              className="cr-btn lobby-gacha-btn"
-              onClick={() => setShowGacha(true)}
-              title={t('gacha.title')}
-            >
-              <PackageOpen size={15} color="#fef08a" />
-              <span>{t('gacha.openBtn')}</span>
-              <span className="gacha-pity-chip">
-                {collection.pityCount}/{GAME_CONFIG.GACHA_APEX_PITY}
-              </span>
-            </button>
+            {lobbyMode !== 'CHAOS' && (
+              <button
+                className="cr-btn lobby-gacha-btn"
+                onClick={() => setShowGacha(true)}
+                title={t('gacha.title')}
+              >
+                <PackageOpen size={15} color="#fef08a" />
+                <span>{t('gacha.openBtn')}</span>
+                <span className="gacha-pity-chip">
+                  {collection.pityCount}/{GAME_CONFIG.GACHA_APEX_PITY}
+                </span>
+              </button>
+            )}
             <button
               className="cr-btn lobby-trophy-pill lobby-trophy-btn"
               onClick={() => setShowShop(true)}
@@ -250,75 +267,169 @@ export const StageBriefing: React.FC<Props> = ({
         </header>
 
         <main className="lobby-body">
-          {tab === 'BATTLE' && (
-            <div className="arena-showcase">
-              <div className="arena-crest-card">
-                <div className="arena-ribbon-tag">
-                  {t('lobby.arenaRibbon', {
-                    stage: selectedStage,
-                    chapter: briefing.chapter,
-                  })}
-                </div>
+          {tab === 'BATTLE' && (() => {
+            const chaosEligible = isChaosEligibleStage(selectedStage);
+            const chaosUnlocked = isChaosStageUnlocked(progress.clearedStages, selectedStage);
+            const isChaosView = lobbyMode === 'CHAOS' && chaosEligible && chaosUnlocked;
+            const chaosCfg = isChaosView ? CHAOS_REVERSAL_CONFIGS[selectedStage] : null;
+            const countGrouped = (ids: string[], catalog: typeof PLAYER_CARD_CATALOG) => {
+              const map = new Map<string, { name: string; count: number; cost: number }>();
+              for (const id of ids) {
+                const def = catalog[id];
+                if (!def) continue;
+                const prev = map.get(id);
+                if (prev) prev.count += 1;
+                else map.set(id, { name: getLocalizedCardName(def, locale), count: 1, cost: def.cost });
+              }
+              return Array.from(map.values()).sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name));
+            };
 
-                <div className="boss-shield-frame lobby-hero-frame">
-                  <BossAvatar
-                    archetype={boss.archetype}
-                    name={boss.name}
-                    avatarUrl={boss.avatarUrl}
-                  />
-                </div>
+            return (
+              <div className={`arena-showcase ${isChaosView ? 'chaos-showcase' : ''}`}>
+                {chaosEligible && (
+                  <div className="lobby-mode-toggle" role="tablist">
+                    <button
+                      className={`cr-btn mode-toggle-btn ${!isChaosView ? 'active-std' : ''}`}
+                      onClick={() => setLobbyMode('STANDARD')}
+                    >
+                      <Swords size={14} /> {t('lobby.standardModeBtn')}
+                    </button>
+                    <button
+                      className={`cr-btn mode-toggle-btn chaos-toggle ${isChaosView ? 'active-chaos' : ''} ${!chaosUnlocked ? 'is-locked' : ''}`}
+                      disabled={!chaosUnlocked}
+                      onClick={() => chaosUnlocked && setLobbyMode('CHAOS')}
+                      title={!chaosUnlocked ? t('lobby.chaosLockedHint', { stage: selectedStage }) : t('lobby.chaosMapTooltip')}
+                    >
+                      {!chaosUnlocked && <Lock size={13} />}
+                      <Flame size={14} />{' '}
+                      <span>
+                        {chaosUnlocked
+                          ? t('lobby.chaosModeBtn')
+                          : `${t('lobby.chaosModeBtn')} · ${t('lobby.chaosLockedHint', { stage: selectedStage })}`}
+                      </span>
+                    </button>
+                  </div>
+                )}
 
-                <h1 className="arena-crest-title cr-title">
-                  {briefing.themeTitle}
-                </h1>
-                <div className="arena-boss-subtitle">
-                  {boss.name} · {t('common.hp', { hp: boss.maxHp })}
-                </div>
+                {isChaosView && chaosCfg ? (
+                  <div className="chaos-preview-card">
+                    <div className="chaos-fixed-ribbon">
+                      <Flame size={14} />
+                      <span>{t('lobby.chaosFixedBadge')}</span>
+                    </div>
+                    <h1 className="arena-crest-title cr-title">
+                      {briefing.chapter} · {briefing.themeTitle}
+                    </h1>
+                    <div className="arena-boss-subtitle">
+                      {t('combat.chaosPressureLabel', { hp: chaosCfg.chaosHp, max: chaosCfg.chaosHp })}
+                      {' · '}
+                      {t('combat.architectSlaLabel', { hp: chaosCfg.architectSla, max: chaosCfg.architectSla })}
+                    </div>
+                    <div className="chaos-deck-preview-grid">
+                      <div className="chaos-deck-col you">
+                        <div className="chaos-deck-col-title">{t('lobby.chaosDeckYouTitle')}</div>
+                        <div className="chaos-deck-chips">
+                          {countGrouped(chaosCfg.chaosDeck, BOSS_CARD_CATALOG).map((c) => (
+                            <span key={c.name} className="chaos-preview-chip red">
+                              {c.cost}·{c.name} ×{c.count}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="chaos-deck-col foe">
+                        <div className="chaos-deck-col-title">{t('lobby.chaosDeckEnemyTitle')}</div>
+                        <div className="chaos-deck-chips">
+                          {countGrouped(chaosCfg.architectDeck, PLAYER_CARD_CATALOG).map((c) => (
+                            <span key={c.name} className="chaos-preview-chip blue">
+                              {c.cost}·{c.name} ×{c.count}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="arena-crest-card">
+                    <div className="arena-ribbon-tag">
+                      {t('lobby.arenaRibbon', {
+                        stage: selectedStage,
+                        chapter: briefing.chapter,
+                      })}
+                    </div>
 
-                <div className="arena-threat-strip">
-                  ⚠️ {briefing.bossSignature}
-                </div>
+                    <div className="boss-shield-frame lobby-hero-frame">
+                      <BossAvatar
+                        archetype={boss.archetype}
+                        name={boss.name}
+                        avatarUrl={boss.avatarUrl}
+                      />
+                    </div>
 
-                <div className="arena-counter-row">
-                  {briefing.recommendedCounters.map((name) => (
-                    <span key={name} className="counter-chip">
-                      {name}
-                    </span>
-                  ))}
-                </div>
-              </div>
+                    <h1 className="arena-crest-title cr-title">
+                      {briefing.themeTitle}
+                    </h1>
+                    <div className="arena-boss-subtitle">
+                      {boss.name} · {t('common.hp', { hp: boss.maxHp })}
+                    </div>
 
-              <div className="lobby-battle-actions">
-                <button className="cr-btn lobby-battle-btn" onClick={onStart}>
-                  <Swords size={22} />
-                  <span>{t('lobby.battleBtn')}</span>
-                </button>
-                <button
-                  className="cr-btn lobby-intel-btn"
-                  onClick={() => {
-                    changeTab('INTEL');
-                    if (tutorialPhase2Step === 'PROMPT_INTEL') {
-                      onTutorialAdvancePhase2?.('DECK_GUIDE');
-                    }
-                  }}
-                >
-                  <BookOpen size={20} />
-                  <span>{t('lobby.deckIntelBtn')}</span>
-                  <span
-                    className={`deck-count-pill ${deckReady ? 'ready' : 'warn'}`}
-                  >
-                    {deckCount}/{GAME_CONFIG.DECK_SIZE}
-                  </span>
-                  {!deckReady && (
-                    <span
-                      className="deck-warn-dot"
-                      aria-label={t('lobby.deckIncompleteAria')}
-                    />
+                    <div className="arena-threat-strip">
+                      ⚠️ {briefing.bossSignature}
+                    </div>
+
+                    <div className="arena-counter-row">
+                      {briefing.recommendedCounters.map((name) => (
+                        <span key={name} className="counter-chip">
+                          {name}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="lobby-battle-actions">
+                  {isChaosView ? (
+                    <button
+                      className="cr-btn lobby-battle-btn chaos-start-btn"
+                      onClick={() => onStartChaos(selectedStage)}
+                    >
+                      <Flame size={22} />
+                      <span>{t('lobby.chaosStartBtn')}</span>
+                    </button>
+                  ) : (
+                    <>
+                      <button className="cr-btn lobby-battle-btn" onClick={onStart}>
+                        <Swords size={22} />
+                        <span>{t('lobby.battleBtn')}</span>
+                      </button>
+                      <button
+                        className="cr-btn lobby-intel-btn"
+                        onClick={() => {
+                          changeTab('INTEL');
+                          if (tutorialPhase2Step === 'PROMPT_INTEL') {
+                            onTutorialAdvancePhase2?.('DECK_GUIDE');
+                          }
+                        }}
+                      >
+                        <BookOpen size={20} />
+                        <span>{t('lobby.deckIntelBtn')}</span>
+                        <span
+                          className={`deck-count-pill ${deckReady ? 'ready' : 'warn'}`}
+                        >
+                          {deckCount}/{GAME_CONFIG.DECK_SIZE}
+                        </span>
+                        {!deckReady && (
+                          <span
+                            className="deck-warn-dot"
+                            aria-label={t('lobby.deckIncompleteAria')}
+                          />
+                        )}
+                      </button>
+                    </>
                   )}
-                </button>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {deckWarning && (
             <div className="deck-warning-banner" role="alert">
@@ -436,6 +547,29 @@ export const StageBriefing: React.FC<Props> = ({
                           <Network size={12} /> {t('lobby.blueprintBtn')}
                         </button>
                       )}
+
+                      {isChaosStageUnlocked(progress.clearedStages, b.stage) && (() => {
+                        const chaosCleared = (progress.clearedChaosStages ?? []).includes(b.stage);
+                        const bestT = progress.bestChaosTurns?.[b.stage];
+                        return (
+                          <button
+                            className={`cr-btn chaos-map-mini-btn ${chaosCleared ? 'is-chaos-cleared' : ''}`}
+                            onClick={() => {
+                              onSelectStage(b.stage);
+                              setLobbyMode('CHAOS');
+                              changeTab('BATTLE');
+                            }}
+                            title={t('lobby.chaosMapTooltip')}
+                          >
+                            <Flame size={11} />{' '}
+                            <span>
+                              {chaosCleared && bestT
+                                ? t('lobby.chaosMapClearedBtn', { turn: bestT })
+                                : t('lobby.chaosMapBtn')}
+                            </span>
+                          </button>
+                        );
+                      })()}
                     </div>
                   );
                 })}
