@@ -1,9 +1,9 @@
 import { CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BookOpen,
   Coins,
   Flame,
   Layers,
+  LogOut,
   RotateCcw,
   Shield,
   Sparkles,
@@ -38,6 +38,7 @@ import {
   getUnitChainAttackInfo,
 } from './engine/architectureChain';
 import {
+  abortDeployment,
   advanceEnemyPhase,
   applyHotfix,
   applySpecDecision,
@@ -240,6 +241,7 @@ export function App() {
     return loaded;
   });
   const [showSettings, setShowSettings] = useState(false);
+  const [showAbortConfirm, setShowAbortConfirm] = useState(false);
   const [endlessProgress, setEndlessProgress] = useState<EndlessProgress>(() =>
     loadEndlessProgress()
   );
@@ -1146,6 +1148,32 @@ export function App() {
     setSettings(savePlayerSettings({ playerName: rawName }));
   };
 
+  const handleConfirmAbort = () => {
+    if (showTutorial && tutorialMandatory) return;
+    const { nextState, returnLobbyTab } = abortDeployment(state, Date.now());
+    setShowAbortConfirm(false);
+    setHotfixMode(false);
+    setSelectedDeployCardId(null);
+    setHoveredHandIdx(null);
+    setBossBubbleText(null);
+    setIsPlayerAttacking(false);
+    setSlaBannerText(null);
+    setStage2UnlockBanner(false);
+    setCopiedReport(false);
+    setNewlyUnlockedCardNames([]);
+    setLastOutcomeDelta({
+      trophyChange: 0,
+      bonusChange: 0,
+      overtimePay: false,
+      earnedFiveNinesBadge: false,
+      earnedSGradeBonus: false,
+      isFirstChaosClear: false,
+    });
+    recordedOutcomeKeyRef.current = null;
+    setLobbyTab(returnLobbyTab);
+    setState(nextState);
+  };
+
   const handleResetProgress = (keepPlayerName: boolean) => {
     resetAllGameProgress({ keepPlayerName });
     if (!keepPlayerName) {
@@ -1179,6 +1207,7 @@ export function App() {
     setTutorialPhase2Mandatory(false);
     setTutorialRewardModal(null);
     setShowSettings(false);
+    setShowAbortConfirm(false);
     setLobbyTab('BATTLE');
     recordedOutcomeKeyRef.current = null;
     setState(createInitialState(1));
@@ -1449,7 +1478,41 @@ export function App() {
             }}
           />
         )}
-        {showSettings && (
+        {showAbortConfirm && (
+        <div
+          className="modal-backdrop abort-confirm-backdrop"
+          onClick={() => setShowAbortConfirm(false)}
+        >
+          <div
+            className="abort-confirm-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('combat.abortModalTitle')}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="abort-confirm-title">
+              <LogOut size={18} color="#fb7185" />
+              <span>{t('combat.abortModalTitle')}</span>
+            </div>
+            <p className="abort-confirm-body">{t('combat.abortModalBody')}</p>
+            <div className="abort-confirm-actions">
+              <button
+                className="cr-btn abort-keep-btn"
+                onClick={() => setShowAbortConfirm(false)}
+              >
+                {t('combat.abortCancelBtn')}
+              </button>
+              <button
+                className="cr-btn abort-confirm-btn"
+                onClick={handleConfirmAbort}
+              >
+                {t('combat.abortConfirmBtn')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {showSettings && (
           <SettingsModal
             playerName={settings.playerName}
             audioSettings={audioSettings}
@@ -1673,52 +1736,15 @@ export function App() {
           >
             ⚙️ {t('combat.settingsBtn')}
           </button>
-          {state.mode !== 'CHAOS_REVERSAL' && (
+          {!(showTutorial && tutorialMandatory) && (
             <button
-              className="cr-btn icon-btn"
-              onClick={() => handleSelectStage(state.stage, 'INTEL')}
+              className="cr-btn icon-btn abort-btn"
+              onClick={() => setShowAbortConfirm(true)}
+              title={t('combat.abortTitle')}
             >
-              <BookOpen size={13} /> {t('combat.intelBtn')}
+              <LogOut size={13} /> {t('combat.abortBtn')}
             </button>
           )}
-          <button
-            className="cr-btn icon-btn"
-            onClick={() => handleSelectStage(state.stage, 'BATTLE')}
-          >
-            <Layers size={13} /> {t('combat.lobbyBtn')}
-          </button>
-          <button
-            className="cr-btn icon-btn"
-            onClick={() => {
-              if (state.mode === 'CHAOS_REVERSAL') {
-                handleStartChaosReversal(state.stage);
-                return;
-              }
-              if (state.mode === 'ENDLESS') {
-                handleStartEndless();
-                return;
-              }
-              if (state.mode === 'DAILY') {
-                handleStartDaily();
-                return;
-              }
-              setHotfixMode(false);
-              setBossBubbleText(null);
-              const check = validateDeck(activeDeck);
-              if (!check.valid) {
-                setDeckWarning(localizeDeckWarning(check.reason, locale));
-                handleSelectStage(state.stage, 'INTEL');
-                return;
-              }
-              setState(
-                openSpecSelect(
-                  createInitialState(state.stage, Date.now(), false, activeDeck)
-                )
-              );
-            }}
-          >
-            <RotateCcw size={13} /> {t('combat.restartBtn')}
-          </button>
         </div>
       </header>
 
@@ -2974,6 +3000,40 @@ export function App() {
           onComplete={handleCompleteTutorial}
           onSkip={handleSkipTutorial}
         />
+      )}
+      {showAbortConfirm && (
+        <div
+          className="modal-backdrop abort-confirm-backdrop"
+          onClick={() => setShowAbortConfirm(false)}
+        >
+          <div
+            className="abort-confirm-card"
+            role="dialog"
+            aria-modal="true"
+            aria-label={t('combat.abortModalTitle')}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="abort-confirm-title">
+              <LogOut size={18} color="#fb7185" />
+              <span>{t('combat.abortModalTitle')}</span>
+            </div>
+            <p className="abort-confirm-body">{t('combat.abortModalBody')}</p>
+            <div className="abort-confirm-actions">
+              <button
+                className="cr-btn abort-keep-btn"
+                onClick={() => setShowAbortConfirm(false)}
+              >
+                {t('combat.abortCancelBtn')}
+              </button>
+              <button
+                className="cr-btn abort-confirm-btn"
+                onClick={handleConfirmAbort}
+              >
+                {t('combat.abortConfirmBtn')}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
       {showSettings && (
         <SettingsModal

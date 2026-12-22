@@ -8149,3 +8149,82 @@ body.theme-matrix_green .minion-token.ready-attack {
   color: #fde68a;
   text-align: center;
 }
+
+/* === COMBAT TOP BAR ABORT BUTTON & CONFIRM MODAL === */
+.top-controls .icon-btn.abort-btn {
+  background: rgba(15, 23, 42, 0.9);
+  border: 1.5px solid rgba(244, 63, 94, 0.48);
+  color: #fda4af;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.top-controls .icon-btn.abort-btn:hover {
+  background: linear-gradient(180deg, #e11d48, #be123c);
+  border-color: #fecdd3;
+  color: #fff;
+}
+
+.abort-confirm-backdrop {
+  z-index: 340;
+}
+
+.abort-confirm-card {
+  width: min(92vw, 400px);
+  background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+  border: 3px solid #f43f5e;
+  border-radius: 20px;
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  text-align: center;
+  box-shadow: 0 10px 0 #450a0a, 0 22px 54px rgba(0, 0, 0, 0.72);
+}
+
+.abort-confirm-title {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 1.12rem;
+  font-weight: 900;
+  color: #ffe4e6;
+}
+
+.abort-confirm-body {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: #cbd5e1;
+  font-weight: 700;
+}
+
+.abort-confirm-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.abort-keep-btn,
+.abort-confirm-btn {
+  padding: 9px 18px;
+  font-size: 0.84rem;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.abort-keep-btn {
+  background: linear-gradient(180deg, #334155, #1e293b);
+  color: #f8fafc;
+  box-shadow: 0 3px 0 #0f172a;
+}
+
+.abort-confirm-btn {
+  background: linear-gradient(180deg, #f43f5e, #be123c);
+  color: #fff;
+  box-shadow: 0 3px 0 #881337;
+}

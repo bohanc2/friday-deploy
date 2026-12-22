@@ -24,9 +24,13 @@ import {
   getEnemyChainAttackInfo,
 } from '../architectureChain';
 import {
+  abortDeployment,
   advanceEnemyPhase,
   canSignSlaPledge,
   createChaosReversalState,
+  createDailyIncidentState,
+  createEndlessRunState,
+  createInitialState,
   executeUnitAttack,
   playCard,
   rehashShuffleSlots,
@@ -353,5 +357,60 @@ describe('Chaos Reversal (Red Team) Mode — Stage 8–16', () => {
     const afterReset = loadProgress();
     expect(afterReset.clearedChaosStages).toEqual([]);
     expect(afterReset.bestChaosTurns).toEqual({});
+  });
+
+  it('abortDeployment awards $0, leaves progress untouched, clears SLA pledge/flags, and returns cleanly across all 4 modes', () => {
+    const before = recordBattleOutcome(getDefaultProgress(), 8, 'VICTORY', false, 'A').progress;
+    const beforeSnapshot = JSON.stringify(before);
+
+    const modes = [
+      {
+        state: {
+          ...createInitialState(8, 10, true),
+          slaPledgeSigned: true,
+          slaCleanTurnsStreak: 1,
+          slaPenaltyPending: true,
+          partitionLockActive: true,
+        },
+        expectedTab: 'BATTLE' as const,
+      },
+      {
+        state: {
+          ...createChaosReversalState(8, 20),
+          totalArchitectSlaDamage: 18,
+          chaosDefeatReason: 'TURN_LIMIT' as const,
+        },
+        expectedTab: 'BATTLE' as const,
+      },
+      {
+        state: createEndlessRunState(30),
+        expectedTab: 'ENDLESS' as const,
+      },
+      {
+        state: createDailyIncidentState('2026-12-22'),
+        expectedTab: 'BATTLE' as const,
+      },
+    ];
+
+    for (const { state, expectedTab } of modes) {
+      const res = abortDeployment(state, 999);
+      expect(res.bonusAwarded).toBe(0);
+      expect(res.returnLobbyTab).toBe(expectedTab);
+      expect(res.nextState.screen).toBe('BRIEFING');
+      expect(res.nextState.result).toBeNull();
+      expect(res.nextState.phase).toBe('PLAYER_TURN');
+      expect(res.nextState.slaPledgeSigned).toBe(false);
+      expect(res.nextState.slaCleanTurnsStreak).toBe(0);
+      expect(res.nextState.slaPenaltyPending).toBe(false);
+      expect(res.nextState.partitionLockActive).toBe(false);
+      expect(res.nextState.endlessRun).toBeNull();
+      expect(res.nextState.dailyChallenge).toBeNull();
+      expect(res.nextState.chaosDefeatReason).toBeNull();
+      expect(res.nextState.totalArchitectSlaDamage).toBe(0);
+      expect(res.nextState.battleLog).toEqual([]);
+    }
+
+    // Stored progress MUST remain 100% identical (no overtime pay, no cleared stages, no grade updates)
+    expect(JSON.stringify(loadProgress())).toBe(beforeSnapshot);
   });
 });

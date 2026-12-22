@@ -4246,6 +4246,49 @@ export function createChaosReversalState(
   };
 }
 
+export interface AbortDeploymentResult {
+  nextState: GameState;
+  returnLobbyTab: 'BATTLE' | 'ENDLESS';
+  bonusAwarded: 0;
+}
+
+/**
+ * Safely aborts any active match across CAMPAIGN, CHAOS_REVERSAL, ENDLESS, or DAILY:
+ * - Strictly awards $0 (never triggers defeat overtime pay).
+ * - Clears all transient match flags (including 99.999% SLA pledge, pending penalties, active spec).
+ * - Returns to the corresponding lobby screen (BRIEFING) with clean state.
+ */
+export function abortDeployment(
+  state: GameState,
+  seed: number = Date.now()
+): AbortDeploymentResult {
+  const returnLobbyTab: 'BATTLE' | 'ENDLESS' =
+    state.mode === 'ENDLESS' ? 'ENDLESS' : 'BATTLE';
+  const fresh = createInitialState(state.stage, seed, false);
+  return {
+    nextState: {
+      ...fresh,
+      screen: 'BRIEFING',
+      phase: 'PLAYER_TURN',
+      result: null,
+      slaPledgeSigned: false,
+      slaPledgeBossBuffed: false,
+      slaCleanTurnsStreak: 0,
+      slaDamagedThisTurn: false,
+      slaPenaltyPending: false,
+      partitionLockActive: false,
+      activeSpec: null,
+      endlessRun: null,
+      dailyChallenge: null,
+      chaosDefeatReason: null,
+      totalArchitectSlaDamage: 0,
+      battleLog: [],
+    },
+    returnLobbyTab,
+    bonusAwarded: 0,
+  };
+}
+
 /** Synchronous helper for unit tests: auto-purges dying units between steps */
 export function resolveFullEnemyTurn(state: GameState): GameState {
   let current = purgeDeadUnits(startEndTurn(state));
