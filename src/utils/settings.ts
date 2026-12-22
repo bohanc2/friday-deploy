@@ -12,6 +12,10 @@ export const GAME_PROGRESS_STORAGE_KEYS = [
   'friday_deploy_endless_v1',
   'friday_deploy_tutorial_completed_v1',
   'friday_deploy_tutorial_reward_claimed_v1',
+  'friday_deploy_tutorial_phase1_done_v1',
+  'friday_deploy_tutorial_phase2_done_v1',
+  'friday_deploy_tutorial_phase1_reward_claimed_v1',
+  'friday_deploy_tutorial_phase2_reward_claimed_v1',
   'friday_deploy_collection_v1',
 ] as const;
 
