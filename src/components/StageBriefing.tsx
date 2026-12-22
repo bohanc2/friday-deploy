@@ -61,6 +61,7 @@ interface Props {
   deckWarning: string | null;
   onSelectStage: (stage: StageNumber) => void;
   onTabChange?: (tab: LobbyTab) => void;
+  onMainTabTransition?: (next: 'BATTLE' | 'STAGES' | 'ENDLESS') => void;
   onAutoBlueprintConsumed?: () => void;
   onSelectSlot: (slotId: DeckSlotId) => void;
   onAddCard: (templateId: string) => void;
@@ -101,6 +102,7 @@ export const StageBriefing: React.FC<Props> = ({
   deckWarning,
   onSelectStage,
   onTabChange,
+  onMainTabTransition,
   onAutoBlueprintConsumed,
   onSelectSlot,
   onAddCard,
@@ -152,6 +154,15 @@ export const StageBriefing: React.FC<Props> = ({
   const changeTab = (next: LobbyTab) => {
     setTab(next);
     onTabChange?.(next);
+  };
+
+  const changeMainTab = (next: 'BATTLE' | 'STAGES' | 'ENDLESS') => {
+    if (next === tab) return;
+    if (onMainTabTransition && !tutorialPhase2Step) {
+      onMainTabTransition(next);
+      return;
+    }
+    changeTab(next);
   };
 
   const briefing = getLocalizedBriefing(selectedStage, locale);
@@ -589,7 +600,7 @@ export const StageBriefing: React.FC<Props> = ({
             className={`cr-btn lobby-nav-btn ${
               tab === 'BATTLE' ? 'nav-active' : 'nav-idle'
             }`}
-            onClick={() => changeTab('BATTLE')}
+            onClick={() => changeMainTab('BATTLE')}
           >
             <Swords size={18} />
             <span>{t('lobby.navBattle')}</span>
@@ -598,7 +609,7 @@ export const StageBriefing: React.FC<Props> = ({
             className={`cr-btn lobby-nav-btn ${
               tab === 'STAGES' ? 'nav-active' : 'nav-idle'
             }`}
-            onClick={() => changeTab('STAGES')}
+            onClick={() => changeMainTab('STAGES')}
           >
             <MapIcon size={18} />
             <span>{t('lobby.navStages')}</span>
@@ -613,7 +624,7 @@ export const StageBriefing: React.FC<Props> = ({
             }`}
             disabled={!features.endlessMode}
             onClick={() => {
-              if (features.endlessMode) changeTab('ENDLESS');
+              if (features.endlessMode) changeMainTab('ENDLESS');
             }}
             title={
               features.endlessMode

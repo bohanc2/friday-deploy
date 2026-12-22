@@ -19,6 +19,7 @@ import { CardArt, EnemyCardBack } from './components/CardArt';
 import { DeckPile } from './components/DeckPile';
 import { EndlessRewardModal } from './components/EndlessRewardModal';
 import { HistoryBar } from './components/HistoryBar';
+import { LoadingOverlay } from './components/LoadingOverlay';
 import { OnboardingTutorial } from './components/OnboardingTutorial';
 import { SettingsModal } from './components/SettingsModal';
 import { KeywordBadge } from './components/KeywordBadge';
@@ -77,6 +78,7 @@ import {
   StageNumber,
 } from './types/game';
 import { ARCHETYPE_MAP } from './data/archetypes';
+import { LoadingQuote, getNextLoadingQuote } from './data/loadingQuotes';
 import {
   ACHIEVEMENT_MAP,
   AchievementDef,
@@ -240,6 +242,18 @@ export function App() {
   });
   const [showSettings, setShowSettings] = useState(false);
   const [showAbortConfirm, setShowAbortConfirm] = useState(false);
+  const [loadingState, setLoadingState] = useState<{
+    quote: LoadingQuote;
+    chaosTheme: boolean;
+  } | null>(null);
+  const loadingTimersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    return () => {
+      loadingTimersRef.current.forEach((id) => window.clearTimeout(id));
+      loadingTimersRef.current = [];
+    };
+  }, []);
   const [endlessProgress, setEndlessProgress] = useState<EndlessProgress>(() =>
     loadEndlessProgress()
   );
@@ -280,6 +294,35 @@ export function App() {
   const [tutorialMandatory, setTutorialMandatory] = useState(false);
   const [tutorialPhase2Step, setTutorialPhase2Step] = useState<TutorialPhase2Step | null>(null);
   const [tutorialPhase2Mandatory, setTutorialPhase2Mandatory] = useState(false);
+
+  const isOnboardingActive =
+    (showTutorial && tutorialMandatory) ||
+    tutorialPhase2Step !== null;
+
+  const runTransition = (
+    applyChange: () => void,
+    options?: { chaosTheme?: boolean; bypassGuard?: boolean }
+  ) => {
+    if (loadingState !== null) return;
+    if (!options?.bypassGuard && isOnboardingActive) {
+      applyChange();
+      return;
+    }
+    loadingTimersRef.current.forEach((id) => window.clearTimeout(id));
+    loadingTimersRef.current = [];
+
+    const quote = getNextLoadingQuote();
+    setLoadingState({ quote, chaosTheme: Boolean(options?.chaosTheme) });
+
+    const swapTimer = window.setTimeout(() => {
+      applyChange();
+    }, 400);
+    const doneTimer = window.setTimeout(() => {
+      setLoadingState(null);
+      loadingTimersRef.current = [];
+    }, 3000);
+    loadingTimersRef.current = [swapTimer, doneTimer];
+  };
   const [tutorialRewardModal, setTutorialRewardModal] = useState<{
     phase: 1 | 2;
     bonusAwarded: number;
@@ -1033,52 +1076,61 @@ export function App() {
   };
 
   const handleStartChaosReversal = (stage: StageNumber) => {
-    setHotfixMode(false);
-    setSelectedDeployCardId(null);
-    setHoveredHandIdx(null);
-    setBossBubbleText(null);
-    setIsPlayerAttacking(false);
-    setSlaBannerText(null);
-    setStage2UnlockBanner(false);
-    setCopiedReport(false);
-    setLastOutcomeDelta({
-      trophyChange: 0,
-      bonusChange: 0,
-      overtimePay: false,
-      earnedFiveNinesBadge: false,
-      earnedSGradeBonus: false,
-      isFirstChaosClear: false,
-    });
-    recordedOutcomeKeyRef.current = null;
-    sfx.playStartGame();
-    setState(createChaosReversalState(stage, Date.now()));
+    runTransition(
+      () => {
+        setHotfixMode(false);
+        setSelectedDeployCardId(null);
+        setHoveredHandIdx(null);
+        setBossBubbleText(null);
+        setIsPlayerAttacking(false);
+        setSlaBannerText(null);
+        setStage2UnlockBanner(false);
+        setCopiedReport(false);
+        setLastOutcomeDelta({
+          trophyChange: 0,
+          bonusChange: 0,
+          overtimePay: false,
+          earnedFiveNinesBadge: false,
+          earnedSGradeBonus: false,
+          isFirstChaosClear: false,
+        });
+        recordedOutcomeKeyRef.current = null;
+        sfx.playStartGame();
+        setState(createChaosReversalState(stage, Date.now()));
+      },
+      { chaosTheme: true }
+    );
   };
 
   const handleStartEndless = () => {
-    setHotfixMode(false);
-    setSelectedDeployCardId(null);
-    setHoveredHandIdx(null);
-    setBossBubbleText(null);
-    setIsPlayerAttacking(false);
-    setSlaBannerText(null);
-    setCopiedReport(false);
-    recordedOutcomeKeyRef.current = null;
-    sfx.playStartGame();
-    setState(createEndlessRunState(Date.now()));
+    runTransition(() => {
+      setHotfixMode(false);
+      setSelectedDeployCardId(null);
+      setHoveredHandIdx(null);
+      setBossBubbleText(null);
+      setIsPlayerAttacking(false);
+      setSlaBannerText(null);
+      setCopiedReport(false);
+      recordedOutcomeKeyRef.current = null;
+      sfx.playStartGame();
+      setState(createEndlessRunState(Date.now()));
+    });
   };
 
   const handleStartDaily = () => {
-    setHotfixMode(false);
-    setSelectedDeployCardId(null);
-    setHoveredHandIdx(null);
-    setBossBubbleText(null);
-    setIsPlayerAttacking(false);
-    setSlaBannerText(null);
-    setCopiedReport(false);
-    recordedOutcomeKeyRef.current = null;
-    sfx.playStartGame();
-    const validCustom = validateDeck(activeDeck).valid ? activeDeck : undefined;
-    setState(createDailyIncidentState(getTodayDateString(), validCustom));
+    runTransition(() => {
+      setHotfixMode(false);
+      setSelectedDeployCardId(null);
+      setHoveredHandIdx(null);
+      setBossBubbleText(null);
+      setIsPlayerAttacking(false);
+      setSlaBannerText(null);
+      setCopiedReport(false);
+      recordedOutcomeKeyRef.current = null;
+      sfx.playStartGame();
+      const validCustom = validateDeck(activeDeck).valid ? activeDeck : undefined;
+      setState(createDailyIncidentState(getTodayDateString(), validCustom));
+    });
   };
 
   const handleOpenTutorial = () => {
@@ -1152,28 +1204,33 @@ export function App() {
 
   const handleConfirmAbort = () => {
     if (showTutorial && tutorialMandatory) return;
-    const { nextState, returnLobbyTab } = abortDeployment(state, Date.now());
     setShowAbortConfirm(false);
-    setHotfixMode(false);
-    setSelectedDeployCardId(null);
-    setHoveredHandIdx(null);
-    setBossBubbleText(null);
-    setIsPlayerAttacking(false);
-    setSlaBannerText(null);
-    setStage2UnlockBanner(false);
-    setCopiedReport(false);
-    setNewlyUnlockedCardNames([]);
-    setLastOutcomeDelta({
-      trophyChange: 0,
-      bonusChange: 0,
-      overtimePay: false,
-      earnedFiveNinesBadge: false,
-      earnedSGradeBonus: false,
-      isFirstChaosClear: false,
-    });
-    recordedOutcomeKeyRef.current = null;
-    setLobbyTab(returnLobbyTab);
-    setState(nextState);
+    const { nextState, returnLobbyTab } = abortDeployment(state, Date.now());
+    runTransition(
+      () => {
+        setHotfixMode(false);
+        setSelectedDeployCardId(null);
+        setHoveredHandIdx(null);
+        setBossBubbleText(null);
+        setIsPlayerAttacking(false);
+        setSlaBannerText(null);
+        setStage2UnlockBanner(false);
+        setCopiedReport(false);
+        setNewlyUnlockedCardNames([]);
+        setLastOutcomeDelta({
+          trophyChange: 0,
+          bonusChange: 0,
+          overtimePay: false,
+          earnedFiveNinesBadge: false,
+          earnedSGradeBonus: false,
+          isFirstChaosClear: false,
+        });
+        recordedOutcomeKeyRef.current = null;
+        setLobbyTab(returnLobbyTab);
+        setState(nextState);
+      },
+      { chaosTheme: state.mode === 'CHAOS_REVERSAL', bypassGuard: true }
+    );
   };
 
   const handleResetProgress = (keepPlayerName: boolean) => {
@@ -1257,13 +1314,15 @@ export function App() {
     recordedOutcomeKeyRef.current = null;
     const deckToUse = canCustom ? activeDeck : getRecommendedDeck(state.stage);
     const skipSpec = !unlockedFeatures.specSelect;
-    setState((prev) => {
-      const fresh = createInitialState(prev.stage, Date.now(), skipSpec, deckToUse);
-      const withGate: GameState = {
-        ...fresh,
-        archChainEnabled: unlockedFeatures.archChain,
-      };
-      return skipSpec ? withGate : openSpecSelect(withGate);
+    runTransition(() => {
+      setState((prev) => {
+        const fresh = createInitialState(prev.stage, Date.now(), skipSpec, deckToUse);
+        const withGate: GameState = {
+          ...fresh,
+          archChainEnabled: unlockedFeatures.archChain,
+        };
+        return skipSpec ? withGate : openSpecSelect(withGate);
+      });
     });
   };
 
@@ -1397,27 +1456,38 @@ export function App() {
 
   if (showTitle) {
     return (
-      <TitleScreen
-        muted={muted}
-        onToggleMute={toggleMute}
-        onEnterLobby={() => {
-          audioMixer.ensureContext();
-          audioMixer.applySettings(audioSettings);
-          bgm.start();
-          setShowTitle(false);
-          if (!loadTutorialPhase1Done()) {
-            const stage1Rec = getRecommendedDeck(1);
-            const fresh = createInitialState(1, Date.now(), true, stage1Rec);
-            setState({ ...fresh, archChainEnabled: unlockedFeatures.archChain });
-            setTutorialMandatory(true);
-            setShowTutorial(true);
-          } else if (!loadTutorialPhase2Done()) {
-            setLobbyTab('BATTLE');
-            setTutorialPhase2Mandatory(true);
-            setTutorialPhase2Step('PROMPT_GACHA');
-          }
-        }}
-      />
+      <>
+        <TitleScreen
+          muted={muted}
+          onToggleMute={toggleMute}
+          onEnterLobby={() => {
+            audioMixer.ensureContext();
+            audioMixer.applySettings(audioSettings);
+            bgm.start();
+            if (!loadTutorialPhase1Done()) {
+              setShowTitle(false);
+              const stage1Rec = getRecommendedDeck(1);
+              const fresh = createInitialState(1, Date.now(), true, stage1Rec);
+              setState({ ...fresh, archChainEnabled: unlockedFeatures.archChain });
+              setTutorialMandatory(true);
+              setShowTutorial(true);
+            } else if (!loadTutorialPhase2Done()) {
+              setShowTitle(false);
+              setLobbyTab('BATTLE');
+              setTutorialPhase2Mandatory(true);
+              setTutorialPhase2Step('PROMPT_GACHA');
+            } else {
+              runTransition(() => setShowTitle(false), { bypassGuard: true });
+            }
+          }}
+        />
+        {loadingState && (
+          <LoadingOverlay
+            quote={loadingState.quote}
+            chaosTheme={loadingState.chaosTheme}
+          />
+        )}
+      </>
     );
   }
 
@@ -1440,6 +1510,9 @@ export function App() {
           deckWarning={deckWarning}
           onSelectStage={(s) => handleSelectStage(s, lobbyTab)}
           onTabChange={setLobbyTab}
+          onMainTabTransition={(next) =>
+            runTransition(() => setLobbyTab(next))
+          }
           onAutoBlueprintConsumed={() => setAutoOpenBlueprintStage(null)}
           onSelectSlot={handleSelectSlot}
           onAddCard={handleAddCard}
@@ -1536,12 +1609,28 @@ export function App() {
             </div>
           );
         })()}
+        {loadingState && (
+          <LoadingOverlay
+            quote={loadingState.quote}
+            chaosTheme={loadingState.chaosTheme}
+          />
+        )}
       </>
     );
   }
 
   if (state.screen === 'SPEC_SELECT') {
-    return <SpecSelectModal stage={state.stage} onChoose={handleChooseSpec} />;
+    return (
+      <>
+        <SpecSelectModal stage={state.stage} onChoose={handleChooseSpec} />
+        {loadingState && (
+          <LoadingOverlay
+            quote={loadingState.quote}
+            chaosTheme={loadingState.chaosTheme}
+          />
+        )}
+      </>
+    );
   }
 
   const hotfixUnlocked = isHotfixUnlocked(state);
@@ -2688,7 +2777,9 @@ export function App() {
             <div className="review-actions">
               <button
                 className="cr-btn restart-btn"
-                onClick={() => handleSelectStage(state.stage, 'ENDLESS')}
+                onClick={() =>
+                  runTransition(() => handleSelectStage(state.stage, 'ENDLESS'))
+                }
               >
                 {t('victory.endlessBackBtn')}
               </button>
@@ -2706,7 +2797,9 @@ export function App() {
           state={state}
           playerName={settings.playerName}
           trophyLost={lastOutcomeDelta.trophyChange}
-          onReturnMap={() => handleSelectStage(state.stage, 'STAGES')}
+          onReturnMap={() =>
+            runTransition(() => handleSelectStage(state.stage, 'STAGES'))
+          }
           onRetry={() => {
             recordedOutcomeKeyRef.current = null;
             setLastOutcomeDelta({
@@ -2794,7 +2887,11 @@ export function App() {
             <div className="review-actions">
               <button
                 className="cr-btn restart-btn"
-                onClick={() => handleSelectStage(state.stage, 'STAGES')}
+                onClick={() =>
+                  runTransition(() => handleSelectStage(state.stage, 'STAGES'), {
+                    chaosTheme: true,
+                  })
+                }
               >
                 {t('victory.returnMapBtn')}
               </button>
@@ -2922,13 +3019,15 @@ export function App() {
                 <button
                   className="cr-btn restart-btn"
                   onClick={() => {
-                    if (state.result === 'VICTORY' && state.mode === 'CAMPAIGN') {
-                      setAutoOpenBlueprintStage(state.stage);
-                    }
-                    handleSelectStage(
-                      state.stage,
-                      state.mode === 'DAILY' ? 'BATTLE' : 'STAGES'
-                    );
+                    runTransition(() => {
+                      if (state.result === 'VICTORY' && state.mode === 'CAMPAIGN') {
+                        setAutoOpenBlueprintStage(state.stage);
+                      }
+                      handleSelectStage(
+                        state.stage,
+                        state.mode === 'DAILY' ? 'BATTLE' : 'STAGES'
+                      );
+                    });
                   }}
                 >
                   {state.mode === 'DAILY'
@@ -2940,7 +3039,9 @@ export function App() {
                 {state.result === 'VICTORY' && state.mode === 'CAMPAIGN' && nextStage && (
                   <button
                     className="cr-btn next-stage-btn"
-                    onClick={() => handleSelectStage(nextStage, 'BATTLE')}
+                    onClick={() =>
+                      runTransition(() => handleSelectStage(nextStage, 'BATTLE'))
+                    }
                   >
                     {t('victory.nextStageBtn', { stage: nextStage })}
                   </button>
@@ -3000,6 +3101,12 @@ export function App() {
           onSaveName={handleSavePlayerName}
           onResetProgress={handleResetProgress}
           onClose={() => setShowSettings(false)}
+        />
+      )}
+      {loadingState && (
+        <LoadingOverlay
+          quote={loadingState.quote}
+          chaosTheme={loadingState.chaosTheme}
         />
       )}
     </div>
