@@ -279,17 +279,105 @@ const ART_BG: Record<string, string> = {
   ebpf_cilium: 'linear-gradient(145deg, #10b981, #064e3b)',
 };
 
+/**
+ * Light hex overrides for brand logos whose official colors are too dark
+ * to read cleanly against the unified dark neutral #162033 card art frame.
+ */
+const BRAND_ICON_COLOR: Record<string, string> = {
+  apachekafka: 'e2e8f0',
+  websocket_gw: 'e2e8f0',
+  socketdotio: 'e2e8f0',
+  envoyproxy: '93c5fd',
+  apachezookeeper: '86efac',
+  amazondynamodb: '60a5fa',
+  postgresql: '60a5fa',
+  mysql: '38bdf8',
+  cockroachlabs: '67e8f9',
+  memcached: 'a7f3d0',
+};
+
+/** Vivid accent icon colors for Lucide fallback glyphs on unified dark #162033 player frames */
+const FALLBACK_ICON_COLOR: Record<string, string> = {
+  browser_cache: '#38bdf8',
+  dns_resolver: '#7dd3fc',
+  topk_cache: '#fb7185',
+  geodns: '#38bdf8',
+  url_frontier: '#fbbf24',
+  dlq_retry: '#fb923c',
+  hinted_handoff: '#c4b5fd',
+  dag_transcoder: '#c084fc',
+  fixed_window: '#93c5fd',
+  bloom_filter: '#818cf8',
+  uuid_v4: '#2dd4bf',
+  token_bucket: '#fbbf24',
+  leaking_bucket: '#22d3ee',
+  base62_encoder: '#fde047',
+  snowflake_id: '#67e8f9',
+  qps_calculator: '#93c5fd',
+  backpressure: '#e879f9',
+  sliding_window_log: '#60a5fa',
+  trie_tree: '#34d399',
+  stateless_web: '#7dd3fc',
+  heartbeat_mgr: '#f472b6',
+  gossip_protocol: '#c084fc',
+  consistent_hashing: '#34d399',
+  virtual_nodes: '#fbbf24',
+  merkle_tree: '#a78bfa',
+  fanout_read: '#c084fc',
+  fanout_write: '#fbbf24',
+  k8s_hpa: '#60a5fa',
+  quorum_consensus: '#38bdf8',
+  envoy_proxy: '#60a5fa',
+  google_spanner: '#34d399',
+  ebpf_cilium: '#4ade80',
+  redis: '#f87171',
+  memcached: '#34d399',
+  nginx_lb: '#4ade80',
+  cdn: '#fb923c',
+  kafka: '#e2e8f0',
+  rabbitmq: '#fb923c',
+  postgres_sql: '#60a5fa',
+  read_replica: '#38bdf8',
+  sharded_mysql: '#67e8f9',
+  mongodb: '#4ade80',
+  neo4j_graph: '#38bdf8',
+  cassandra: '#7dd3fc',
+  dynamodb: '#60a5fa',
+  auto_scaling: '#60a5fa',
+  block_server: '#86efac',
+  sla_monitor: '#fb923c',
+  api_contract: '#86efac',
+  api_gateway: '#c084fc',
+  maglev_lb: '#60a5fa',
+  apns_fcm_worker: '#fbbf24',
+  websocket_gw: '#e2e8f0',
+  delta_sync: '#60a5fa',
+  abr_hls: '#f87171',
+  zookeeper: '#86efac',
+  multi_dc: '#60a5fa',
+};
+
 export const CardArt: React.FC<Props> = ({ card, size = 32 }) => {
   const [imgFailed, setImgFailed] = useState(false);
   const slug = BRAND_SLUGS[card.templateId];
-  const bg =
-    ART_BG[card.templateId] ??
-    (card.faction === 'BOSS'
-      ? 'linear-gradient(145deg, #ef4444, #7f1d1d)'
-      : 'linear-gradient(145deg, #38bdf8, #1d4ed8)');
+  const isBoss = card.faction === 'BOSS';
+  // Unify ALL player card art frames to one crisp dark neutral base so logos stand out cleanly
+  const bg = isBoss
+    ? ART_BG[card.templateId] ?? 'linear-gradient(145deg, #ef4444, #7f1d1d)'
+    : '#162033';
+  const iconColor = isBoss
+    ? '#ffffff'
+    : FALLBACK_ICON_COLOR[card.templateId] ?? '#7dd3fc';
+  const brandSrc = slug
+    ? BRAND_ICON_COLOR[slug]
+      ? `https://cdn.simpleicons.org/${slug}/${BRAND_ICON_COLOR[slug]}`
+      : isBoss
+        ? `https://cdn.simpleicons.org/${slug}/ffffff`
+        : `https://cdn.simpleicons.org/${slug}`
+    : null;
 
   const renderFallbackIcon = () => {
-    const p = { size, strokeWidth: 2.4, color: '#ffffff' };
+    const p = { size, strokeWidth: 2.4, color: iconColor };
     switch (card.templateId) {
       // Player unique icons + offline fallbacks for brand cards
       case 'browser_cache': return <HardDrive {...p} />;
@@ -381,11 +469,11 @@ export const CardArt: React.FC<Props> = ({ card, size = 32 }) => {
 
   return (
     <div className="card-art-frame" style={{ background: bg }}>
-      <div className="card-art-shine" />
+      {!isBoss ? null : <div className="card-art-shine" />}
       <div className="card-art-glyph">
-        {slug && !imgFailed ? (
+        {brandSrc && !imgFailed ? (
           <img
-            src={`https://cdn.simpleicons.org/${slug}/ffffff`}
+            src={brandSrc}
             alt={card.templateId}
             width={size}
             height={size}
