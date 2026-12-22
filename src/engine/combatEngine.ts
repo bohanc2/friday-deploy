@@ -778,6 +778,7 @@ export function createInitialState(
     pendingBonusMana: 0,
     unspentManaLastTurn: 0,
     hotfixPoints: GAME_CONFIG.INITIAL_HOTFIX_POINTS,
+    scaleUpUsedThisTurn: false,
     deck: pDraw.deck,
     hand: pDraw.hand,
     board: [],
@@ -906,7 +907,11 @@ export function canPlayCard(state: GameState, cardInstanceId: string): boolean {
   return true;
 }
 
-export function playCard(state: GameState, cardInstanceId: string): GameState {
+export function playCard(
+  state: GameState,
+  cardInstanceId: string,
+  targetIndex?: number
+): GameState {
   if (!canPlayCard(state, cardInstanceId)) return state;
 
   const idx = state.hand.findIndex((c) => c.instanceId === cardInstanceId);
@@ -930,7 +935,11 @@ export function playCard(state: GameState, cardInstanceId: string): GameState {
 
   if (card.kind === 'MINION') {
     const unit = cardToUnit(card, 'PLAYER', state);
-    nextBoard.push(unit);
+    const insertIdx =
+      typeof targetIndex === 'number' && Number.isFinite(targetIndex)
+        ? Math.max(0, Math.min(nextBoard.length, Math.floor(targetIndex)))
+        : nextBoard.length;
+    nextBoard.splice(insertIdx, 0, unit);
     events.push({
       id: `evt_${nextIdRef.value++}`,
       phase: 'PLAYER_TURN',
@@ -941,7 +950,7 @@ export function playCard(state: GameState, cardInstanceId: string): GameState {
 
     // Trophy Lab Legendary: Envoy Proxy grants cache shield to adjacent neighbors!
     if (card.templateId === 'envoy_proxy') {
-      const deployedIdx = nextBoard.length - 1;
+      const deployedIdx = insertIdx;
       const defaultShieldMax = state.activeSpec?.effects.doubleCacheShield ? 2 : 1;
       [deployedIdx - 1, deployedIdx + 1].forEach((nIdx) => {
         if (nIdx >= 0 && nIdx < nextBoard.length && !nextBoard[nIdx].isDying) {
@@ -1615,9 +1624,15 @@ export function signSlaPledge(state: GameState): GameState {
   };
 }
 
-export function canApplyHotfix(state: GameState, unitInstanceId: string): boolean {
+export function canScaleUp(state: GameState): boolean {
   if (state.phase !== 'PLAYER_TURN' || state.result !== null) return false;
   if (!isHotfixUnlocked(state) || state.hotfixPoints <= 0) return false;
+  if (state.scaleUpUsedThisTurn) return false;
+  return state.board.some((u) => !u.isDying);
+}
+
+export function canApplyHotfix(state: GameState, unitInstanceId: string): boolean {
+  if (!canScaleUp(state)) return false;
   return state.board.some((u) => u.instanceId === unitInstanceId && !u.isDying);
 }
 
@@ -1666,6 +1681,7 @@ export function applyHotfix(state: GameState, unitInstanceId: string): GameState
   return {
     ...state,
     hotfixPoints: state.hotfixPoints - 1,
+    scaleUpUsedThisTurn: true,
     board: nextBoard,
     selectedAttackerId: null,
     pendingEvents: events,
@@ -3211,6 +3227,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
       resolutionStep: nextStep,
       maxMana: nextMaxMana,
       mana: nextMana,
+      scaleUpUsedThisTurn: false,
       pendingBonusMana: cb.pendingBonusMana,
       deck: cb.deck,
       hand: cb.hand,
@@ -3361,6 +3378,7 @@ export function advanceEndlessToNextWave(
     pendingBonusMana: 0,
     unspentManaLastTurn: 0,
     hotfixPoints: GAME_CONFIG.INITIAL_HOTFIX_POINTS,
+    scaleUpUsedThisTurn: false,
     deck: pDraw.deck,
     hand: pDraw.hand,
     board: [],

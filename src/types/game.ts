@@ -459,15 +459,21 @@ export interface SpecEffect {
 export interface SpecOption {
   id: string;
   title: string;
+  /** Decision rationale shown BEFORE picking (no numeric stats spoiled) */
+  decisionDesc: string;
+  /** True for a sound architectural decision; false for an anti-pattern trap */
+  isGood: boolean;
   badgeLabel: string;
   summary: string;
+  /** Concise real-world engineering takeaway revealed AFTER picking */
+  lesson: string;
   effects: SpecEffect;
 }
 
 export interface StageSpecDecision {
   stage: StageNumber;
   prompt: string;
-  options: [SpecOption, SpecOption];
+  options: [SpecOption, SpecOption, SpecOption];
 }
 
 export interface SynergyDef {
@@ -637,6 +643,8 @@ export interface GameState {
   pendingBonusMana: number;
   unspentManaLastTurn: number;
   hotfixPoints: number;
+  /** Limits Scale Up to once per player turn */
+  scaleUpUsedThisTurn: boolean;
   deck: CardInstance[];
   hand: CardInstance[];
   board: BoardUnit[];

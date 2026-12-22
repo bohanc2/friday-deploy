@@ -1,0 +1,137 @@
+import { describe, expect, it } from 'vitest';
+import { PLAYER_CARD_CATALOG } from '../../data/cards';
+import { STAGE_SPEC_DECISIONS } from '../../data/learning';
+import { STAGE_SPEC_DECISIONS_EN } from '../../i18n/data/learningEn';
+import { computeArchitectureChain } from '../architectureChain';
+import {
+  advanceEnemyPhase,
+  applyHotfix,
+  canApplyHotfix,
+  canScaleUp,
+  createInitialState,
+  playCard,
+  startEndTurn,
+} from '../combatEngine';
+import type { CardInstance, GameState, StageNumber } from '../../types/game';
+
+function makeHandCard(templateId: string, instanceId: string): CardInstance {
+  const def = PLAYER_CARD_CATALOG[templateId];
+  return { ...def, instanceId };
+}
+
+function advanceToNextPlayerTurn(state: GameState): GameState {
+  let s = startEndTurn(state);
+  let guard = 0;
+  while (s.phase !== 'PLAYER_TURN' && s.phase !== 'GAME_OVER' && guard < 40) {
+    s = advanceEnemyPhase(s);
+    guard += 1;
+  }
+  return s;
+}
+
+describe('Board placement, Scale Up turn limit, and Step 1 blind 3-choice specs', () => {
+  it('inserts nodes at targetIndex to assemble a full T1->T2->T3->T4->T5 five-chain', () => {
+    let state: GameState = {
+      ...createInitialState(2, 42, true),
+      mana: 10,
+      maxMana: 10,
+      board: [],
+      hand: [
+        makeHandCard('cdn', 'c_t1'),          // T1 Edge
+        makeHandCard('nginx_lb', 'c_t2'),     // T2 LB
+        makeHandCard('redis', 'c_t3'),        // T3 Cache
+        makeHandCard('kafka', 'c_t4'),        // T4 Queue
+        makeHandCard('postgres_sql', 'c_t5'), // T5 DB
+      ],
+    };
+
+    // Intentionally deploy out of order and insert into exact ascending slots!
+    state = playCard({ ...state, mana: 10 }, 'c_t5', 0); // [T5]
+    state = playCard({ ...state, mana: 10 }, 'c_t1', 0); // [T1, T5]
+    state = playCard({ ...state, mana: 10 }, 'c_t3', 1); // [T1, T3, T5]
+    state = playCard({ ...state, mana: 10 }, 'c_t2', 1); // [T1, T2, T3, T5]
+    state = playCard({ ...state, mana: 10 }, 'c_t4', 3); // [T1, T2, T3, T4, T5]
+
+    expect(state.board.map((u) => u.templateId)).toEqual([
+      'cdn',
+      'nginx_lb',
+      'redis',
+      'kafka',
+      'postgres_sql',
+    ]);
+
+    const chain = computeArchitectureChain(state.board);
+    expect(chain.length).toBe(5);
+    expect(chain.isComplete).toBe(true);
+    expect(chain.multiplier).toBeCloseTo(2.5, 5);
+  });
+
+  it('limits Scale Up to once per player turn and resets cleanly on the next turn', () => {
+    let state: GameState = {
+      ...createInitialState(1, 99, true),
+      turn: 4,
+      mana: 10,
+      maxMana: 10,
+      hotfixPoints: 2,
+      scaleUpUsedThisTurn: false,
+      board: [],
+      hand: [makeHandCard('nginx_lb', 'lb_1')],
+      boss: {
+        ...createInitialState(1, 99, true).boss,
+        hand: [],
+        deck: [],
+        board: [],
+      },
+    };
+
+    state = playCard(state, 'lb_1', 0);
+    const unitId = state.board[0].instanceId;
+
+    expect(canScaleUp(state)).toBe(true);
+    expect(canApplyHotfix(state, unitId)).toBe(true);
+
+    // First Scale Up succeeds and locks further use this turn
+    state = applyHotfix(state, unitId);
+    expect(state.hotfixPoints).toBe(1);
+    expect(state.scaleUpUsedThisTurn).toBe(true);
+    expect(canScaleUp(state)).toBe(false);
+    expect(canApplyHotfix(state, unitId)).toBe(false);
+
+    // Attempting a second Scale Up on the same turn is a no-op
+    const blocked = applyHotfix(state, unitId);
+    expect(blocked.hotfixPoints).toBe(1);
+
+    // Next player turn resets the flag so the remaining point can be spent
+    state = advanceToNextPlayerTurn(state);
+    expect(state.phase).toBe('PLAYER_TURN');
+    expect(state.scaleUpUsedThisTurn).toBe(false);
+    expect(canScaleUp(state)).toBe(true);
+    state = applyHotfix(state, unitId);
+    expect(state.hotfixPoints).toBe(0);
+    expect(state.scaleUpUsedThisTurn).toBe(true);
+  });
+
+  it('gives all 16 stages 3 clarification options with >=1 good choice and full bilingual text', () => {
+    const cjk = /[\u4e00-\u9fff]/;
+    for (let s = 1; s <= 16; s++) {
+      const stage = s as StageNumber;
+      const spec = STAGE_SPEC_DECISIONS[stage];
+      const specEn = STAGE_SPEC_DECISIONS_EN[stage];
+
+      expect(spec.options.length, `Stage ${stage} should have 3 options`).toBe(3);
+      const goodCount = spec.options.filter((o) => o.isGood).length;
+      expect(goodCount, `Stage ${stage} needs >=1 good option`).toBeGreaterThanOrEqual(1);
+
+      for (const opt of spec.options) {
+        expect(opt.decisionDesc.trim().length, `empty decisionDesc ${opt.id}`).toBeGreaterThan(0);
+        expect(opt.lesson.trim().length, `empty lesson ${opt.id}`).toBeGreaterThan(0);
+
+        const enOpt = specEn.options[opt.id];
+        expect(enOpt, `missing EN spec option ${stage}.${opt.id}`).toBeTruthy();
+        expect(enOpt.decisionDesc.trim().length).toBeGreaterThan(0);
+        expect(enOpt.lesson.trim().length).toBeGreaterThan(0);
+        expect(JSON.stringify(enOpt), `CJK in EN spec ${stage}.${opt.id}`).not.toMatch(cjk);
+      }
+    }
+  });
+});
