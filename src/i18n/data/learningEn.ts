@@ -2,8 +2,10 @@ import type { CardKnowledge, StageNumber } from '../../types/game';
 
 export interface SpecOptionEn {
   title: string;
+  decisionDesc: string;
   badgeLabel: string;
   summary: string;
+  lesson: string;
 }
 
 export const STAGE_SPEC_DECISIONS_EN: Record<
@@ -11,227 +13,392 @@ export const STAGE_SPEC_DECISIONS_EN: Record<
   { prompt: string; options: Record<string, SpecOptionEn> }
 > = {
   1: {
-    prompt: 'Ch. 1: Starting from scratch, which scaling strategy do you pick first?',
+    prompt: 'Ch. 1: Traffic is growing fast from day one. Which scaling path do you pick first?',
     options: {
-      CH1_VERTICAL: {
-        title: 'Scale Up First',
-        badgeLabel: 'Vertical (Cap 8)',
-        summary: '+1 Budget on Turn 1, but max Budget cap locked at 8.',
-      },
       CH1_HORIZONTAL: {
-        title: 'Scale Out First',
+        title: 'Stateless Horizontal Scale + LB',
+        decisionDesc: 'Split the web tier into stateless nodes behind a Load Balancer so you can add machines freely.',
         badgeLabel: 'Horizontal (+LB)',
         summary: 'Start with 1 extra Nginx LB, but -1 Budget on Turn 1.',
+        lesson: 'Stateless horizontal scaling removes single-node ceilings and avoids single points of failure.',
+      },
+      CH1_VERTICAL: {
+        title: 'Upgrade One Beefy Server First',
+        decisionDesc: 'Max out CPU and RAM on a single host to defer distributed-system complexity.',
+        badgeLabel: 'Vertical (Cap 8)',
+        summary: '+1 Budget on Turn 1, but max Budget cap locked at 8.',
+        lesson: 'Scaling up is fast early on, but hardware hits a hard ceiling and lacks failover.',
+      },
+      CH1_MONOLITH_DB: {
+        title: 'Store Images & Sessions in One DB',
+        decisionDesc: 'Keep static assets, login sessions, and orders together in one MySQL instance to stay tidy.',
+        badgeLabel: 'Trap: Bloated Single DB',
+        summary: 'Enemies gain +1 ATK and +1 piercing damage on every hit.',
+        lesson: 'Cramming blobs and sessions into MySQL exhausts connections instantly—offload to CDN and Redis.',
       },
     },
   },
   2: {
-    prompt: 'Ch. 2: Which traffic baseline do you size capacity for?',
+    prompt: 'Ch. 2: Before launch, which baseline do you use for capacity estimation?',
     options: {
       CH2_PEAK_RESERVE: {
-        title: 'Reserve for Peak',
+        title: 'Size for Peak QPS + Headroom',
+        decisionDesc: 'Estimate bandwidth, RAM, and instances using peak traffic (2-5x average) with safety margin.',
         badgeLabel: 'Peak Buffer (+15 SLA)',
         summary: '+15 starting SLA, but -1 Budget on Turn 1.',
+        lesson: 'Systems rarely fail on average traffic—they fall over during flash peaks.',
       },
       CH2_AVG_COST: {
-        title: 'Tight Avg-QPS Budget',
+        title: 'Buy Tightly for Average QPS',
+        decisionDesc: 'Avoid idle spend at launch and scale manually once monitoring fires.',
         badgeLabel: 'Lean Sizing (+1 Coin)',
         summary: '+1 Budget on Turn 1, but enemy nodes gain +1 ATK.',
+        lesson: 'Average-QPS sizing cuts cloud bills, yet risks cascading outages without auto-scaling.',
+      },
+      CH2_SKIP_MATH: {
+        title: 'Skip Math & Reuse Staging Specs',
+        decisionDesc: 'Deadlines are tight—ship with last year’s test environment sizing and see what happens.',
+        badgeLabel: 'Trap: Blind Guessing',
+        summary: '-8 starting SLA and enemies gain +1 ATK.',
+        lesson: 'Skipping order-of-magnitude math often blows up disk, bandwidth, and connections on day one.',
       },
     },
   },
   3: {
-    prompt: 'Ch. 3: Where do you focus first in your design framework?',
+    prompt: 'Ch. 3: At Step 1 of system design, where do you focus first?',
     options: {
       CH3_STRICT_SLA: {
-        title: 'Lock Down NFRs / SLA',
+        title: 'Clarify Scope & NFR / SLA Metrics',
+        decisionDesc: 'Confirm DAU, latency, availability, and read/write ratio before drawing boxes.',
         badgeLabel: 'Strict SLA (-AoE)',
         summary: '+10 starting SLA & enemy AoE -1 dmg, but -1 Budget on Turn 1.',
+        lesson: 'Clear constraints prevent over-engineering and anchor every trade-off on the real bottleneck.',
       },
       CH3_FAST_MVP: {
-        title: 'Sketch Fast MVP',
-        badgeLabel: 'Fast MVP (+OpenAPI)',
+        title: 'Draft Core APIs & Data Schema',
+        decisionDesc: 'Lock down endpoint contracts early so frontend and backend can iterate in parallel.',
+        badgeLabel: 'API First (+OpenAPI)',
         summary: 'Start with 1 extra OpenAPI Spec, but enemies gain +1 ATK.',
+        lesson: 'Sharp API contracts cut friction, though you still need explicit NFR guardrails.',
+      },
+      CH3_JUMP_K8S: {
+        title: 'Jump Straight to Microservices & K8s',
+        decisionDesc: 'Deploy a service mesh, multiple queues, and multi-region clusters before asking any questions.',
+        badgeLabel: 'Trap: Over-Engineered',
+        summary: 'Budget cap locked at 8 and -1 Budget on Turn 1.',
+        lesson: 'Adding microservices before proving scale only piles on latency, ops overhead, and cloud cost.',
       },
     },
   },
   4: {
-    prompt: 'Ch. 4: How should your Rate Limiter handle excess traffic?',
+    prompt: 'Ch. 4: How should your Rate Limiter handle excessive or burst traffic?',
     options: {
       CH4_STRICT_RATE: {
-        title: 'Hard Limit Block',
-        badgeLabel: 'Hard Limit (Shield)',
+        title: 'Distributed Limiting at API Gateway',
+        decisionDesc: 'Enforce shared Redis counters at the gateway edge and reject excess traffic with HTTP 429.',
+        badgeLabel: 'Hard Limit (+Shield)',
         summary: 'Deployed nodes start with 1 Cache Shield, but enemies gain +1 ATK.',
+        lesson: 'Stopping abusive traffic at the edge gateway protects backend CPU and database pools.',
       },
       CH4_BURST_ALLOW: {
-        title: 'Soft Limit Bursts',
+        title: 'Token Bucket for Short Bursts',
+        decisionDesc: 'Absorb brief user bursts smoothly while capping long-term average throughput.',
         badgeLabel: 'Burst Friendly (+Token)',
         summary: 'Start with 1 extra Token Bucket, but enemy hits deal +1 piercing.',
+        lesson: 'Token Bucket balances UX and safety; pair with Sliding Window Log to block boundary spikes.',
+      },
+      CH4_LOCAL_MEM: {
+        title: 'Count IPs in Local Server Memory',
+        decisionDesc: 'Skip Redis and track request counts inside each web server’s local dictionary to save cost.',
+        badgeLabel: 'Trap: Broken Local Limit',
+        summary: 'Enemy attacks deal +2 piercing damage.',
+        lesson: 'Behind a load balancer, per-host memory counters multiply the real allowed rate by N servers.',
       },
     },
   },
   5: {
-    prompt: 'Ch. 5: How many Virtual Nodes do you place on the hash ring?',
+    prompt: 'Ch. 5: How do you distribute cache keys across multiple nodes?',
     options: {
-      CH5_FEW_VNODE: {
-        title: 'Few VNodes',
-        badgeLabel: 'Low VNode (+1 Coin/+1 ATK)',
-        summary: '+1 Budget T1 & allies +1 ATK, but enemies also +1 ATK (skew).',
-      },
       CH5_MANY_VNODE: {
-        title: 'Many VNodes',
+        title: 'Consistent Hashing + Many VNodes',
+        decisionDesc: 'Map each physical server to hundreds of virtual ring points to shrink key remapping on failures.',
         badgeLabel: 'High VNode (-2 AoE)',
         summary: 'Enemy Rehashing & AoE dmg -2, but -1 Budget on Turn 1.',
+        lesson: 'Virtual nodes eliminate skew so adding or removing a host remaps only ~1/N of cached keys.',
+      },
+      CH5_FEW_VNODE: {
+        title: 'Consistent Hashing with Few VNodes',
+        decisionDesc: 'Minimize hash-ring memory footprint first and expand ring density later.',
+        badgeLabel: 'Low VNode (+1 Coin/+1 ATK)',
+        summary: '+1 Budget T1 & allies +1 ATK, but enemies also +1 ATK (skew).',
+        lesson: 'Too few virtual nodes create uneven ring arcs that overload a few unlucky hosts.',
+      },
+      CH5_SIMPLE_MOD: {
+        title: 'Use Simple hash(key) % N Routing',
+        decisionDesc: 'Keep routing to a single readable modulo line with zero extra ring maintenance.',
+        badgeLabel: 'Trap: Modulo Avalanche',
+        summary: 'Enemies gain +1 ATK and -8 starting SLA.',
+        lesson: 'Changing N invalidates nearly every key at once, triggering a massive cache miss avalanche.',
       },
     },
   },
   6: {
-    prompt: 'Ch. 6: Under a Network Partition, which CAP guarantee wins?',
+    prompt: 'Ch. 6: Under the CAP theorem, which guarantee wins during a partition?',
     options: {
       CH6_CP: {
         title: 'CP Strong Consistency',
+        decisionDesc: 'Like a bank ledger, reject writes during a split rather than serve stale or conflicting data.',
         badgeLabel: 'CP Strong',
         summary: 'Double Cache Shields (2 layers), but Partition locks card play next turn.',
+        lesson: 'CP preserves correctness at the cost of temporarily turning away traffic during partitions.',
       },
       CH6_AP: {
         title: 'AP High Availability',
+        decisionDesc: 'Like a shopping cart, keep accepting writes and reconcile conflicts later with Merkle Trees.',
         badgeLabel: 'AP Always-On',
         summary: 'Never locked out of playing cards, but enemy hits deal +2 piercing.',
+        lesson: 'AP stays responsive under outages, trading away temporary consistency for uptime.',
+      },
+      CH6_TRY_CA: {
+        title: 'Demand CA: Zero Latency & Zero Splits',
+        decisionDesc: 'Promise both 100% consistency and 100% uptime across continents assuming networks never drop.',
+        badgeLabel: 'Trap: Ignores CAP',
+        summary: 'Enemies gain +1 ATK and -8 starting SLA.',
+        lesson: 'Fiber cuts happen inevitably—distributed systems cannot wish away P; you must pick CP or AP.',
       },
     },
   },
   7: {
-    prompt: 'Ch. 7: Which distributed Unique ID generator do you choose?',
+    prompt: 'Ch. 7: Which distributed Unique ID generator do you adopt?',
     options: {
       CH7_SNOWFLAKE: {
-        title: 'Snowflake ID',
+        title: 'Snowflake 64-bit Ordered ID',
+        decisionDesc: 'Combine timestamp, worker ID, and sequence locally for fast, index-friendly unique keys.',
         badgeLabel: 'Snowflake (+1 ATK)',
         summary: 'Allies gain +1 ATK, but enemies also +1 ATK (clock skew risk).',
+        lesson: 'Time-ordered 64-bit IDs keep B-Tree indexes happy, as long as you guard against clock rollback.',
       },
       CH7_UUID: {
-        title: 'UUID v4',
+        title: 'Generate UUID v4 Locally',
+        decisionDesc: 'Zero coordination or worker IDs needed—every server generates keys independently.',
         badgeLabel: 'UUID (+1 DEF)',
         summary: 'Allies +1 DEF & start with UUID v4, but enemies +1 ATK (index frag).',
+        lesson: 'UUID v4 is simple and decentralized, but random 128-bit keys fragment database indexes.',
+      },
+      CH7_SINGLE_INC: {
+        title: 'Shared Single MySQL AUTO_INCREMENT',
+        decisionDesc: 'Keep familiar integer keys by routing every microservice through one central counter table.',
+        badgeLabel: 'Trap: Central Lock',
+        summary: '-1 Budget on Turn 1 and enemies gain +1 ATK.',
+        lesson: 'A single DB counter becomes a brutal bottleneck and single point of failure across regions.',
       },
     },
   },
   8: {
-    prompt: 'Ch. 8: Which HTTP redirect code for your URL Shortener?',
+    prompt: 'Ch. 8: Which HTTP redirect strategy powers your URL Shortener?',
     options: {
       CH8_301: {
         title: '301 Permanent Redirect',
+        decisionDesc: 'Let browsers cache the destination URL so repeat clicks skip your servers completely.',
         badgeLabel: '301 (-1 Cost)',
         summary: 'All cards cost 1 less Budget, but Budget cap locked at 8.',
+        lesson: '301 cuts read traffic dramatically, but blinds you to real-time click analytics.',
       },
       CH8_302: {
         title: '302 Temporary Redirect',
+        decisionDesc: 'Route every click through your service to preserve analytics and instant link updates.',
         badgeLabel: '302 (Peek Enemy)',
         summary: 'Reveal 1 enemy card in hand for intel, but enemies gain +1 ATK.',
+        lesson: 'When click tracking or dynamic rerouting matters, 302 keeps every visit visible.',
+      },
+      CH8_POLL_DB: {
+        title: 'Run Full-Table LIKE Scans per Click',
+        decisionDesc: 'Skip Base62 indexing and caching—just query the whole URL table directly on redirect.',
+        badgeLabel: 'Trap: Full Scan',
+        summary: 'Enemy attacks deal +2 piercing damage.',
+        lesson: 'URL shorteners are heavily read-skewed (100:1); unindexed scans melt the database instantly.',
       },
     },
   },
   9: {
-    prompt: 'Ch. 9: How strict is your Web Crawler politeness policy?',
+    prompt: 'Ch. 9: How should your Web Crawler regulate speed and avoid loops?',
     options: {
       CH9_POLITE: {
-        title: 'Strict Politeness',
+        title: 'URL Frontier + Strict Politeness',
+        decisionDesc: 'Bucket URLs by host, honor robots.txt, and pace requests per domain.',
         badgeLabel: 'Polite (+10 SLA)',
         summary: '+10 SLA & start with Local DNS Cache, but -1 Budget on Turn 1.',
+        lesson: 'Respecting politeness stops target sites from IP-banning you as a DDoS source.',
       },
       CH9_AGGRESSIVE: {
-        title: 'Aggressive Parallelism',
+        title: 'High-Parallel Crawl + Deduplication',
+        decisionDesc: 'Increase concurrent workers for fresher indexing while filtering repeats.',
         badgeLabel: 'Fast Crawl (+1 ATK)',
         summary: 'Allies gain +1 ATK, but enemy hits deal +1 block piercing.',
+        lesson: 'Aggressive crawlers improve freshness but risk rate-limit bans without smart throttling.',
+      },
+      CH9_NO_DEDUP: {
+        title: 'Crawl Every Link Without Deduplication',
+        decisionDesc: 'Skip maintaining a Bloom Filter or visited hash set and dump every fetched page to disk.',
+        badgeLabel: 'Trap: Spider Trap',
+        summary: 'Enemies gain +1 ATK and -8 starting SLA.',
+        lesson: 'Without deduplication and depth caps, crawlers trap themselves in infinite dynamic URLs.',
       },
     },
   },
   10: {
-    prompt: 'Ch. 10: Which delivery guarantee for your Notification System?',
+    prompt: 'Ch. 10: How should your Notification System handle slow third-party providers?',
     options: {
       CH10_AT_LEAST_ONCE: {
-        title: 'At-least-once Retries',
+        title: 'Async Queue + DLQ Backoff Retries',
+        decisionDesc: 'Enqueue alerts first, retry failures with backoff, and deduplicate by notification ID.',
         badgeLabel: 'At-least (+DLQ)',
         summary: 'Start with 1 extra Dead Letter Queue, but Budget cap locked at 9.',
+        lesson: 'Queues and DLQs isolate flaky SMS/email APIs so they never stall your core checkout path.',
       },
       CH10_AT_MOST_ONCE: {
-        title: 'At-most-once Lean',
+        title: 'Fire-and-Forget for Non-Critical Alerts',
+        decisionDesc: 'Use at-most-once delivery for low-priority promos to keep storage lean and fast.',
         badgeLabel: 'At-most (+1 Coin)',
         summary: '+1 Budget on Turn 1, but -10 starting SLA (some drops allowed).',
+        lesson: 'Not every push warrants heavy retries—tier delivery guarantees by business criticality.',
+      },
+      CH10_SYNC_CALL: {
+        title: 'Call SMS & Email Synchronously in Checkout',
+        decisionDesc: 'Wait for every email and push provider to return 200 OK before replying to the buyer.',
+        badgeLabel: 'Trap: Sync Blocking',
+        summary: '-1 Budget on Turn 1 and enemy hits deal +1 piercing.',
+        lesson: 'Synchronous calls to slow external vendors exhaust API worker threads and cascade outages.',
       },
     },
   },
   11: {
-    prompt: 'Ch. 11: What default fanout strategy for your News Feed?',
+    prompt: 'Ch. 11: How should your News Feed fan out posts for normal users vs celebrities?',
     options: {
-      CH11_FANOUT_WRITE: {
-        title: 'Fanout-on-Write',
-        badgeLabel: 'Push (+1 ATK)',
-        summary: 'Allies gain +1 ATK, but enemy attacks deal +1 hotkey piercing.',
-      },
       CH11_FANOUT_READ: {
-        title: 'Fanout-on-Read',
+        title: 'Hybrid Fanout (Pull for Celebrities)',
+        decisionDesc: 'Push normal posts into follower caches, but pull superstar posts dynamically on feed load.',
         badgeLabel: 'Pull (+1 DEF)',
         summary: 'Allies +1 DEF & start with Fanout-on-Read, but -1 Budget T1.',
+        lesson: 'Hybrid push/pull keeps feeds fast while neutralizing million-follower write storms.',
+      },
+      CH11_FANOUT_WRITE: {
+        title: 'Fanout-on-Write Precomputation',
+        decisionDesc: 'Pre-write new posts into every follower inbox cache for near-zero read latency.',
+        badgeLabel: 'Push (+1 ATK)',
+        summary: 'Allies gain +1 ATK, but enemy attacks deal +1 hotkey piercing.',
+        lesson: 'Pure push delivers blazing reads, yet explodes writes whenever a mega-influencer posts.',
+      },
+      CH11_SQL_JOIN: {
+        title: 'Live SQL JOIN Posts & Follows on Open',
+        decisionDesc: 'Avoid caches and fanout tables so feeds are always 100% real-time with zero extra RAM.',
+        badgeLabel: 'Trap: Live Giant JOIN',
+        summary: 'Enemies gain +1 ATK and -8 starting SLA.',
+        lesson: 'Social feeds are overwhelmingly read-heavy; live multi-table JOINs collapse at peak scale.',
       },
     },
   },
   12: {
-    prompt: 'Ch. 12: Which transport protocol powers real-time Chat?',
+    prompt: 'Ch. 12: Which transport protocol powers your real-time Chat system?',
     options: {
       CH12_PERSIST_WS: {
-        title: 'WebSocket Persistent',
+        title: 'WebSocket + Heartbeat Keep-Alive',
+        decisionDesc: 'Hold one bidirectional socket per client and reap dead connections via periodic heartbeats.',
         badgeLabel: 'WebSocket (+Card)',
         summary: 'Start with 1 extra WebSocket card, but enemies gain +1 ATK.',
+        lesson: 'WebSockets eliminate repeated HTTP handshakes and power modern real-time chat cleanly.',
       },
       CH12_HTTP_POLL: {
         title: 'HTTP Long Polling',
+        decisionDesc: 'Reuse standard HTTP infrastructure by holding requests open until a message arrives.',
         badgeLabel: 'Long Poll (+15 SLA)',
         summary: '+15 starting SLA, but -1 Budget on Turn 1.',
+        lesson: 'Long polling traverses strict firewalls easily, though reconnect churn adds header overhead.',
+      },
+      CH12_SHORT_POLL: {
+        title: 'HTTP Short Polling Every 500ms',
+        decisionDesc: 'Just fire GET /messages twice a second from every client without managing socket state.',
+        badgeLabel: 'Trap: Poll Storm',
+        summary: 'Enemy attacks deal +2 piercing damage.',
+        lesson: 'Constant empty polls flood servers with wasted handshakes, CPU load, and egress spend.',
       },
     },
   },
   13: {
-    prompt: 'Ch. 13: How should Search Autocomplete refresh the Trie?',
+    prompt: 'Ch. 13: How should Search Autocomplete keep its Trie up to date?',
     options: {
-      CH13_REALTIME_TRIE: {
-        title: 'Real-Time Trie Writes',
-        badgeLabel: 'Real-Time (+1 ATK)',
-        summary: 'Allies gain +1 ATK, but Budget cap locked at 9.',
-      },
       CH13_BATCH_TRIE: {
-        title: 'Offline Batch Rebuild',
+        title: 'Offline Batch Trie + Top-K Cache',
+        decisionDesc: 'Aggregate query logs offline, swap fresh Trie snapshots, and cache Top-K results per prefix.',
         badgeLabel: 'Batch (+Top-K)',
         summary: 'Start with Top-K Cache & enemy AoE -1, but -1 Budget T1.',
+        lesson: 'Precomputing Top-K per prefix node locks autocomplete latency cleanly under 10ms.',
+      },
+      CH13_REALTIME_TRIE: {
+        title: 'Fast Incremental Trie Updates',
+        decisionDesc: 'Refresh trending prefixes more frequently to surface breaking-news searches immediately.',
+        badgeLabel: 'Real-Time (+1 ATK)',
+        summary: 'Allies gain +1 ATK, but Budget cap locked at 9.',
+        lesson: 'Real-time updates catch breaking trends sooner, at the expense of write locks and memory.',
+      },
+      CH13_KEYSTROKE_DB: {
+        title: 'Query DB LIKE prefix% per Keystroke',
+        decisionDesc: 'Skip building an in-memory Trie and run live prefix scans straight against millions of rows.',
+        badgeLabel: 'Trap: Keystroke DDoS',
+        summary: 'Enemies gain +1 ATK and -1 Budget on Turn 1.',
+        lesson: 'Firing DB scans on every typed letter creates a self-inflicted DDoS in seconds.',
       },
     },
   },
   14: {
-    prompt: 'Ch. 14: For YouTube streaming, prioritize bitrate or cost?',
+    prompt: 'Ch. 14: How should YouTube serve video across diverse devices and networks?',
     options: {
-      CH14_HIGH_BITRATE: {
-        title: 'Raw 4K High Bitrate',
-        badgeLabel: '4K (+2 ATK)',
-        summary: 'Allies gain +2 ATK, but enemies deal +2 egress piercing.',
-      },
       CH14_ADAPTIVE_ABR: {
-        title: 'Adaptive HLS Savings',
+        title: 'DAG Multi-Bitrate Transcode + ABR HLS',
+        decisionDesc: 'Chunk uploads into multiple bitrates so players adapt quality smoothly via CDN.',
         badgeLabel: 'ABR (-1 Cost)',
         summary: 'Cards cost 1 less Budget, but allies have -1 ATK.',
+        lesson: 'Adaptive bitrate slashing keeps mobile playback smooth while cutting egress spend steeply.',
+      },
+      CH14_HIGH_BITRATE: {
+        title: 'Prioritize High-Bitrate 4K Streams',
+        decisionDesc: 'Deliver crisp 4K streams for big screens while absorbing higher CDN egress costs.',
+        badgeLabel: '4K (+2 ATK)',
+        summary: 'Allies gain +2 ATK, but enemies deal +2 egress piercing.',
+        lesson: 'Max bitrate delights viewers, yet global egress fees scale brutally at YouTube volume.',
+      },
+      CH14_RAW_ORIGIN: {
+        title: 'Serve Raw 4K Uploads from Origin',
+        decisionDesc: 'Skip transcoding workers and CDNs so videos stream straight off the upload server.',
+        badgeLabel: 'Trap: Egress Meltdown',
+        summary: '-10 starting SLA and enemy hits deal +1 piercing.',
+        lesson: 'Streaming raw unchunked video directly from origin saturates bandwidth and stalls clients.',
       },
     },
   },
   15: {
-    prompt: 'Ch. 15: Which upload sync strategy for Google Drive?',
+    prompt: 'Ch. 15: Which upload sync strategy powers Google Drive for large files?',
     options: {
       CH15_DELTA_BLOCK: {
-        title: 'Delta Sync Chunks',
+        title: 'Chunking + Delta Sync',
+        decisionDesc: 'Split files into blocks and upload only modified chunks with resumable hashes.',
         badgeLabel: 'Delta (+Shield)',
         summary: 'Deployed nodes start with 1 Cache Shield, but Budget cap locked at 9.',
+        lesson: 'Delta sync + deduplication cuts repeat upload bandwidth and storage by over 90%.',
       },
       CH15_FULL_UPLOAD: {
-        title: 'Simple Full Re-upload',
+        title: 'Simple Full-File Upload to Object Store',
+        decisionDesc: 'Skip client chunking during MVP to ship small-file syncing faster.',
         badgeLabel: 'Full Upload (+1 Coin)',
         summary: '+1 Budget on Turn 1, but enemies gain +1 ATK.',
+        lesson: 'Full uploads ship fast, yet editing 1 byte in a 10GB file wastes huge bandwidth.',
+      },
+      CH15_BLOB_IN_DB: {
+        title: 'Store File BLOBs Inside Transaction DB',
+        decisionDesc: 'Keep file bytes alongside permissions in one SQL table for single-transaction simplicity.',
+        badgeLabel: 'Trap: BLOB in SQL',
+        summary: 'Enemies gain +1 ATK and -8 starting SLA.',
+        lesson: 'Relational DBs belong to metadata; raw file bytes must live in S3-style object storage.',
       },
     },
   },
@@ -239,14 +406,25 @@ export const STAGE_SPEC_DECISIONS_EN: Record<
     prompt: 'Ch. 16: Final production battle—pick your overarching posture:',
     options: {
       CH16_BALANCED: {
-        title: 'Resilient Five Nines',
+        title: 'Defense in Depth & Observability',
+        decisionDesc: 'Combine redundancy, alerting, and graceful degradation so local faults never cascade.',
         badgeLabel: '5-Nines (+20 SLA)',
         summary: '+20 starting SLA & enemy AoE -1, but -1 Budget T1 (redundancy).',
+        lesson: 'Great systems never assume perfection—they contain blast radius and recover predictably.',
       },
       CH16_ALL_IN: {
-        title: 'Max Performance Blitz',
+        title: 'Lean Latency & Live Traffic Intel',
+        decisionDesc: 'Trim every hop and inspect incoming bursts closely for maximum cost efficiency.',
         badgeLabel: 'Blitz (-1 Cost/Peek)',
         summary: 'Cards cost 1 less & peek 1 enemy card, but enemies gain +1 ATK.',
+        lesson: 'Aggressive efficiency pays off only when backed by sharp real-time observability.',
+      },
+      CH16_YOLO_FRI: {
+        title: 'Ship Friday 5 PM Without Load Tests',
+        decisionDesc: 'It’s only a two-line tweak—silence alerts and push straight to prod to log off early.',
+        badgeLabel: 'Trap: Blind Fri Deploy',
+        summary: '-10 starting SLA and enemies gain +1 ATK.',
+        lesson: 'Skipping load tests, canaries, and rollback plans is how legendary P0 outages are born.',
       },
     },
   },

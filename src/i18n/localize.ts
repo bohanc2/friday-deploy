@@ -111,6 +111,7 @@ export function getLocalizedSpecDecision(
     options: [
       { ...base.options[0], ...(ov.options[base.options[0].id] ?? {}) },
       { ...base.options[1], ...(ov.options[base.options[1].id] ?? {}) },
+      { ...base.options[2], ...(ov.options[base.options[2].id] ?? {}) },
     ],
   };
 }
