@@ -173,7 +173,7 @@ export const en = {
     scaleUpUsedTitle: 'Scale Up can only be used once per turn',
     scaleUpCancel: 'Cancel Scale Up',
     scaleUpTooltip: 'Vertical Scaling: Boost one node +2/+2 & refill Cache Shield (Turn 4+, 1/turn)',
-    placeHint: 'Pick an insertion spot on your board (Esc/right-click cancel)',
+    placeHint: 'Pick an empty slot 1–5 on your board (Esc/right-click cancel)',
     placeHere: 'Deploy here',
     placeChainPreview: '→ {count}-Chain ×{mult}!',
     endTurnBtn: 'End Turn',

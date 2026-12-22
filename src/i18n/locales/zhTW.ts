@@ -175,7 +175,7 @@ export const zhTW: TranslationSchema = {
     scaleUpUsedTitle: '每回合只能執行一次 Scale Up 垂直擴容',
     scaleUpCancel: '取消擴容',
     scaleUpTooltip: '垂直擴容：幫單一節點加 CPU/RAM，+2/+2 並補滿快取（第 4 回合解鎖，每回合限 1 次）',
-    placeHint: '請點選場上的插入落點（右鍵或 Esc 取消）',
+    placeHint: '請點選場上的空槽位 1～5 號位（右鍵或 Esc 取消）',
     placeHere: '放這',
     placeChainPreview: '→ {count}連 ×{mult}!',
     endTurnBtn: '結束回合',

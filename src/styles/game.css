@@ -6509,48 +6509,6 @@ body.theme-matrix_green .minion-token.ready-attack {
   filter: drop-shadow(0 0 12px rgba(250, 204, 21, 0.85));
 }
 
-.placement-drop-gap {
-  position: absolute;
-  left: -13px;
-  top: -6px;
-  bottom: -6px;
-  width: 22px;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-  z-index: 45;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-}
-
-.placement-drop-gap::before {
-  content: '';
-  width: 6px;
-  height: 88%;
-  border-radius: 999px;
-  background: linear-gradient(180deg, #fef08a 0%, #38bdf8 50%, #fef08a 100%);
-  box-shadow: 0 0 12px rgba(250, 204, 21, 0.9), 0 0 6px rgba(56, 189, 248, 0.8);
-  animation: pulseInsertBar 0.95s ease-in-out infinite alternate;
-}
-
-.placement-drop-gap:hover::before {
-  width: 9px;
-  background: #fde047;
-}
-
-@keyframes pulseInsertBar {
-  from {
-    opacity: 0.72;
-    transform: scaleY(0.92);
-  }
-  to {
-    opacity: 1;
-    transform: scaleY(1.04);
-  }
-}
-
 .placement-drop-slot {
   position: relative;
   cursor: pointer;

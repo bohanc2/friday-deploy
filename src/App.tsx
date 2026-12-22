@@ -413,8 +413,12 @@ export function App() {
       const c = getElementCenter(el);
       if (c) lastRectsRef.current[key] = c;
     }
-    for (const u of state.board) lastUnitSnapshotRef.current[u.instanceId] = u;
-    for (const u of state.boss.board) lastUnitSnapshotRef.current[u.instanceId] = u;
+    for (const u of state.board) {
+      if (u) lastUnitSnapshotRef.current[u.instanceId] = u;
+    }
+    for (const u of state.boss.board) {
+      if (u) lastUnitSnapshotRef.current[u.instanceId] = u;
+    }
   });
 
   // Trigger 540ms 3D flip flying draw animations for new Player & Boss cards
@@ -782,12 +786,12 @@ export function App() {
 
   const activePreview = useMemo(() => {
     if (!state.selectedAttackerId || !state.hoveredTargetId) return null;
-    const attacker = state.board.find((u) => u.instanceId === state.selectedAttackerId);
+    const attacker = state.board.find((u) => u && u.instanceId === state.selectedAttackerId);
     if (!attacker) return null;
     if (state.hoveredTargetId === 'BOSS') {
       return previewCombat(attacker, 'BOSS', state.board, state);
     }
-    const defender = state.boss.board.find((u) => u.instanceId === state.hoveredTargetId);
+    const defender = state.boss.board.find((u) => u && u.instanceId === state.hoveredTargetId);
     return defender ? previewCombat(attacker, defender, state.board, state) : null;
   }, [state]);
 
@@ -1046,9 +1050,9 @@ export function App() {
     if (isPlayerAttacking || !canPlayCard(state, instanceId)) return;
     const card = state.hand.find((c) => c.instanceId === instanceId);
     if (!card) return;
-    // Spells and empty-board deploys fire instantly; when minions exist, let player pick insertion spot!
-    const livingCount = state.board.filter((u) => !u.isDying).length;
-    if (card.kind === 'MINION' && livingCount > 0 && livingCount < GAME_CONFIG.MAX_BOARD_SIZE) {
+    // Spells fire immediately; Minion nodes enter fixed-slot placement mode so player picks any empty slot 1..5!
+    const hasEmptySlot = state.board.some((u) => u === null);
+    if (card.kind === 'MINION' && hasEmptySlot) {
       setHotfixMode(false);
       setState((prev) => selectAttacker(prev, null));
       setSelectedDeployCardId((cur) => (cur === instanceId ? null : instanceId));
@@ -1086,7 +1090,7 @@ export function App() {
       return;
     }
 
-    const attackerUnit = state.board.find((u) => u.instanceId === attackerId);
+    const attackerUnit = state.board.find((u) => u && u.instanceId === attackerId);
     const chainAttack = attackerUnit
       ? getUnitChainAttackInfo(state.board, attackerUnit)
       : null;
@@ -1258,7 +1262,8 @@ export function App() {
       hasAutoScaling: false,
     };
     const next = [...state.board];
-    next.splice(insertIdx, 0, fakeUnit);
+    if (next[insertIdx]) return null;
+    next[insertIdx] = fakeUnit;
     const simulated = computeArchitectureChain(next);
     return simulated.length >= 2 && simulated.length > activeChain.length
       ? simulated
@@ -1270,7 +1275,7 @@ export function App() {
   const bossTargetable =
     Boolean(state.selectedAttackerId) && validTargets.includes('BOSS');
   const enemyHasTaunt = state.boss.board.some(
-    (u) => !u.isDying && u.keyword === 'Taunt'
+    (u) => Boolean(u && !u.isDying && u.keyword === 'Taunt')
   );
 
   const hoveredCard =
@@ -1729,7 +1734,7 @@ export function App() {
                 {ARCH_TIERS.map((tierInfo, idx) => {
                   const inChain = activeChain.tiers.includes(tierInfo.tier);
                   const onBoard = state.board.some(
-                    (u) => !u.isDying && getUnitArchTier(u.templateId) === tierInfo.tier
+                    (u) => Boolean(u && !u.isDying && getUnitArchTier(u.templateId) === tierInfo.tier)
                   );
                   return (
                     <span key={tierInfo.tier} className="arch-chain-step">
@@ -1777,7 +1782,7 @@ export function App() {
             const zeroDbLit = isZeroDbResonanceActive(state.board);
             const resilienceIndices = state.board
               .map((u, i) =>
-                !u.isDying && PLAYER_CARD_CATALOG[u.templateId]?.archetype === 'RESILIENCE'
+                u && !u.isDying && PLAYER_CARD_CATALOG[u.templateId]?.archetype === 'RESILIENCE'
                   ? i
                   : -1
               )
@@ -1851,16 +1856,15 @@ export function App() {
               const unit = state.board[idx];
               const isPlacing = Boolean(selectedDeployCard);
               if (!unit) {
-                const isFirstEmpty = idx === state.board.length;
-                const chainBoost = isPlacing && isFirstEmpty ? previewChainAt(idx) : null;
+                const chainBoost = isPlacing ? previewChainAt(idx) : null;
                 return (
                   <div
                     key={`p_empty_${idx}`}
                     className={`pedestal-empty ${
-                      isPlacing && isFirstEmpty ? 'placement-drop-slot' : ''
+                      isPlacing ? 'placement-drop-slot' : ''
                     }`}
                     onClick={() => {
-                      if (selectedDeployCard && isFirstEmpty) {
+                      if (selectedDeployCard) {
                         deployCardAt(selectedDeployCard.instanceId, idx);
                       }
                     }}
@@ -1874,7 +1878,7 @@ export function App() {
                       </span>
                     )}
                     <span>
-                      {isPlacing && isFirstEmpty
+                      {isPlacing
                         ? t('combat.placeHere')
                         : t('combat.slotLabel', { n: idx + 1 })}
                     </span>
@@ -1884,7 +1888,6 @@ export function App() {
                   </div>
                 );
               }
-              const gapBoost = isPlacing ? previewChainAt(idx) : null;
               const unitTierBadge = getArchTierBadge(unit.templateId);
               const ready =
                 state.phase === 'PLAYER_TURN' &&
@@ -1929,28 +1932,6 @@ export function App() {
                       : ''
                   }`}
                 >
-                  {isPlacing && (
-                    <button
-                      type="button"
-                      className="placement-drop-gap"
-                      title={t('combat.placeHere')}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (selectedDeployCard) {
-                          deployCardAt(selectedDeployCard.instanceId, idx);
-                        }
-                      }}
-                    >
-                      {gapBoost && (
-                        <span className="placement-chain-chip">
-                          {t('combat.placeChainPreview', {
-                            count: gapBoost.length,
-                            mult: gapBoost.multiplier.toFixed(1),
-                          })}
-                        </span>
-                      )}
-                    </button>
-                  )}
                   <div className="phys-tooltip">
                     {getLocalizedCardHint(unit, locale)}
                   </div>
