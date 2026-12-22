@@ -8498,35 +8498,65 @@ body.theme-matrix_green .minion-token.ready-attack {
 .loading-overlay {
   position: fixed;
   inset: 0;
-  z-index: 900;
+  z-index: 9999;
   pointer-events: all;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 24px;
+  isolation: isolate;
+  overflow: hidden;
+  /* Fully opaque base gradient so underlying screen swap never bleeds through */
   background:
-    radial-gradient(circle at 50% 42%, rgba(30, 58, 138, 0.36) 0%, rgba(15, 23, 42, 0.98) 62%),
-    linear-gradient(rgba(56, 189, 248, 0.05) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(56, 189, 248, 0.05) 1px, transparent 1px),
+    radial-gradient(circle at 50% 42%, #172554 0%, #0b1120 68%),
     #0b1120;
-  background-size: 100% 100%, 34px 34px, 34px 34px, 100% 100%;
-  animation: loadingOverlayLifecycle 3000ms ease forwards;
+}
+
+.loading-overlay::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(56, 189, 248, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 189, 248, 0.06) 1px, transparent 1px);
+  background-size: 34px 34px;
 }
 
 .loading-overlay.is-chaos {
   background:
-    radial-gradient(circle at 50% 42%, rgba(190, 18, 60, 0.34) 0%, rgba(15, 10, 18, 0.98) 62%),
-    linear-gradient(rgba(244, 63, 94, 0.06) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(244, 63, 94, 0.06) 1px, transparent 1px),
+    radial-gradient(circle at 50% 42%, #4c0519 0%, #0f0912 68%),
     #0f0912;
-  background-size: 100% 100%, 34px 34px, 34px 34px, 100% 100%;
 }
 
-@keyframes loadingOverlayLifecycle {
-  0% { opacity: 0; }
-  5% { opacity: 1; }
-  91.6% { opacity: 1; }
-  100% { opacity: 0; }
+.loading-overlay.is-chaos::before {
+  background-image:
+    linear-gradient(rgba(244, 63, 94, 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(244, 63, 94, 0.07) 1px, transparent 1px);
+}
+
+.loading-overlay.phase-entering {
+  animation: loadingOverlayEnter 160ms ease-out both;
+}
+
+.loading-overlay.phase-loading {
+  opacity: 1;
+  animation: none;
+}
+
+.loading-overlay.phase-exiting {
+  animation: loadingOverlayExit 250ms ease-in both;
+}
+
+@keyframes loadingOverlayEnter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes loadingOverlayExit {
+  from { opacity: 1; }
+  to { opacity: 0; }
 }
 
 .loading-stage {

@@ -149,6 +149,11 @@ import {
   loadTutorialPhase2Done,
 } from './utils/tutorial';
 import {
+  TransitionController,
+  TransitionPhase,
+  createTransitionController,
+} from './utils/transitionController';
+import {
   CustomDeckSlot,
   DeckSlotId,
   addCardToDeck,
@@ -243,15 +248,43 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showAbortConfirm, setShowAbortConfirm] = useState(false);
   const [loadingState, setLoadingState] = useState<{
+    id: number;
+    phase: Exclude<TransitionPhase, 'idle'>;
     quote: LoadingQuote;
     chaosTheme: boolean;
   } | null>(null);
-  const loadingTimersRef = useRef<number[]>([]);
+  const loadingMetaRef = useRef<{
+    id: number;
+    quote: LoadingQuote;
+    chaosTheme: boolean;
+  } | null>(null);
+  const transitionSeqRef = useRef(0);
+  const transitionControllerRef = useRef<TransitionController | null>(null);
+  const isOnboardingActiveRef = useRef(false);
+
+  if (transitionControllerRef.current === null) {
+    transitionControllerRef.current = createTransitionController({
+      onPhaseChange: (phase) => {
+        if (phase === 'idle') {
+          loadingMetaRef.current = null;
+          setLoadingState(null);
+          return;
+        }
+        const meta = loadingMetaRef.current;
+        if (!meta) return;
+        setLoadingState({
+          id: meta.id,
+          phase,
+          quote: meta.quote,
+          chaosTheme: meta.chaosTheme,
+        });
+      },
+    });
+  }
 
   useEffect(() => {
     return () => {
-      loadingTimersRef.current.forEach((id) => window.clearTimeout(id));
-      loadingTimersRef.current = [];
+      transitionControllerRef.current?.cancel();
     };
   }, []);
   const [endlessProgress, setEndlessProgress] = useState<EndlessProgress>(() =>
@@ -298,30 +331,26 @@ export function App() {
   const isOnboardingActive =
     (showTutorial && tutorialMandatory) ||
     tutorialPhase2Step !== null;
+  isOnboardingActiveRef.current = isOnboardingActive;
 
   const runTransition = (
     applyChange: () => void,
     options?: { chaosTheme?: boolean; bypassGuard?: boolean }
   ) => {
-    if (loadingState !== null) return;
-    if (!options?.bypassGuard && isOnboardingActive) {
+    const controller = transitionControllerRef.current;
+    if (!controller || controller.getPhase() !== 'idle') return;
+    if (!options?.bypassGuard && isOnboardingActiveRef.current) {
       applyChange();
       return;
     }
-    loadingTimersRef.current.forEach((id) => window.clearTimeout(id));
-    loadingTimersRef.current = [];
-
     const quote = getNextLoadingQuote();
-    setLoadingState({ quote, chaosTheme: Boolean(options?.chaosTheme) });
-
-    const swapTimer = window.setTimeout(() => {
-      applyChange();
-    }, 400);
-    const doneTimer = window.setTimeout(() => {
-      setLoadingState(null);
-      loadingTimersRef.current = [];
-    }, 3000);
-    loadingTimersRef.current = [swapTimer, doneTimer];
+    const id = ++transitionSeqRef.current;
+    loadingMetaRef.current = {
+      id,
+      quote,
+      chaosTheme: Boolean(options?.chaosTheme),
+    };
+    controller.run(applyChange);
   };
   const [tutorialRewardModal, setTutorialRewardModal] = useState<{
     phase: 1 | 2;
@@ -1454,40 +1483,33 @@ export function App() {
     handleChangeAudioSettings({ ...audioSettings, muted: !audioSettings.muted });
   };
 
+  const renderScreen = () => {
   if (showTitle) {
     return (
-      <>
-        <TitleScreen
-          muted={muted}
-          onToggleMute={toggleMute}
-          onEnterLobby={() => {
-            audioMixer.ensureContext();
-            audioMixer.applySettings(audioSettings);
-            bgm.start();
-            if (!loadTutorialPhase1Done()) {
-              setShowTitle(false);
-              const stage1Rec = getRecommendedDeck(1);
-              const fresh = createInitialState(1, Date.now(), true, stage1Rec);
-              setState({ ...fresh, archChainEnabled: unlockedFeatures.archChain });
-              setTutorialMandatory(true);
-              setShowTutorial(true);
-            } else if (!loadTutorialPhase2Done()) {
-              setShowTitle(false);
-              setLobbyTab('BATTLE');
-              setTutorialPhase2Mandatory(true);
-              setTutorialPhase2Step('PROMPT_GACHA');
-            } else {
-              runTransition(() => setShowTitle(false), { bypassGuard: true });
-            }
-          }}
-        />
-        {loadingState && (
-          <LoadingOverlay
-            quote={loadingState.quote}
-            chaosTheme={loadingState.chaosTheme}
-          />
-        )}
-      </>
+      <TitleScreen
+        muted={muted}
+        onToggleMute={toggleMute}
+        onEnterLobby={() => {
+          audioMixer.ensureContext();
+          audioMixer.applySettings(audioSettings);
+          bgm.start();
+          if (!loadTutorialPhase1Done()) {
+            setShowTitle(false);
+            const stage1Rec = getRecommendedDeck(1);
+            const fresh = createInitialState(1, Date.now(), true, stage1Rec);
+            setState({ ...fresh, archChainEnabled: unlockedFeatures.archChain });
+            setTutorialMandatory(true);
+            setShowTutorial(true);
+          } else if (!loadTutorialPhase2Done()) {
+            setShowTitle(false);
+            setLobbyTab('BATTLE');
+            setTutorialPhase2Mandatory(true);
+            setTutorialPhase2Step('PROMPT_GACHA');
+          } else {
+            runTransition(() => setShowTitle(false), { bypassGuard: true });
+          }
+        }}
+      />
     );
   }
 
@@ -1609,28 +1631,12 @@ export function App() {
             </div>
           );
         })()}
-        {loadingState && (
-          <LoadingOverlay
-            quote={loadingState.quote}
-            chaosTheme={loadingState.chaosTheme}
-          />
-        )}
       </>
     );
   }
 
   if (state.screen === 'SPEC_SELECT') {
-    return (
-      <>
-        <SpecSelectModal stage={state.stage} onChoose={handleChooseSpec} />
-        {loadingState && (
-          <LoadingOverlay
-            quote={loadingState.quote}
-            chaosTheme={loadingState.chaosTheme}
-          />
-        )}
-      </>
-    );
+    return <SpecSelectModal stage={state.stage} onChoose={handleChooseSpec} />;
   }
 
   const hotfixUnlocked = isHotfixUnlocked(state);
@@ -3103,13 +3109,22 @@ export function App() {
           onClose={() => setShowSettings(false)}
         />
       )}
+    </div>
+  );
+  };
+
+  return (
+    <>
+      {renderScreen()}
       {loadingState && (
         <LoadingOverlay
+          key={loadingState.id}
+          phase={loadingState.phase}
           quote={loadingState.quote}
           chaosTheme={loadingState.chaosTheme}
         />
       )}
-    </div>
+    </>
   );
 }
 

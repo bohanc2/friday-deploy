@@ -1,29 +1,35 @@
 import React from 'react';
 import { LoadingQuote } from '../data/loadingQuotes';
 import { useI18n } from '../i18n/useI18n';
+import { TransitionPhase } from '../utils/transitionController';
 
 interface Props {
+  phase: Exclude<TransitionPhase, 'idle'>;
   quote: LoadingQuote;
   chaosTheme?: boolean;
 }
 
 /**
- * Fixed 3000ms screen-transition loader:
- * - 0–150ms fade in
- * - 400ms parent swaps underlying screen/tab behind the opaque overlay
- * - 0–2750ms engineer runs left-to-right across the pipeline carrying a glowing laptop
- * - 2750–3000ms fade out
+ * Fixed 3000ms screen-transition loader controlled by TransitionController:
+ * - entering (0–160ms): fades in to solid opacity 1 over the OLD screen
+ * - loading (200ms+rAF–2750ms): holds solid opacity 1 while NEW screen mounts behind it
+ * - exiting (2750–3000ms): fades out 250ms revealing the already-rendered new screen
  */
-export const LoadingOverlay: React.FC<Props> = ({ quote, chaosTheme = false }) => {
+export const LoadingOverlay: React.FC<Props> = ({
+  phase,
+  quote,
+  chaosTheme = false,
+}) => {
   const { locale } = useI18n();
   const quoteText = locale === 'zh-TW' ? quote.zhTW : quote.en;
 
   return (
     <div
-      className={`loading-overlay ${chaosTheme ? 'is-chaos' : ''}`}
+      className={`loading-overlay phase-${phase} ${chaosTheme ? 'is-chaos' : ''}`}
       role="status"
       aria-live="polite"
       aria-label={quote.chapterLabel}
+      data-phase={phase}
     >
       <div className="loading-stage">
         <div className="loading-brand-tag">FRIDAY DEPLOY</div>
