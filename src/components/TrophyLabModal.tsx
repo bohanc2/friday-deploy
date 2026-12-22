@@ -1,29 +1,24 @@
 import React from 'react';
-import { Check, Lock, Palette, Sparkles, Trophy, X } from 'lucide-react';
-import { PLAYER_CARD_CATALOG } from '../data/cards';
-import { SHOP_CARD_ITEMS, SHOP_THEME_ITEMS, ShopThemeId } from '../data/shop';
-import { getLocalizedShopCardTagline, getLocalizedShopTheme } from '../i18n/localize';
+import { Check, Palette, Wallet, X } from 'lucide-react';
+import { SHOP_THEME_ITEMS, ShopThemeId } from '../data/shop';
+import { getLocalizedShopTheme } from '../i18n/localize';
 import { useI18n } from '../i18n/useI18n';
-import { ShopState, getAvailableTrophies } from '../utils/shopProgress';
-import { CardArt } from './CardArt';
+import { ShopState } from '../utils/shopProgress';
 
 interface Props {
-  totalTrophies: number;
+  bonusBalance: number;
   shop: ShopState;
-  onBuyCard: (templateId: string) => void;
   onSelectOrBuyTheme: (themeId: ShopThemeId) => void;
   onClose: () => void;
 }
 
 export const TrophyLabModal: React.FC<Props> = ({
-  totalTrophies,
+  bonusBalance,
   shop,
-  onBuyCard,
   onSelectOrBuyTheme,
   onClose,
 }) => {
   const { locale, t } = useI18n();
-  const balance = getAvailableTrophies(totalTrophies, shop);
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -35,12 +30,12 @@ export const TrophyLabModal: React.FC<Props> = ({
       >
         <div className="blueprint-header">
           <div className="blueprint-title-row">
-            <Trophy size={20} color="#facc15" />
+            <Wallet size={20} color="#4ade80" />
             <span className="cr-title">{t('trophyLab.title')}</span>
           </div>
           <div className="lab-header-right">
             <span className="lab-balance-pill">
-              🏆 {t('trophyLab.available', { avail: balance, total: totalTrophies })}
+              ${bonusBalance.toLocaleString()} {t('common.bonus')}
             </span>
             <button className="cr-btn icon-btn" onClick={onClose} aria-label={t('common.close')}>
               <X size={15} />
@@ -48,62 +43,7 @@ export const TrophyLabModal: React.FC<Props> = ({
           </div>
         </div>
 
-        <section className="lab-section">
-          <h3 className="lab-sec-title">
-            <Sparkles size={15} color="#facc15" /> {t('trophyLab.cardsTab')}
-          </h3>
-          <div className="lab-grid">
-            {SHOP_CARD_ITEMS.map((item) => {
-              const card = PLAYER_CARD_CATALOG[item.templateId];
-              if (!card) return null;
-              const owned = shop.unlockedCardIds.includes(item.templateId);
-              const affordable = balance >= item.price;
-
-              return (
-                <div
-                  key={item.templateId}
-                  className={`lab-item-card ${owned ? 'owned' : ''}`}
-                >
-                  <div className="lab-art-thumb">
-                    <CardArt card={card} size={26} />
-                  </div>
-                  <div className="lab-item-info">
-                    <div className="lab-item-name">
-                      {card.name}
-                      <span className="lab-cost-chip">
-                        {t('common.cost', { cost: card.cost })}
-                      </span>
-                    </div>
-                    <div className="lab-item-desc">
-                      {getLocalizedShopCardTagline(item, locale)}
-                    </div>
-                  </div>
-                  <button
-                    className={`cr-btn lab-buy-btn ${
-                      owned ? 'is-owned' : affordable ? 'can-buy' : 'cant-buy'
-                    }`}
-                    disabled={owned || !affordable}
-                    onClick={() => onBuyCard(item.templateId)}
-                  >
-                    {owned ? (
-                      <>
-                        <Check size={13} /> {t('trophyLab.owned')}
-                      </>
-                    ) : !affordable ? (
-                      <>
-                        <Lock size={12} /> 🏆 {item.price}
-                      </>
-                    ) : (
-                      <>
-                        {t('trophyLab.buy')} 🏆 {item.price}
-                      </>
-                    )}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </section>
+        <p className="lab-apex-moved-note">{t('trophyLab.apexMovedNote')}</p>
 
         <section className="lab-section">
           <h3 className="lab-sec-title">
@@ -114,7 +54,7 @@ export const TrophyLabModal: React.FC<Props> = ({
               const theme = getLocalizedShopTheme(rawTheme, locale);
               const owned = shop.unlockedThemes.includes(theme.id);
               const active = shop.activeTheme === theme.id;
-              const affordable = balance >= theme.price;
+              const affordable = bonusBalance >= theme.price;
 
               return (
                 <div
@@ -148,7 +88,7 @@ export const TrophyLabModal: React.FC<Props> = ({
                       t('trophyLab.equip')
                     ) : (
                       <>
-                        {t('trophyLab.buy')} 🏆 {theme.price}
+                        {t('trophyLab.buy')} ${theme.price.toLocaleString()}
                       </>
                     )}
                   </button>

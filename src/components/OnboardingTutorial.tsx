@@ -11,6 +11,8 @@ interface RectBox {
 }
 
 interface Props {
+  /** When true (forced first run), hides Skip/Close buttons and blocks Escape skip */
+  mandatory?: boolean;
   onComplete: () => void;
   onSkip: () => void;
 }
@@ -34,7 +36,11 @@ function measureTargets(selectors: string[]): RectBox[] {
   return boxes;
 }
 
-export const OnboardingTutorial: React.FC<Props> = ({ onComplete, onSkip }) => {
+export const OnboardingTutorial: React.FC<Props> = ({
+  mandatory = false,
+  onComplete,
+  onSkip,
+}) => {
   const { t } = useI18n();
   const [stepIndex, setStepIndex] = useState(0);
   const [rects, setRects] = useState<RectBox[]>([]);
@@ -63,7 +69,7 @@ export const OnboardingTutorial: React.FC<Props> = ({ onComplete, onSkip }) => {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onSkip();
+        if (!mandatory) onSkip();
       } else if (e.key === 'ArrowRight' || e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         if (isLast) onComplete();
@@ -72,7 +78,7 @@ export const OnboardingTutorial: React.FC<Props> = ({ onComplete, onSkip }) => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isLast, onComplete, onSkip]);
+  }, [isLast, mandatory, onComplete, onSkip]);
 
   // Compute smart clamped tooltip bubble position
   const bubbleStyle: React.CSSProperties = (() => {
@@ -170,14 +176,16 @@ export const OnboardingTutorial: React.FC<Props> = ({ onComplete, onSkip }) => {
               })}
             </span>
           </div>
-          <button
-            className="tutorial-close-x"
-            onClick={onSkip}
-            title={t('tutorial.skipBtn')}
-            aria-label={t('tutorial.skipBtn')}
-          >
-            <X size={15} />
-          </button>
+          {!mandatory && (
+            <button
+              className="tutorial-close-x"
+              onClick={onSkip}
+              title={t('tutorial.skipBtn')}
+              aria-label={t('tutorial.skipBtn')}
+            >
+              <X size={15} />
+            </button>
+          )}
         </div>
 
         <h3 className="tutorial-bubble-title">{stepTitle}</h3>
@@ -193,9 +201,11 @@ export const OnboardingTutorial: React.FC<Props> = ({ onComplete, onSkip }) => {
         </div>
 
         <div className="tutorial-actions">
-          <button className="cr-btn tutorial-skip-btn" onClick={onSkip}>
-            {t('tutorial.skipBtn')}
-          </button>
+          {!mandatory && (
+            <button className="cr-btn tutorial-skip-btn" onClick={onSkip}>
+              {t('tutorial.skipBtn')}
+            </button>
+          )}
           <button
             className="cr-btn tutorial-next-btn"
             onClick={() => {

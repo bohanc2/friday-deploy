@@ -2,6 +2,7 @@ import React from 'react';
 import { Shield, Sparkles, Swords } from 'lucide-react';
 import { CardInstance } from '../types/game';
 import { getArchTierBadge } from '../engine/architectureChain';
+import { getCardTierRarity } from '../data/cards';
 import { getLocalizedCardHint, getLocalizedCardName } from '../i18n/localize';
 import { useI18n } from '../i18n/useI18n';
 import { CardArt } from './CardArt';
@@ -45,6 +46,8 @@ export const PhysicalCard: React.FC<Props> = ({
     card.faction === 'PLAYER' && card.kind === 'MINION'
       ? getArchTierBadge(card.templateId)
       : null;
+  const cardTierRarity =
+    card.faction === 'PLAYER' ? getCardTierRarity(card.templateId) : null;
   const nameSizeClass =
     displayName.length >= 15 ? 'name-xs' : displayName.length >= 11 ? 'name-sm' : '';
 
@@ -54,7 +57,9 @@ export const PhysicalCard: React.FC<Props> = ({
       onClick={onClick}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
-      className={`phys-card ${rarity} ${playable ? 'playable' : 'unplayable'} ${
+      className={`phys-card ${rarity} ${
+        cardTierRarity ? `tier-frame-${cardTierRarity.toLowerCase()}` : ''
+      } ${playable ? 'playable' : 'unplayable'} ${
         isHovered ? 'hovered' : ''
       } ${className}`}
     >
@@ -73,6 +78,20 @@ export const PhysicalCard: React.FC<Props> = ({
       {/* Center 50% Cartoon Artwork + Corner Badges inside Art Frame */}
       <div className="phys-art-slot">
         <CardArt card={card} size={32} />
+        {cardTierRarity && (
+          <span
+            className={`card-rarity-dot tier-${cardTierRarity.toLowerCase()}`}
+            title={t(`rarity.${cardTierRarity}`)}
+          >
+            {cardTierRarity === 'APEX'
+              ? '★'
+              : cardTierRarity === 'PRIME'
+                ? '◆'
+                : cardTierRarity === 'PLUS'
+                  ? '▲'
+                  : '●'}
+          </span>
+        )}
         {tierBadge && (
           <div className="card-tier-badge">
             {t(`tiers.${tierBadge.tier}`)}

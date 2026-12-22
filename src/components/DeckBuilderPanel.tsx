@@ -12,7 +12,11 @@ import {
   Trash2,
 } from 'lucide-react';
 import { BOSS_CATALOG } from '../data/bosses';
-import { BOSS_CARD_CATALOG, PLAYER_CARD_CATALOG } from '../data/cards';
+import {
+  BOSS_CARD_CATALOG,
+  PLAYER_CARD_CATALOG,
+  getCardTierRarity,
+} from '../data/cards';
 import { getArchTierBadge } from '../engine/architectureChain';
 import {
   getLocalizedCardHint,
@@ -37,6 +41,13 @@ import {
   computeManaCurve,
   countCopies,
 } from '../utils/decks';
+import {
+  PlayerCollection,
+  getCraftCost,
+  getDisenchantValue,
+  getOwnedCount,
+  previewExcessDisenchant,
+} from '../utils/collection';
 import { CardArt } from './CardArt';
 import { KeywordBadge } from './KeywordBadge';
 
@@ -63,11 +74,15 @@ interface Props {
   selectedStage: StageNumber;
   unlockedStage: StageNumber;
   shopUnlockedCardIds: string[];
+  collection: PlayerCollection;
   slots: CustomDeckSlot[];
   activeSlotId: DeckSlotId;
   onSelectSlot: (slotId: DeckSlotId) => void;
   onAddCard: (templateId: string) => void;
   onRemoveCard: (templateId: string) => void;
+  onCraftCard: (templateId: string) => void;
+  onDisenchantCard: (templateId: string) => void;
+  onDisenchantAllExcess: () => void;
   onApplyRecommended: () => void;
   onClearDeck: () => void;
 }
@@ -98,11 +113,15 @@ export const DeckBuilderPanel: React.FC<Props> = ({
   selectedStage,
   unlockedStage,
   shopUnlockedCardIds,
+  collection,
   slots,
   activeSlotId,
   onSelectSlot,
   onAddCard,
   onRemoveCard,
+  onCraftCard,
+  onDisenchantCard,
+  onDisenchantAllExcess,
   onApplyRecommended,
   onClearDeck,
 }) => {
@@ -111,6 +130,10 @@ export const DeckBuilderPanel: React.FC<Props> = ({
   const [archetypeFilter, setArchetypeFilter] = useState<'ALL' | DeckArchetype>('ALL');
   const [viewBossIntel, setViewBossIntel] = useState(false);
   const [flippedIds, setFlippedIds] = useState<Record<string, boolean>>({});
+  const excessPreview = useMemo(
+    () => previewExcessDisenchant(collection),
+    [collection]
+  );
 
   const activeSlot =
     slots.find((s) => s.id === activeSlotId) ?? slots[0];
@@ -228,6 +251,26 @@ export const DeckBuilderPanel: React.FC<Props> = ({
           </div>
         )}
 
+        {!viewBossIntel && (
+          <div className="db-shards-toolbar">
+            <span className="db-shards-balance">
+              ◆ {t('shards.balanceLabel', { count: collection.shards.toLocaleString() })}
+            </span>
+            <button
+              className="cr-btn db-dust-excess-btn"
+              disabled={excessPreview.excessCopies === 0}
+              onClick={onDisenchantAllExcess}
+              title={t('shards.disenchantExcessTitle')}
+            >
+              {excessPreview.excessCopies > 0
+                ? t('shards.disenchantExcessBtn', {
+                    shards: excessPreview.totalShards.toLocaleString(),
+                  })
+                : t('shards.disenchantExcessNone')}
+            </button>
+          </div>
+        )}
+
         {!viewBossIntel && activeSynergies.length > 0 && (
           <div className="synergy-strip">
             <Sparkles size={13} color="#fde047" />
@@ -301,19 +344,23 @@ export const DeckBuilderPanel: React.FC<Props> = ({
                 );
               })
             : filteredCollection.map((card) => {
-                const reqStage = card.unlockStage ?? 1;
-                const shopLocked =
-                  Boolean(card.shopExclusive) &&
-                  !shopUnlockedCardIds.includes(card.templateId);
-                const isLocked = shopLocked || reqStage > unlockedStage;
+                const rarityTier = getCardTierRarity(card.templateId);
+                const rarityCls = `tier-${rarityTier.toLowerCase()}`;
+                const owned = getOwnedCount(collection, card.templateId);
+                const notOwned = owned === 0;
+                const craftCost = getCraftCost(card.templateId);
+                const disenchantVal = getDisenchantValue(card.templateId);
+                const canCraft = collection.shards >= craftCost;
                 const copies = countCopies(deckCards, card.templateId);
+                const maxAllowed = Math.min(owned, GAME_CONFIG.MAX_COPIES_PER_CARD);
                 const addable =
-                  !isLocked &&
+                  !notOwned &&
                   canAddCardToDeck(
                     deckCards,
                     card.templateId,
                     unlockedStage,
-                    shopUnlockedCardIds
+                    shopUnlockedCardIds,
+                    collection.ownedCounts
                   );
                 const isFlipped = Boolean(flippedIds[card.templateId]);
                 const kb = getLocalizedKnowledge(card.templateId, locale);
@@ -321,7 +368,9 @@ export const DeckBuilderPanel: React.FC<Props> = ({
                 return (
                   <div
                     key={card.templateId}
-                    className={`db-card-item ${isLocked ? 'is-locked' : ''}`}
+                    className={`db-card-item db-rarity-item ${rarityCls} ${
+                      notOwned ? 'is-locked' : ''
+                    }`}
                   >
                     <div
                       className={`flip-card-scene ${isFlipped ? 'is-flipped' : ''}`}
@@ -330,13 +379,16 @@ export const DeckBuilderPanel: React.FC<Props> = ({
                     >
                       <div className="flip-card-inner">
                         <div className="flip-face flip-front intel-card-row">
-                          <div className="intel-art-thumb">
+                          <div className={`intel-art-thumb ${rarityCls}`}>
                             <CardArt card={card} size={22} />
                           </div>
                           <div className="intel-card-info">
                             <div className="intel-card-head">
                               <span className="intel-card-name">
                                 {getLocalizedCardName(card, locale)}
+                              </span>
+                              <span className={`db-rarity-badge ${rarityCls}`}>
+                                {t(`rarity.${rarityTier}`)}
                               </span>
                               {card.kind === 'MINION' && (() => {
                                 const tb = getArchTierBadge(card.templateId);
@@ -355,19 +407,14 @@ export const DeckBuilderPanel: React.FC<Props> = ({
                                   {t(`archetypes.${card.archetype}`)}
                                 </span>
                               )}
-                              {isLocked ? (
+                              {notOwned ? (
                                 <span className="db-lock-chip">
-                                  <Lock size={10} />{' '}
-                                  {shopLocked
-                                    ? t('deckBuilder.shopLockedChip')
-                                    : t('deckBuilder.stageLockedChip', { stage: reqStage })}
+                                  <Lock size={10} /> {t('shards.notOwnedChip')}
                                 </span>
                               ) : (
-                                copies > 0 && (
-                                  <span className="intel-copy-count">
-                                    {copies}/{GAME_CONFIG.MAX_COPIES_PER_CARD}
-                                  </span>
-                                )
+                                <span className="intel-copy-count">
+                                  {t('shards.ownedLabel', { count: owned })} · {copies}/{maxAllowed}
+                                </span>
                               )}
                               {card.keyword && <KeywordBadge keyword={card.keyword} />}
                             </div>
@@ -408,31 +455,51 @@ export const DeckBuilderPanel: React.FC<Props> = ({
                       </div>
                     </div>
 
-                    <button
-                      className={`cr-btn db-add-btn ${addable ? 'add-ok' : 'add-max'}`}
-                      disabled={!addable}
-                      onClick={() => onAddCard(card.templateId)}
-                      title={
-                        isLocked
-                          ? t('deckBuilder.addLockedTitle', { stage: reqStage })
-                          : deckCards.length >= GAME_CONFIG.DECK_SIZE
-                            ? t('deckBuilder.addFullDeckTitle')
-                            : copies >= GAME_CONFIG.MAX_COPIES_PER_CARD
-                              ? t('deckBuilder.addMaxCopiesTitle')
-                              : t('deckBuilder.addTitle')
-                      }
-                    >
-                      {isLocked ? <Lock size={13} /> : <Plus size={14} />}
-                      <span>
-                        {shopLocked
-                          ? t('deckBuilder.addShop')
-                          : isLocked
-                            ? `Ch.${reqStage}`
-                            : copies >= GAME_CONFIG.MAX_COPIES_PER_CARD
+                    <div className="db-card-btn-col">
+                      <button
+                        className={`cr-btn db-add-btn ${addable ? 'add-ok' : 'add-max'}`}
+                        disabled={!addable}
+                        onClick={() => onAddCard(card.templateId)}
+                        title={
+                          notOwned
+                            ? t('shards.notOwnedChip')
+                            : deckCards.length >= GAME_CONFIG.DECK_SIZE
+                              ? t('deckBuilder.addFullDeckTitle')
+                              : copies >= maxAllowed
+                                ? t('deckBuilder.addMaxCopiesTitle')
+                                : t('deckBuilder.addTitle')
+                        }
+                      >
+                        {notOwned ? <Lock size={13} /> : <Plus size={14} />}
+                        <span>
+                          {notOwned
+                            ? t('shards.notOwnedChip')
+                            : copies >= maxAllowed
                               ? t('deckBuilder.addFull')
                               : t('deckBuilder.addBtn')}
-                      </span>
-                    </button>
+                        </span>
+                      </button>
+
+                      <div className="db-shard-btn-row">
+                        <button
+                          className="cr-btn db-mini-shard-btn craft"
+                          disabled={!canCraft}
+                          onClick={() => onCraftCard(card.templateId)}
+                          title={`${t('shards.craftBtn', { cost: craftCost })} ◆`}
+                        >
+                          +{t('shards.craftBtn', { cost: craftCost })}
+                        </button>
+                        {owned > 0 && (
+                          <button
+                            className="cr-btn db-mini-shard-btn dust"
+                            onClick={() => onDisenchantCard(card.templateId)}
+                            title={`${t('shards.disenchantBtn', { gain: disenchantVal })} ◆`}
+                          >
+                            {t('shards.disenchantBtn', { gain: disenchantVal })}
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 );
               })}

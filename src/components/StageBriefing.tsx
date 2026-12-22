@@ -8,27 +8,31 @@ import {
   Lock,
   Map as MapIcon,
   Network,
+  PackageOpen,
   Rocket,
   Swords,
-  Trophy,
+  Wallet,
 } from 'lucide-react';
 import { ACHIEVEMENTS, AchievementId } from '../data/achievements';
 import { STAGE_BRIEFINGS } from '../data/bosses';
+import { GachaPullResult } from '../engine/gacha';
 import { localizeDeckWarning, localizePlayerName } from '../i18n/combatText';
 import { getLocalizedBoss, getLocalizedBriefing } from '../i18n/localize';
 import { useI18n } from '../i18n/useI18n';
 import { GAME_CONFIG, StageNumber } from '../types/game';
+import { PlayerCollection } from '../utils/collection';
 import { DailyProgress, isDailyCompletedOn } from '../utils/dailyProgress';
 import { CustomDeckSlot, DeckSlotId } from '../utils/decks';
 import { EndlessProgress } from '../utils/endlessProgress';
-import { CampaignProgress, getTrophyCount, getUnlockedFeatures } from '../utils/progress';
-import { ShopState, getAvailableTrophies } from '../utils/shopProgress';
+import { CampaignProgress, getBonusBalance, getUnlockedFeatures } from '../utils/progress';
+import { ShopState } from '../utils/shopProgress';
 import { ShopThemeId } from '../data/shop';
 import { AchievementModal } from './AchievementModal';
 import { BlueprintViewer } from './BlueprintViewer';
 import { BossAvatar } from './BossAvatar';
 import { DeckBuilderPanel } from './DeckBuilderPanel';
 import { EndlessPanel } from './EndlessPanel';
+import { GachaModal } from './GachaModal';
 import { TrophyLabModal } from './TrophyLabModal';
 
 type LobbyTab = 'BATTLE' | 'INTEL' | 'STAGES' | 'ENDLESS';
@@ -40,6 +44,7 @@ interface Props {
   endlessProgress: EndlessProgress;
   dailyProgress: DailyProgress;
   shop: ShopState;
+  collection: PlayerCollection;
   unlockedAchievements: AchievementId[];
   initialTab?: LobbyTab;
   autoOpenBlueprintStage?: StageNumber | null;
@@ -52,9 +57,12 @@ interface Props {
   onSelectSlot: (slotId: DeckSlotId) => void;
   onAddCard: (templateId: string) => void;
   onRemoveCard: (templateId: string) => void;
+  onCraftCard: (templateId: string) => void;
+  onDisenchantCard: (templateId: string) => void;
+  onDisenchantAllExcess: () => void;
+  onGachaPull: (count: 1 | 10) => GachaPullResult | null;
   onApplyRecommended: () => void;
   onClearDeck: () => void;
-  onBuyShopCard: (templateId: string) => void;
   onSelectOrBuyTheme: (themeId: ShopThemeId) => void;
   onStart: () => void;
   onStartEndless: () => void;
@@ -70,6 +78,7 @@ export const StageBriefing: React.FC<Props> = ({
   endlessProgress,
   dailyProgress,
   shop,
+  collection,
   unlockedAchievements,
   initialTab = 'BATTLE',
   autoOpenBlueprintStage = null,
@@ -82,9 +91,12 @@ export const StageBriefing: React.FC<Props> = ({
   onSelectSlot,
   onAddCard,
   onRemoveCard,
+  onCraftCard,
+  onDisenchantCard,
+  onDisenchantAllExcess,
+  onGachaPull,
   onApplyRecommended,
   onClearDeck,
-  onBuyShopCard,
   onSelectOrBuyTheme,
   onStart,
   onStartEndless,
@@ -97,6 +109,7 @@ export const StageBriefing: React.FC<Props> = ({
   const [blueprintStage, setBlueprintStage] = useState<StageNumber | null>(null);
   const [showAchievements, setShowAchievements] = useState(false);
   const [showShop, setShowShop] = useState(false);
+  const [showGacha, setShowGacha] = useState(false);
 
   useEffect(() => {
     setTab(initialTab);
@@ -117,7 +130,7 @@ export const StageBriefing: React.FC<Props> = ({
   const briefing = getLocalizedBriefing(selectedStage, locale);
   const boss = getLocalizedBoss(selectedStage, locale);
   const displayPlayerName = localizePlayerName(playerName, locale);
-  const trophies = getTrophyCount(progress);
+  const bonusBalance = getBonusBalance(progress);
   const features = getUnlockedFeatures(progress);
   const progressPct = (progress.clearedStages.length / 16) * 100;
   const activeDeck =
@@ -178,22 +191,24 @@ export const StageBriefing: React.FC<Props> = ({
               )}
             </button>
             <button
-              className={`cr-btn lobby-trophy-pill lobby-trophy-btn ${!features.trophyShop ? 'feature-locked-btn' : ''}`}
-              disabled={!features.trophyShop}
-              onClick={() => {
-                if (features.trophyShop) setShowShop(true);
-              }}
-              title={
-                features.trophyShop
-                  ? t('lobby.trophyShopTooltip')
-                  : t('lobby.unlockAfterStage3')
-              }
+              className="cr-btn lobby-gacha-btn"
+              onClick={() => setShowGacha(true)}
+              title={t('gacha.title')}
             >
-              <Trophy size={16} color="#fef08a" fill="#f59e0b" />
-              <span className="arena-num">{getAvailableTrophies(trophies, shop)}</span>
-              <span className="trophy-shop-tag">
-                {features.trophyShop ? t('common.shop') : `🔒 ${t('lobby.shopLockedTag')}`}
+              <PackageOpen size={15} color="#fef08a" />
+              <span>{t('gacha.openBtn')}</span>
+              <span className="gacha-pity-chip">
+                {collection.pityCount}/{GAME_CONFIG.GACHA_APEX_PITY}
               </span>
+            </button>
+            <button
+              className="cr-btn lobby-trophy-pill lobby-trophy-btn"
+              onClick={() => setShowShop(true)}
+              title={t('trophyLab.title')}
+            >
+              <Wallet size={15} color="#4ade80" />
+              <span className="arena-num">${bonusBalance.toLocaleString()}</span>
+              <span className="trophy-shop-tag">{t('common.shop')}</span>
             </button>
             <button
               className="cr-btn lobby-ach-btn"
@@ -266,35 +281,24 @@ export const StageBriefing: React.FC<Props> = ({
                   <Swords size={22} />
                   <span>{t('lobby.battleBtn')}</span>
                 </button>
-                {features.customDeck ? (
-                  <button
-                    className="cr-btn lobby-intel-btn"
-                    onClick={() => changeTab('INTEL')}
+                <button
+                  className="cr-btn lobby-intel-btn"
+                  onClick={() => changeTab('INTEL')}
+                >
+                  <BookOpen size={20} />
+                  <span>{t('lobby.deckIntelBtn')}</span>
+                  <span
+                    className={`deck-count-pill ${deckReady ? 'ready' : 'warn'}`}
                   >
-                    <BookOpen size={20} />
-                    <span>{t('lobby.deckIntelBtn')}</span>
+                    {deckCount}/{GAME_CONFIG.DECK_SIZE}
+                  </span>
+                  {!deckReady && (
                     <span
-                      className={`deck-count-pill ${deckReady ? 'ready' : 'warn'}`}
-                    >
-                      {deckCount}/{GAME_CONFIG.DECK_SIZE}
-                    </span>
-                    {!deckReady && (
-                      <span
-                        className="deck-warn-dot"
-                        aria-label={t('lobby.deckIncompleteAria')}
-                      />
-                    )}
-                  </button>
-                ) : (
-                  <button
-                    className="cr-btn lobby-intel-btn feature-locked-btn"
-                    disabled
-                    title={t('lobby.deckLockedTooltip')}
-                  >
-                    <Lock size={17} />
-                    <span>{t('lobby.deckLockedBtn')}</span>
-                  </button>
-                )}
+                      className="deck-warn-dot"
+                      aria-label={t('lobby.deckIncompleteAria')}
+                    />
+                  )}
+                </button>
               </div>
             </div>
           )}
@@ -324,11 +328,15 @@ export const StageBriefing: React.FC<Props> = ({
                 selectedStage={selectedStage}
                 unlockedStage={progress.unlockedStage}
                 shopUnlockedCardIds={shop.unlockedCardIds}
+                collection={collection}
                 slots={deckSlots}
                 activeSlotId={activeSlotId}
                 onSelectSlot={onSelectSlot}
                 onAddCard={onAddCard}
                 onRemoveCard={onRemoveCard}
+                onCraftCard={onCraftCard}
+                onDisenchantCard={onDisenchantCard}
+                onDisenchantAllExcess={onDisenchantAllExcess}
                 onApplyRecommended={onApplyRecommended}
                 onClearDeck={onClearDeck}
               />
@@ -493,11 +501,19 @@ export const StageBriefing: React.FC<Props> = ({
 
       {showShop && (
         <TrophyLabModal
-          totalTrophies={trophies}
+          bonusBalance={bonusBalance}
           shop={shop}
-          onBuyCard={onBuyShopCard}
           onSelectOrBuyTheme={onSelectOrBuyTheme}
           onClose={() => setShowShop(false)}
+        />
+      )}
+
+      {showGacha && (
+        <GachaModal
+          bonusBalance={bonusBalance}
+          collection={collection}
+          onPull={onGachaPull}
+          onClose={() => setShowGacha(false)}
         />
       )}
     </div>

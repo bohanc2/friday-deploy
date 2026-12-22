@@ -100,22 +100,30 @@ import {
   recordEndlessRun,
 } from './utils/endlessProgress';
 import { evaluateArchitectureGrade } from './engine/gradeEvaluator';
+import { GachaPullResult, performGachaPull } from './engine/gacha';
+import {
+  PlayerCollection,
+  craftCard,
+  disenchantAllExcess,
+  disenchantCard,
+  loadCollection,
+} from './utils/collection';
 import {
   CampaignProgress,
-  getTrophyCount,
+  addBonus,
   getUnlockedFeatures,
   hasSeenStage2ChainHint,
   loadProgress,
   markStage2ChainHintSeen,
   recordBattleOutcome,
+  spendBonus,
 } from './utils/progress';
 import {
   ShopState,
   loadShopState,
   purchaseOrSelectTheme,
-  purchaseShopCard,
 } from './utils/shopProgress';
-import { ShopThemeId } from './data/shop';
+import { SHOP_THEME_ITEMS, ShopThemeId } from './data/shop';
 import { buildDailyShareReport } from './utils/shareReport';
 import {
   AudioSettings,
@@ -130,8 +138,8 @@ import {
   savePlayerSettings,
 } from './utils/settings';
 import {
+  claimTutorialReward,
   loadTutorialCompleted,
-  setTutorialCompleted,
 } from './utils/tutorial';
 import {
   CustomDeckSlot,
@@ -233,6 +241,7 @@ export function App() {
     loadDailyProgress()
   );
   const [shop, setShop] = useState<ShopState>(() => loadShopState());
+  const [collection, setCollection] = useState<PlayerCollection>(() => loadCollection());
   const [copiedReport, setCopiedReport] = useState(false);
   const [unlockedAchievements, setUnlockedAchievements] = useState<AchievementId[]>(() =>
     loadUnlockedAchievements()
@@ -248,11 +257,21 @@ export function App() {
   const [autoOpenBlueprintStage, setAutoOpenBlueprintStage] = useState<StageNumber | null>(null);
   const [lastOutcomeDelta, setLastOutcomeDelta] = useState<{
     trophyChange: number;
+    bonusChange: number;
+    overtimePay: boolean;
     earnedFiveNinesBadge: boolean;
     earnedSGradeBonus: boolean;
-  }>({ trophyChange: 0, earnedFiveNinesBadge: false, earnedSGradeBonus: false });
+  }>({
+    trophyChange: 0,
+    bonusChange: 0,
+    overtimePay: false,
+    earnedFiveNinesBadge: false,
+    earnedSGradeBonus: false,
+  });
   const [stage2UnlockBanner, setStage2UnlockBanner] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
+  const [tutorialMandatory, setTutorialMandatory] = useState(false);
+  const [tutorialRewardToast, setTutorialRewardToast] = useState(false);
   const [slaBannerText, setSlaBannerText] = useState<string | null>(null);
   const [chainGlowIds, setChainGlowIds] = useState<Record<string, string>>({});
   const recordedOutcomeKeyRef = useRef<string | null>(null);
@@ -691,6 +710,8 @@ export function App() {
               );
               setLastOutcomeDelta({
                 trophyChange: outcome.trophyChange,
+                bonusChange: outcome.bonusChange,
+                overtimePay: outcome.overtimePay,
                 earnedFiveNinesBadge: outcome.earnedFiveNinesBadge,
                 earnedSGradeBonus: outcome.earnedSGradeBonus,
               });
@@ -847,7 +868,7 @@ export function App() {
       saveDeckSlots(next);
       const updatedCards =
         next.find((s) => s.id === activeSlotId)?.cards ?? [];
-      if (validateDeck(updatedCards).valid) {
+      if (validateDeck(updatedCards, collection.ownedCounts).valid) {
         setDeckWarning(null);
       }
       return next;
@@ -857,23 +878,84 @@ export function App() {
   const handleSelectSlot = (slotId: DeckSlotId) => {
     setActiveSlotId(slotId);
     const chosen = deckSlots.find((s) => s.id === slotId)?.cards ?? [];
-    if (validateDeck(chosen).valid) setDeckWarning(null);
+    if (validateDeck(chosen, collection.ownedCounts).valid) setDeckWarning(null);
   };
 
   const handleAddCard = (templateId: string) => {
     updateActiveSlotCards((cards) =>
-      addCardToDeck(cards, templateId, progress.unlockedStage, shop.unlockedCardIds)
+      addCardToDeck(
+        cards,
+        templateId,
+        progress.unlockedStage,
+        shop.unlockedCardIds,
+        collection.ownedCounts
+      )
     );
   };
 
-  const handleBuyShopCard = (templateId: string) => {
-    sfx.playAchievement();
-    setShop((prev) => purchaseShopCard(prev, getTrophyCount(progress), templateId));
+  const handleCraftCard = (templateId: string) => {
+    const res = craftCard(collection, templateId);
+    if (res.crafted) {
+      sfx.playDeploy();
+      setCollection(res.collection);
+    } else {
+      sfx.playInvalid();
+    }
+  };
+
+  const handleDisenchantCard = (templateId: string) => {
+    const res = disenchantCard(collection, templateId);
+    if (res.shardsGained > 0) {
+      sfx.playCacheShatter();
+      setCollection(res.collection);
+    }
+  };
+
+  const handleDisenchantAllExcess = () => {
+    const res = disenchantAllExcess(collection);
+    if (res.shardsGained > 0) {
+      sfx.playCombo();
+      setCollection(res.collection);
+    }
+  };
+
+  const handleGachaPull = (count: 1 | 10): GachaPullResult | null => {
+    const cost =
+      count === 1 ? GAME_CONFIG.GACHA_SINGLE_COST : GAME_CONFIG.GACHA_TEN_COST;
+    const paid = spendBonus(progress, cost);
+    if (!paid.ok) {
+      sfx.playInvalid();
+      return null;
+    }
+    setProgress(paid.progress);
+    const pullRes = performGachaPull(collection, count);
+    setCollection(pullRes.collection);
+    return pullRes;
   };
 
   const handleSelectOrBuyTheme = (themeId: ShopThemeId) => {
-    sfx.playHotfix();
-    setShop((prev) => purchaseOrSelectTheme(prev, getTrophyCount(progress), themeId));
+    if (shop.unlockedThemes.includes(themeId)) {
+      sfx.playHotfix();
+      setShop((prev) => purchaseOrSelectTheme(prev, Number.MAX_SAFE_INTEGER, themeId));
+      return;
+    }
+    const item = SHOP_THEME_ITEMS.find((x) => x.id === themeId);
+    if (!item) return;
+    const paid = spendBonus(progress, item.price);
+    if (!paid.ok) {
+      sfx.playInvalid();
+      return;
+    }
+    sfx.playAchievement();
+    setProgress(paid.progress);
+    setShop((prev) => {
+      const updated: ShopState = {
+        ...prev,
+        unlockedThemes: Array.from(new Set([...prev.unlockedThemes, themeId])),
+        activeTheme: themeId,
+      };
+      return purchaseOrSelectTheme(updated, Number.MAX_SAFE_INTEGER, themeId);
+    });
   };
 
   const handleRemoveCard = (templateId: string) => {
@@ -898,7 +980,13 @@ export function App() {
     setBossBubbleText(null);
     setIsPlayerAttacking(false);
     setNewlyUnlockedCardNames([]);
-    setLastOutcomeDelta({ trophyChange: 0, earnedFiveNinesBadge: false, earnedSGradeBonus: false });
+    setLastOutcomeDelta({
+      trophyChange: 0,
+      bonusChange: 0,
+      overtimePay: false,
+      earnedFiveNinesBadge: false,
+      earnedSGradeBonus: false,
+    });
     setSlaBannerText(null);
     setStage2UnlockBanner(false);
     setCopiedReport(false);
@@ -939,14 +1027,31 @@ export function App() {
   const handleOpenTutorial = () => {
     setHotfixMode(false);
     setHoveredHandIdx(null);
+    setTutorialMandatory(false);
     const stage1Rec = getRecommendedDeck(1);
     const fresh = createInitialState(1, Date.now(), true, stage1Rec);
     setState({ ...fresh, archChainEnabled: unlockedFeatures.archChain });
     setShowTutorial(true);
   };
 
-  const handleCloseTutorial = () => {
-    setTutorialCompleted(true);
+  const handleCompleteTutorial = () => {
+    const reward = claimTutorialReward();
+    if (reward.claimedNow && reward.bonusAwarded > 0) {
+      sfx.playAchievement();
+      setProgress((prev) => addBonus(prev, reward.bonusAwarded));
+      setTutorialRewardToast(true);
+      window.setTimeout(() => setTutorialRewardToast(false), 4500);
+    }
+    const wasMandatory = tutorialMandatory;
+    setTutorialMandatory(false);
+    setShowTutorial(false);
+    if (wasMandatory) {
+      handleSelectStage(1, 'BATTLE');
+    }
+  };
+
+  const handleSkipTutorial = () => {
+    if (tutorialMandatory) return;
     setShowTutorial(false);
   };
 
@@ -963,18 +1068,27 @@ export function App() {
     setEndlessProgress(loadEndlessProgress());
     setDailyProgress(loadDailyProgress());
     setShop(loadShopState());
+    setCollection(loadCollection());
     setUnlockedAchievements(loadUnlockedAchievements());
     const freshSlots = loadDeckSlots();
     setDeckSlots(freshSlots);
     setActiveSlotId(freshSlots[0].id);
     setDeckWarning(null);
     setNewlyUnlockedCardNames([]);
-    setLastOutcomeDelta({ trophyChange: 0, earnedFiveNinesBadge: false, earnedSGradeBonus: false });
+    setLastOutcomeDelta({
+      trophyChange: 0,
+      bonusChange: 0,
+      overtimePay: false,
+      earnedFiveNinesBadge: false,
+      earnedSGradeBonus: false,
+    });
     setSlaBannerText(null);
     setStage2UnlockBanner(false);
     setHotfixMode(false);
     setSelectedDeployCardId(null);
     setShowTutorial(false);
+    setTutorialMandatory(false);
+    setTutorialRewardToast(false);
     setShowSettings(false);
     setLobbyTab('BATTLE');
     recordedOutcomeKeyRef.current = null;
@@ -1012,7 +1126,13 @@ export function App() {
     }
     setDeckWarning(null);
     setNewlyUnlockedCardNames([]);
-    setLastOutcomeDelta({ trophyChange: 0, earnedFiveNinesBadge: false, earnedSGradeBonus: false });
+    setLastOutcomeDelta({
+      trophyChange: 0,
+      bonusChange: 0,
+      overtimePay: false,
+      earnedFiveNinesBadge: false,
+      earnedSGradeBonus: false,
+    });
     setSlaBannerText(null);
     recordedOutcomeKeyRef.current = null;
     const deckToUse = canCustom ? activeDeck : getRecommendedDeck(state.stage);
@@ -1165,6 +1285,13 @@ export function App() {
           audioMixer.applySettings(audioSettings);
           bgm.start();
           setShowTitle(false);
+          if (!loadTutorialCompleted()) {
+            const stage1Rec = getRecommendedDeck(1);
+            const fresh = createInitialState(1, Date.now(), true, stage1Rec);
+            setState({ ...fresh, archChainEnabled: unlockedFeatures.archChain });
+            setTutorialMandatory(true);
+            setShowTutorial(true);
+          }
         }}
       />
     );
@@ -1180,6 +1307,7 @@ export function App() {
           endlessProgress={endlessProgress}
           dailyProgress={dailyProgress}
           shop={shop}
+          collection={collection}
           unlockedAchievements={unlockedAchievements}
           initialTab={lobbyTab}
           autoOpenBlueprintStage={autoOpenBlueprintStage}
@@ -1192,9 +1320,12 @@ export function App() {
           onSelectSlot={handleSelectSlot}
           onAddCard={handleAddCard}
           onRemoveCard={handleRemoveCard}
+          onCraftCard={handleCraftCard}
+          onDisenchantCard={handleDisenchantCard}
+          onDisenchantAllExcess={handleDisenchantAllExcess}
+          onGachaPull={handleGachaPull}
           onApplyRecommended={handleApplyRecommended}
           onClearDeck={handleClearDeck}
-          onBuyShopCard={handleBuyShopCard}
           onSelectOrBuyTheme={handleSelectOrBuyTheme}
           onStart={handleOpenSpecSelect}
           onStartEndless={handleStartEndless}
@@ -1212,6 +1343,13 @@ export function App() {
             onResetProgress={handleResetProgress}
             onClose={() => setShowSettings(false)}
           />
+        )}
+        {tutorialRewardToast && (
+          <div className="achievement-toast tutorial-reward-toast" role="status">
+            <div className="ach-toast-title">
+              💰 {t('tutorial.rewardToast')}
+            </div>
+          </div>
         )}
         {activeToast && (() => {
           const toastAch = getLocalizedAchievement(activeToast, locale);
@@ -2438,7 +2576,13 @@ export function App() {
           onReturnMap={() => handleSelectStage(state.stage, 'STAGES')}
           onRetry={() => {
             recordedOutcomeKeyRef.current = null;
-            setLastOutcomeDelta({ trophyChange: 0, earnedFiveNinesBadge: false, earnedSGradeBonus: false });
+            setLastOutcomeDelta({
+              trophyChange: 0,
+              bonusChange: 0,
+              overtimePay: false,
+              earnedFiveNinesBadge: false,
+              earnedSGradeBonus: false,
+            });
             setSlaBannerText(null);
             setState(
               openSpecSelect(
@@ -2512,9 +2656,12 @@ export function App() {
                   </div>
                 </div>
               )}
-              {state.result === 'VICTORY' && lastOutcomeDelta.trophyChange > 0 && (
+              {lastOutcomeDelta.bonusChange > 0 && (
                 <div className="trophy-earn-pill">
-                  🏆 {t('victory.trophyGain', { count: lastOutcomeDelta.trophyChange })}
+                  💰 {t('victory.bonusGain', {
+                    amount: lastOutcomeDelta.bonusChange.toLocaleString(),
+                  })}
+                  {lastOutcomeDelta.overtimePay ? t('victory.overtimePayTag') : ''}
                   {lastOutcomeDelta.earnedFiveNinesBadge
                     ? t('victory.fiveNinesUnlocked')
                     : ''}
@@ -2523,6 +2670,13 @@ export function App() {
                     : ''}
                 </div>
               )}
+              {state.result === 'DEFEAT' &&
+                state.slaPledgeSigned &&
+                lastOutcomeDelta.bonusChange === 0 && (
+                  <div className="trophy-earn-pill loss-pill">
+                    ⚠️ {t('victory.slaDefeatNoOvertime')}
+                  </div>
+                )}
               {state.result === 'VICTORY' && state.mode === 'DAILY' && state.dailyChallenge && (
                 <div className="daily-share-box">
                   <pre className="daily-report-preview">
@@ -2587,8 +2741,9 @@ export function App() {
       )}
       {showTutorial && (
         <OnboardingTutorial
-          onComplete={handleCloseTutorial}
-          onSkip={handleCloseTutorial}
+          mandatory={tutorialMandatory}
+          onComplete={handleCompleteTutorial}
+          onSkip={handleSkipTutorial}
         />
       )}
       {showSettings && (
