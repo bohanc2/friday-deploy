@@ -25,14 +25,19 @@ import {
 } from '../../utils/progress';
 import { resetAllGameProgress } from '../../utils/settings';
 import {
-  claimTutorialReward,
+  claimTutorialPhase1Reward,
+  claimTutorialPhase2Reward,
   loadTutorialCompleted,
+  loadTutorialPhase1Done,
+  loadTutorialPhase2Done,
+  loadTutorialPhase2RewardClaimed,
   loadTutorialRewardClaimed,
 } from '../../utils/tutorial';
 import {
   computeHighestRarity,
   isGachaPullLocked,
   performGachaPull,
+  rollGuaranteedPrimeRarity,
   rollIndependentRarity,
 } from '../gacha';
 
@@ -115,13 +120,37 @@ describe('Pyramid Card Rarity, Gacha, Project Bonus, Code Shards & Tutorial Rewa
     expect(freq.APEX / samples).toBeGreaterThan(0.002);
     expect(freq.APEX / samples).toBeLessThan(0.009);
 
-    // 10-pull guarantee even when RNG always rolls BASIC (0.99)
+    // 10-pull guarantee: even when RNG always rolls BASIC (0.99), slot 10 MUST upgrade to PRIME+ (99.5% PRIME / 0.5% APEX)
     const startCol = getDefaultCollection();
     const guaranteed = performGachaPull(startCol, 10, () => 0.99);
     expect(guaranteed.items.length).toBe(10);
-    expect(guaranteed.items.some((i) => i.rarity !== 'BASIC')).toBe(true);
-    expect(guaranteed.items[9].isGuaranteedPlus).toBe(true);
+    expect(
+      guaranteed.items.some((i) => i.rarity === 'PRIME' || i.rarity === 'APEX')
+    ).toBe(true);
+    expect(guaranteed.items[9].rarity).toBe('PRIME');
+    expect(guaranteed.items[9].isGuaranteedPrime).toBe(true);
     expect(guaranteed.collection.pityCount).toBe(10);
+
+    // Guarantee slot weight check: 99.5% PRIME / 0.5% APEX
+    let gPrime = 0;
+    let gApex = 0;
+    const gSamples = 20000;
+    for (let i = 0; i < gSamples; i++) {
+      const r = rollGuaranteedPrimeRarity(rng);
+      if (r === 'APEX') gApex += 1;
+      else if (r === 'PRIME') gPrime += 1;
+      else throw new Error(`Unexpected guaranteed rarity: ${r}`);
+    }
+    expect(gPrime / gSamples).toBeGreaterThan(0.99);
+    expect(gApex / gSamples).toBeGreaterThan(0.002);
+    expect(gApex / gSamples).toBeLessThan(0.009);
+
+    // Hard 50-pull APEX pity takes priority on 10-pull slot 10 as well
+    const nearPityTen = { ...getDefaultCollection(), pityCount: 40 };
+    const pityTenRes = performGachaPull(nearPityTen, 10, () => 0.99);
+    expect(pityTenRes.items[9].rarity).toBe('APEX');
+    expect(pityTenRes.items[9].isPity).toBe(true);
+    expect(pityTenRes.collection.pityCount).toBe(0);
 
     // Hard 50-pull APEX pity
     const nearPity = { ...getDefaultCollection(), pityCount: 49 };
@@ -236,20 +265,42 @@ describe('Pyramid Card Rarity, Gacha, Project Bonus, Code Shards & Tutorial Rewa
     expect(getOwnedCount(failed.collection, 'envoy_proxy')).toBe(0);
   });
 
-  it('awards the $1,000 tutorial completion Bonus strictly once and prevents duplicate claims', () => {
+  it('awards $1,000 for each of the two tutorial phases ($2,000 total) and prevents duplicate claims', () => {
+    expect(loadTutorialPhase1Done()).toBe(false);
+    expect(loadTutorialPhase2Done()).toBe(false);
     expect(loadTutorialCompleted()).toBe(false);
     expect(loadTutorialRewardClaimed()).toBe(false);
+    expect(loadTutorialPhase2RewardClaimed()).toBe(false);
 
-    const first = claimTutorialReward();
-    expect(first.claimedNow).toBe(true);
-    expect(first.bonusAwarded).toBe(1000);
+    // Phase 1 grants $1,000 once
+    const p1First = claimTutorialPhase1Reward();
+    expect(p1First.claimedNow).toBe(true);
+    expect(p1First.bonusAwarded).toBe(1000);
+    expect(loadTutorialPhase1Done()).toBe(true);
     expect(loadTutorialCompleted()).toBe(true);
     expect(loadTutorialRewardClaimed()).toBe(true);
 
-    // Replaying / finishing tutorial again MUST grant $0
-    const second = claimTutorialReward();
-    expect(second.claimedNow).toBe(false);
-    expect(second.bonusAwarded).toBe(0);
+    const p1Second = claimTutorialPhase1Reward();
+    expect(p1Second.claimedNow).toBe(false);
+    expect(p1Second.bonusAwarded).toBe(0);
+
+    // Phase 2 independently grants $1,000 once (total $2,000)
+    const p2First = claimTutorialPhase2Reward();
+    expect(p2First.claimedNow).toBe(true);
+    expect(p2First.bonusAwarded).toBe(1000);
+    expect(loadTutorialPhase2Done()).toBe(true);
+    expect(loadTutorialPhase2RewardClaimed()).toBe(true);
+
+    const p2Second = claimTutorialPhase2Reward();
+    expect(p2Second.claimedNow).toBe(false);
+    expect(p2Second.bonusAwarded).toBe(0);
+
+    // Reset wipes both phase flags and reward claims
+    resetAllGameProgress();
+    expect(loadTutorialPhase1Done()).toBe(false);
+    expect(loadTutorialPhase2Done()).toBe(false);
+    expect(loadTutorialRewardClaimed()).toBe(false);
+    expect(loadTutorialPhase2RewardClaimed()).toBe(false);
   });
 
   it('computes highest rarity across all combinations accurately', () => {
