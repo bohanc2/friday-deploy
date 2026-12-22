@@ -11,7 +11,7 @@ export interface GachaPullItem {
   rarity: CardTierRarity;
   isNew: boolean;
   isPity: boolean;
-  isGuaranteedPlus: boolean;
+  isGuaranteedPrime: boolean;
 }
 
 export interface GachaPullResult {
@@ -62,13 +62,11 @@ export function rollIndependentRarity(rng: () => number = Math.random): CardTier
 }
 
 /**
- * Rolls a guaranteed PLUS+ rarity tier proportionally (10% PLUS, 4.5% PRIME, 0.5% APEX out of 15%).
+ * Rolls the 10-pull guarantee slot when the first 9 pulls contain no PRIME/APEX:
+ * PRIME 99.5% | APEX 0.5%
  */
-export function rollGuaranteedPlusRarity(rng: () => number = Math.random): CardTierRarity {
-  const r = rng() * 0.15;
-  if (r < 0.005) return 'APEX';
-  if (r < 0.05) return 'PRIME';
-  return 'PLUS';
+export function rollGuaranteedPrimeRarity(rng: () => number = Math.random): CardTierRarity {
+  return rng() < 0.005 ? 'APEX' : 'PRIME';
 }
 
 function pickCardFromTier(
@@ -83,8 +81,8 @@ function pickCardFromTier(
 /**
  * Performs a single ($100) or 10-pull ($1,000) gacha opening:
  * - Independent rates: BASIC 85% / PLUS 10% / PRIME 4.5% / APEX 0.5%
- * - 10-pull guarantee: if none of the 10 pulls rolled PLUS+, the 10th slot upgrades to PLUS+
- * - Hard APEX pity: the 50th pull without APEX strictly forces APEX and resets pityCount to 0
+ * - 10-pull guarantee: if none of the 10 pulls rolled PRIME+, the 10th slot upgrades to PRIME (99.5%) or APEX (0.5%)
+ * - Hard APEX pity: the 50th pull without APEX strictly forces APEX and resets pityCount to 0 (takes priority)
  */
 export function performGachaPull(
   current: PlayerCollection,
@@ -96,7 +94,7 @@ export function performGachaPull(
   const rawPulls: Array<{
     rarity: CardTierRarity;
     isPity: boolean;
-    isGuaranteedPlus: boolean;
+    isGuaranteedPrime: boolean;
   }> = [];
 
   for (let i = 0; i < count; i++) {
@@ -114,19 +112,20 @@ export function performGachaPull(
     if (rarity === 'APEX') pity = 0;
     else pity = nextPullNum;
 
-    rawPulls.push({ rarity, isPity, isGuaranteedPlus: false });
+    rawPulls.push({ rarity, isPity, isGuaranteedPrime: false });
   }
 
-  // Ten-pull guarantee: at least 1 card must be PLUS or higher!
+  // Ten-pull guarantee: at least 1 card must be PRIME or APEX (99.5% PRIME / 0.5% APEX).
+  // If hard APEX pity already fired on any slot (including slot 10), this condition is naturally false.
   if (
     count === 10 &&
-    !rawPulls.some((p) => RARITY_RANK[p.rarity] >= RARITY_RANK.PLUS)
+    !rawPulls.some((p) => RARITY_RANK[p.rarity] >= RARITY_RANK.PRIME)
   ) {
-    const upgraded = rollGuaranteedPlusRarity(rng);
+    const upgraded = rollGuaranteedPrimeRarity(rng);
     rawPulls[9] = {
       rarity: upgraded,
       isPity: false,
-      isGuaranteedPlus: true,
+      isGuaranteedPrime: true,
     };
     if (upgraded === 'APEX') {
       pity = 0;
@@ -157,7 +156,7 @@ export function performGachaPull(
       rarity: actualRarity,
       isNew,
       isPity: pull.isPity,
-      isGuaranteedPlus: pull.isGuaranteedPlus,
+      isGuaranteedPrime: pull.isGuaranteedPrime,
     };
   });
 
