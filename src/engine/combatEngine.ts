@@ -17,7 +17,13 @@ import {
   getTodayDateString,
 } from '../data/daily';
 import {
+  CHAOS_REVERSAL_CONFIGS,
+  isChaosEligibleStage,
+} from '../data/chaosReversal';
+import {
   computeArchitectureChain,
+  computeArchitectTargetSlot,
+  getEnemyChainAttackInfo,
   getUnitArchTier,
   getUnitChainAttackInfo,
 } from './architectureChain';
@@ -946,6 +952,7 @@ export function playCard(
   let nextActiveStrategies = [...state.activeStrategies];
   const nextIdRef = { value: state.nextId };
   const events: CombatEvent[] = [];
+  let chaosSpellBossDmg = 0;
 
   const mappedTag = TEMPLATE_ACTION_TAG[card.templateId];
   if (mappedTag) nextTags = addTag(nextTags, mappedTag);
@@ -1330,6 +1337,133 @@ export function playCard(
         nextTags = applied.tags;
         return applied.unit;
       });
+    } else if (eff.type === 'AOE_DAMAGE') {
+      // Chaos Reversal: Player disaster AOE hits enemy Architect board
+      const dmg = eff.value;
+      nextBossBoard = nextBossBoard.map((eUnit) => {
+        if (!eUnit || eUnit.isDying) return eUnit;
+        const calc = computeSingleHit(eUnit, dmg);
+        const applied = applyHitCalc(
+          eUnit,
+          calc,
+          events,
+          nextTags,
+          'PLAYER_TURN',
+          nextIdRef
+        );
+        nextTags = applied.tags;
+        return applied.unit;
+      });
+      events.push({
+        id: `evt_${nextIdRef.value++}`,
+        phase: 'PLAYER_TURN',
+        type: 'SCREEN_SHAKE',
+      });
+    } else if (eff.type === 'REHASH_SHUFFLE') {
+      // Chaos Reversal: AOE damage + random fixed-5-slot swap (preserves null gaps, never compresses left!)
+      const dmg = eff.value;
+      nextBossBoard = nextBossBoard.map((eUnit) => {
+        if (!eUnit || eUnit.isDying) return eUnit;
+        const calc = computeSingleHit(eUnit, dmg);
+        const applied = applyHitCalc(
+          eUnit,
+          calc,
+          events,
+          nextTags,
+          'PLAYER_TURN',
+          nextIdRef
+        );
+        nextTags = applied.tags;
+        return applied.unit;
+      });
+      nextBossBoard = rehashShuffleSlots(
+        nextBossBoard,
+        state.nextId + state.turn * 97 + (state.cardsPlayedThisTurn + 1) * 31
+      );
+      events.push({
+        id: `evt_${nextIdRef.value++}`,
+        phase: 'PLAYER_TURN',
+        type: 'SCREEN_SHAKE',
+      });
+    } else if (eff.type === 'SINGLE_DAMAGE_AND_HERO') {
+      // Chaos Reversal: DDoS Spike hits Taunt/highest-ATK enemy unit + direct Architect SLA damage
+      const tauntIdx = nextBossBoard.findIndex(
+        (u) => Boolean(u && !u.isDying && u.keyword === 'Taunt')
+      );
+      let targetIdx = tauntIdx;
+      if (targetIdx === -1) {
+        let maxAtk = -1;
+        nextBossBoard.forEach((u, i) => {
+          if (u && !u.isDying && u.atk > maxAtk) {
+            maxAtk = u.atk;
+            targetIdx = i;
+          }
+        });
+      }
+      if (targetIdx >= 0 && nextBossBoard[targetIdx]) {
+        const tgt = nextBossBoard[targetIdx]!;
+        const calc = computeSingleHit(tgt, eff.value);
+        const applied = applyHitCalc(
+          tgt,
+          calc,
+          events,
+          nextTags,
+          'PLAYER_TURN',
+          nextIdRef
+        );
+        nextTags = applied.tags;
+        nextBossBoard[targetIdx] = applied.unit;
+      }
+      const heroDmg = eff.secondaryValue ?? 0;
+      if (heroDmg > 0) {
+        chaosSpellBossDmg += heroDmg;
+        events.push({
+          id: `evt_${nextIdRef.value++}`,
+          phase: 'PLAYER_TURN',
+          type: 'BOSS_DAMAGE',
+          targetId: 'BOSS',
+          value: heroDmg,
+          text: `-${heroDmg}`,
+        });
+        events.push({
+          id: `evt_${nextIdRef.value++}`,
+          phase: 'PLAYER_TURN',
+          type: 'SCREEN_SHAKE',
+          targetId: 'BOSS',
+        });
+      }
+    } else if (eff.type === 'NETWORK_PARTITION') {
+      // Chaos Reversal: freeze/isolate highest-ATK living non-silenced Architect node (breaks chain!)
+      let bestIdx = -1;
+      for (let i = 0; i < nextBossBoard.length; i++) {
+        const u = nextBossBoard[i];
+        if (!u || u.isDying || u.templateId === 'google_spanner') continue;
+        if (
+          bestIdx === -1 ||
+          (u.silencedTurns === 0 && (nextBossBoard[bestIdx]?.silencedTurns ?? 0) > 0) ||
+          (u.silencedTurns === (nextBossBoard[bestIdx]?.silencedTurns ?? 0) &&
+            u.atk > (nextBossBoard[bestIdx]?.atk ?? -1))
+        ) {
+          bestIdx = i;
+        }
+      }
+      if (bestIdx >= 0 && nextBossBoard[bestIdx]) {
+        const tgt = nextBossBoard[bestIdx]!;
+        const freezeTurns = Math.max(2, eff.value);
+        nextBossBoard[bestIdx] = {
+          ...tgt,
+          silencedTurns: freezeTurns,
+          canAttack: false,
+          attacksLeft: 0,
+        };
+        events.push({
+          id: `evt_${nextIdRef.value++}`,
+          phase: 'PLAYER_TURN',
+          type: 'UNIT_PARTITIONED',
+          targetId: tgt.instanceId,
+          text: '網路分區隔離!',
+        });
+      }
     }
 
     // Combo 3: Hybrid Fanout announcement when playing Fanout-on-Write / Read Strategy
@@ -1379,7 +1513,7 @@ export function playCard(
       (u) => u && !u.isDying && PLAYER_CARD_CATALOG[u.templateId]?.archetype === 'EVENT_DRIVEN'
     );
   let nextEventDrivenTriggered = state.eventDrivenTriggeredThisTurn;
-  let nextBossHpAfterPlay = state.boss.hp;
+  let nextBossHpAfterPlay = Math.max(0, state.boss.hp - chaosSpellBossDmg);
   if (
     nextCardsPlayed >= 3 &&
     !nextEventDrivenTriggered &&
@@ -1484,6 +1618,9 @@ export function playCard(
   );
   const nextBattleLog = appendSystemLogs(nextLogBase, state.turn, events, nextIdRef);
 
+  const bossDmgThisPlay = Math.max(0, state.boss.hp - nextBossHpAfterPlay);
+  const nextTotalArchDmg = (state.totalArchitectSlaDamage ?? 0) + bossDmgThisPlay;
+
   if (nextBossHpAfterPlay <= 0) {
     return {
       ...state,
@@ -1500,6 +1637,7 @@ export function playCard(
       cardsPlayedThisTurn: nextCardsPlayed,
       eventDrivenTriggeredThisTurn: nextEventDrivenTriggered,
       hasEventDrivenCard: hasEventDrivenNow,
+      totalArchitectSlaDamage: nextTotalArchDmg,
       phase: 'GAME_OVER',
       screen: 'GAME_OVER',
       result: 'VICTORY',
@@ -1525,13 +1663,16 @@ export function playCard(
       deck: cbAfterPlay.deck,
       hand: cbAfterPlay.hand,
       board: nextBoard,
-      boss: { ...state.boss, board: nextBossBoard },
+      boss: { ...state.boss, hp: nextBossHpAfterPlay, board: nextBossBoard },
       triggeredSynergies: nextTriggered,
       activeStrategies: nextActiveStrategies,
       activeArchetype: nextActiveArchetype,
       cardsPlayedThisTurn: nextCardsPlayed,
       eventDrivenTriggeredThisTurn: nextEventDrivenTriggered,
       hasEventDrivenCard: hasEventDrivenNow,
+      totalArchitectSlaDamage: nextTotalArchDmg,
+      chaosDefeatReason:
+        state.mode === 'CHAOS_REVERSAL' ? 'PRESSURE_DEPLETED' : null,
       phase: 'GAME_OVER',
       screen: 'GAME_OVER',
       result: 'DEFEAT',
@@ -1561,6 +1702,7 @@ export function playCard(
     cardsPlayedThisTurn: nextCardsPlayed,
     eventDrivenTriggeredThisTurn: nextEventDrivenTriggered,
     hasEventDrivenCard: hasEventDrivenNow,
+    totalArchitectSlaDamage: nextTotalArchDmg,
     selectedHandCardId: null,
     selectedAttackerId: null,
     pendingEvents: events,
@@ -1579,6 +1721,7 @@ export function isHotfixUnlocked(state: GameState): boolean {
 }
 
 export function canSignSlaPledge(state: GameState): boolean {
+  if (state.mode === 'CHAOS_REVERSAL') return false;
   return (
     state.screen === 'COMBAT' &&
     state.phase === 'PLAYER_TURN' &&
@@ -1882,6 +2025,8 @@ export function executeUnitAttack(
       targetId: 'BOSS',
     });
 
+    const nextTotalArchDmg =
+      (state.totalArchitectSlaDamage ?? 0) + (state.boss.hp - nextBossHp);
     if (nextBossHp <= 0) {
       if (nextBoard.some((u) => u && !u.isDying && u.keyword === 'Debt')) {
         nextTags = addTag(nextTags, 'DEBT_FINISH');
@@ -1909,6 +2054,7 @@ export function executeUnitAttack(
           ...state,
           board: nextBoard,
           boss: { ...state.boss, hp: 0 },
+          totalArchitectSlaDamage: nextTotalArchDmg,
           endlessRun: {
             ...state.endlessRun,
             rewardCards: reward.rewardCards,
@@ -1931,6 +2077,7 @@ export function executeUnitAttack(
         ...state,
         board: nextBoard,
         boss: { ...state.boss, hp: 0 },
+        totalArchitectSlaDamage: nextTotalArchDmg,
         selectedAttackerId: null,
         hoveredTargetId: null,
         phase: 'GAME_OVER',
@@ -1961,6 +2108,7 @@ export function executeUnitAttack(
       ...state,
       board: nextBoard,
       boss: { ...state.boss, hp: nextBossHp },
+      totalArchitectSlaDamage: nextTotalArchDmg,
       selectedAttackerId: null,
       hoveredTargetId: null,
       pendingEvents: events,
@@ -2073,7 +2221,319 @@ export function executeUnitAttack(
   };
 }
 
+/**
+ * Deterministic fixed-5-slot shuffle for Chaos Reversal REHASH_SHUFFLE.
+ * Strictly preserves array length 5 and null empty slots (NEVER compresses left).
+ */
+export function rehashShuffleSlots(
+  board: readonly BoardSlot[],
+  seed: number
+): BoardSlot[] {
+  const arr = normalizeBoard(board);
+  const rng = createRng(seed);
+  const occupiedBefore = arr.map((u) => (u ? u.instanceId : null));
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+  const hasAnyUnit = occupiedBefore.some(Boolean);
+  const unchanged =
+    hasAnyUnit && arr.every((u, i) => (u ? u.instanceId : null) === occupiedBefore[i]);
+  if (unchanged) {
+    const firstOcc = arr.findIndex((u) => u !== null);
+    if (firstOcc >= 0) {
+      const swapWith = (firstOcc + 1) % arr.length;
+      const tmp = arr[firstOcc];
+      arr[firstOcc] = arr[swapWith];
+      arr[swapWith] = tmp;
+    }
+  }
+  return arr;
+}
+
+const DEFENSIVE_STRATEGY_TYPES = new Set([
+  'CLEANSE_AND_HEAL_SLA',
+  'HEAL_SLA_AND_DRAW',
+  'GRANT_SHIELD_ALL',
+  'GRANT_SHIELD_AND_BUFF',
+  'BACKPRESSURE',
+  'LIMIT_ENEMY_DAMAGE',
+  'DRAW_AND_REDUCE_ENEMY_ATK',
+]);
+
+function chooseArchitectCard(state: GameState): CardInstance | null {
+  const affordable = state.boss.hand.filter((c) => {
+    if (c.cost > state.boss.mana) return false;
+    if (
+      c.kind === 'MINION' &&
+      liveUnits(state.boss.board).length >= GAME_CONFIG.MAX_BOARD_SIZE
+    ) {
+      return false;
+    }
+    return true;
+  });
+  if (affordable.length === 0) return null;
+
+  const existingTiers = new Set<number>();
+  for (const u of state.boss.board) {
+    if (u && !u.isDying && u.silencedTurns === 0) {
+      const tier = getUnitArchTier(u.templateId);
+      if (tier !== null) existingTiers.add(tier);
+    }
+  }
+
+  const lowSla = state.boss.hp <= 25;
+  const enemyUnits = liveUnits(state.board).length;
+  const ownUnits = liveUnits(state.boss.board).length;
+
+  const score = (c: CardInstance): number => {
+    if (c.kind === 'SPELL') {
+      const t = c.spellEffect?.type ?? '';
+      if (lowSla && DEFENSIVE_STRATEGY_TYPES.has(t)) return 60 + c.cost * 5;
+      if (t === 'CLEANSE_AND_HEAL_SLA' || t === 'HEAL_SLA_AND_DRAW') {
+        const hasSilenced = state.boss.board.some((u) => u && !u.isDying && u.silencedTurns > 0);
+        return hasSilenced || lowSla ? 55 + c.cost * 4 : 22 + c.cost * 3;
+      }
+      if (
+        (t === 'GRANT_SHIELD_ALL' ||
+          t === 'GRANT_SHIELD_AND_BUFF' ||
+          t === 'SCALE_OUT_BUFF' ||
+          t === 'BUFF_ALL_ATK_AND_DRAW') &&
+        ownUnits > 0
+      ) {
+        return 30 + ownUnits * 6 + c.cost * 3;
+      }
+      if (
+        (t === 'BACKPRESSURE' ||
+          t === 'LIMIT_ENEMY_DAMAGE' ||
+          t === 'DRAW_AND_REDUCE_ENEMY_ATK' ||
+          t === 'SNIPE_HIGHEST_ENEMY' ||
+          t === 'DISPEL_AND_PIERCE') &&
+        enemyUnits > 0
+      ) {
+        return 28 + enemyUnits * 6 + c.cost * 3;
+      }
+      return 12 + c.cost * 2;
+    }
+    const tier = getUnitArchTier(c.templateId);
+    const tierBonus = tier !== null && !existingTiers.has(tier) ? 18 : 0;
+    const tauntBonus = lowSla && c.keyword === 'Taunt' ? 20 : 0;
+    return 25 + c.cost * 5 + c.atk + c.def + tierBonus + tauntBonus;
+  };
+
+  return [...affordable].sort((a, b) => score(b) - score(a))[0];
+}
+
+function resolveArchitectSpell(
+  card: CardInstance,
+  bossBoard: BoardSlot[],
+  playerBoard: BoardSlot[],
+  bossHp: number,
+  bossMaxHp: number,
+  bossDeck: CardInstance[],
+  bossHand: CardInstance[],
+  events: CombatEvent[],
+  nextTags: BattleActionTag[],
+  nextIdRef: { value: number }
+): {
+  bossBoard: BoardSlot[];
+  playerBoard: BoardSlot[];
+  bossHp: number;
+  bossDeck: CardInstance[];
+  bossHand: CardInstance[];
+  tags: BattleActionTag[];
+} {
+  let nextBossBoard = normalizeBoard(bossBoard);
+  let nextPlayerBoard = normalizeBoard(playerBoard);
+  let nextBossHp = bossHp;
+  let nextBossDeck = bossDeck;
+  let nextBossHand = bossHand;
+  let tags = nextTags;
+  const eff = card.spellEffect;
+
+  const drawArch = (n: number) => {
+    if (n <= 0) return;
+    const drawn = drawCards(nextBossDeck, nextBossHand, n);
+    nextBossDeck = drawn.deck;
+    nextBossHand = drawn.hand;
+  };
+
+  const hitChaosUnit = (u: BoardUnit, dmg: number, atkDrop = 0): BoardUnit => {
+    const calc = computeSingleHit(u, dmg);
+    const applied = applyHitCalc(
+      u,
+      calc,
+      events,
+      tags,
+      'ENEMY_PLAY_RESOLVE',
+      nextIdRef
+    );
+    tags = applied.tags;
+    return atkDrop > 0 && !applied.unit.isDying
+      ? { ...applied.unit, atk: Math.max(1, applied.unit.atk - atkDrop) }
+      : applied.unit;
+  };
+
+  switch (eff?.type) {
+    case 'CLEANSE_AND_HEAL_SLA': {
+      nextBossHp = Math.min(bossMaxHp, nextBossHp + eff.value);
+      nextBossBoard = nextBossBoard.map((u) =>
+        !u || u.isDying ? u : { ...u, silencedTurns: 0, canAttack: u.attacksLeft > 0 }
+      );
+      events.push({
+        id: `evt_${nextIdRef.value++}`,
+        phase: 'ENEMY_PLAY_RESOLVE',
+        type: 'AUTO_SCALING_BUFF',
+        targetId: 'BOSS',
+        text: `淨化 +${eff.value} SLA`,
+      });
+      break;
+    }
+    case 'HEAL_SLA_AND_DRAW': {
+      nextBossHp = Math.min(bossMaxHp, nextBossHp + eff.value);
+      drawArch(eff.secondaryValue ?? 1);
+      events.push({
+        id: `evt_${nextIdRef.value++}`,
+        phase: 'ENEMY_PLAY_RESOLVE',
+        type: 'AUTO_SCALING_BUFF',
+        targetId: 'BOSS',
+        text: `+${eff.value} SLA`,
+      });
+      break;
+    }
+    case 'GRANT_SHIELD_ALL': {
+      const defBuff = eff.value;
+      nextBossBoard = nextBossBoard.map((u) => {
+        if (!u || u.isDying) return u;
+        const maxS = Math.max(u.maxShield, 1);
+        events.push({
+          id: `evt_${nextIdRef.value++}`,
+          phase: 'ENEMY_PLAY_RESOLVE',
+          type: 'AUTO_SCALING_BUFF',
+          targetId: u.instanceId,
+          text: `快取護盾 +0/+${defBuff}`,
+        });
+        return { ...u, def: u.def + defBuff, maxDef: u.maxDef + defBuff, maxShield: maxS, shield: maxS };
+      });
+      break;
+    }
+    case 'GRANT_SHIELD_AND_BUFF': {
+      const atkBuff = eff.value;
+      const defBuff = eff.secondaryValue ?? eff.value;
+      nextBossBoard = nextBossBoard.map((u) => {
+        if (!u || u.isDying) return u;
+        const maxS = Math.max(u.maxShield, 1);
+        events.push({
+          id: `evt_${nextIdRef.value++}`,
+          phase: 'ENEMY_PLAY_RESOLVE',
+          type: 'AUTO_SCALING_BUFF',
+          targetId: u.instanceId,
+          text: `護盾 +${atkBuff}/+${defBuff}`,
+        });
+        return {
+          ...u,
+          atk: u.atk + atkBuff,
+          def: u.def + defBuff,
+          maxDef: u.maxDef + defBuff,
+          maxShield: maxS,
+          shield: maxS,
+        };
+      });
+      break;
+    }
+    case 'SCALE_OUT_BUFF': {
+      const buff = eff.value;
+      nextBossBoard = nextBossBoard.map((u) =>
+        !u || u.isDying
+          ? u
+          : { ...u, atk: u.atk + buff, def: u.def + buff, maxDef: u.maxDef + buff }
+      );
+      break;
+    }
+    case 'BUFF_ALL_ATK_AND_DRAW': {
+      const atkBuff = eff.value;
+      nextBossBoard = nextBossBoard.map((u) =>
+        !u || u.isDying ? u : { ...u, atk: u.atk + atkBuff }
+      );
+      drawArch(eff.secondaryValue ?? 1);
+      break;
+    }
+    case 'BACKPRESSURE': {
+      const dmg = eff.value;
+      const atkDrop = eff.secondaryValue ?? 0;
+      nextPlayerBoard = nextPlayerBoard.map((u) =>
+        !u || u.isDying ? u : hitChaosUnit(u, dmg, atkDrop)
+      );
+      break;
+    }
+    case 'LIMIT_ENEMY_DAMAGE': {
+      const dmg = eff.value;
+      const defBuff = eff.secondaryValue ?? 0;
+      nextPlayerBoard = nextPlayerBoard.map((u) =>
+        !u || u.isDying ? u : hitChaosUnit(u, dmg)
+      );
+      if (defBuff > 0) {
+        nextBossBoard = nextBossBoard.map((u) =>
+          !u || u.isDying ? u : { ...u, def: u.def + defBuff, maxDef: u.maxDef + defBuff }
+        );
+      }
+      break;
+    }
+    case 'DRAW_AND_REDUCE_ENEMY_ATK': {
+      const atkDrop = eff.secondaryValue ?? 1;
+      nextPlayerBoard = nextPlayerBoard.map((u) =>
+        !u || u.isDying ? u : { ...u, atk: Math.max(1, u.atk - atkDrop) }
+      );
+      drawArch(eff.value);
+      break;
+    }
+    case 'SNIPE_HIGHEST_ENEMY': {
+      let bestIdx = -1;
+      let maxAtk = -1;
+      nextPlayerBoard.forEach((u, i) => {
+        if (u && !u.isDying && u.atk > maxAtk) {
+          maxAtk = u.atk;
+          bestIdx = i;
+        }
+      });
+      if (bestIdx >= 0 && nextPlayerBoard[bestIdx]) {
+        nextPlayerBoard[bestIdx] = hitChaosUnit(nextPlayerBoard[bestIdx]!, eff.value);
+      }
+      drawArch(eff.secondaryValue ?? 0);
+      break;
+    }
+    case 'DISPEL_AND_PIERCE': {
+      nextPlayerBoard = nextPlayerBoard.map((u) => {
+        if (!u || u.isDying) return u;
+        const stripped = { ...u, atk: Math.min(u.atk, u.baseAtk), shield: 0 };
+        return hitChaosUnit(stripped, eff.value);
+      });
+      break;
+    }
+    default: {
+      // Safe defensive fallback so unknown/future strategies never deadlock or no-op
+      nextBossHp = Math.min(bossMaxHp, nextBossHp + 2);
+      drawArch(1);
+      break;
+    }
+  }
+
+  return {
+    bossBoard: nextBossBoard,
+    playerBoard: nextPlayerBoard,
+    bossHp: nextBossHp,
+    bossDeck: nextBossDeck,
+    bossHand: nextBossHand,
+    tags,
+  };
+}
+
 function chooseBossCard(state: GameState): CardInstance | null {
+  if (state.mode === 'CHAOS_REVERSAL') {
+    return chooseArchitectCard(state);
+  }
   const affordable = state.boss.hand.filter((c) => {
     if (c.cost > state.boss.mana) return false;
     if (
@@ -2358,12 +2818,15 @@ export function advanceEnemyPhase(state: GameState): GameState {
       'ENEMY_DRAW',
       nextIdRef
     );
+    const bossFatDmg = Math.max(0, state.boss.hp - bossFat.hp);
+    const nextTotalArchDmgFromFat =
+      (state.totalArchitectSlaDamage ?? 0) + bossFatDmg;
     const revealedId =
       state.activeSpec?.effects.revealEnemyCard && drawn.hand.length > 0
         ? drawn.hand[0].instanceId
         : state.revealedEnemyCardId;
 
-    const tempBoss = {
+    let tempBoss = {
       ...state.boss,
       hp: bossFat.hp,
       fatigueCount: bossFat.fatigueCount,
@@ -2372,8 +2835,75 @@ export function advanceEnemyPhase(state: GameState): GameState {
       deck: drawn.deck,
       hand: drawn.hand,
       playsThisTurn: 0,
+      scaleUpUsedThisTurn: false,
       revealedCard: null,
     };
+    let scaleUpLog = state.battleLog;
+
+    // Chaos Reversal AI Architect Scale Up: Turn 4+, max 1/turn, max 2 charges, pays 2 AI mana!
+    if (
+      state.mode === 'CHAOS_REVERSAL' &&
+      bossFat.hp > 0 &&
+      state.turn >= GAME_CONFIG.HOTFIX_UNLOCK_TURN &&
+      (tempBoss.hotfixPoints ?? 0) > 0 &&
+      !tempBoss.scaleUpUsedThisTurn &&
+      tempBoss.mana >= GAME_CONFIG.AI_SCALE_UP_MANA_COST
+    ) {
+      let pickIdx = -1;
+      tempBoss.board.forEach((u, i) => {
+        if (!u || u.isDying) return;
+        const best = pickIdx >= 0 ? tempBoss.board[pickIdx] : null;
+        if (
+          !best ||
+          u.def > best.def ||
+          (u.def === best.def && u.atk > best.atk)
+        ) {
+          pickIdx = i;
+        }
+      });
+      if (pickIdx >= 0 && tempBoss.board[pickIdx]) {
+        const tgt = tempBoss.board[pickIdx]!;
+        const newMaxShield = Math.max(tgt.maxShield, 1);
+        const nextBoard = normalizeBoard(tempBoss.board);
+        nextBoard[pickIdx] = {
+          ...tgt,
+          atk: tgt.atk + GAME_CONFIG.HOTFIX_ATK_BUFF,
+          def: tgt.def + GAME_CONFIG.HOTFIX_DEF_BUFF,
+          maxDef: tgt.maxDef + GAME_CONFIG.HOTFIX_DEF_BUFF,
+          maxShield: newMaxShield,
+          shield: newMaxShield,
+          hotfixed: true,
+        };
+        tempBoss = {
+          ...tempBoss,
+          board: nextBoard,
+          mana: tempBoss.mana - GAME_CONFIG.AI_SCALE_UP_MANA_COST,
+          hotfixPoints: (tempBoss.hotfixPoints ?? 1) - 1,
+          scaleUpUsedThisTurn: true,
+        };
+        events.push({
+          id: `evt_${nextIdRef.value++}`,
+          phase: 'ENEMY_DRAW',
+          type: 'HOTFIX_APPLIED',
+          targetId: tgt.instanceId,
+          text: 'Scale Up +2/+2',
+        });
+        scaleUpLog = appendLog(
+          scaleUpLog,
+          {
+            turn: state.turn,
+            actor: 'BOSS',
+            actionType: 'SCALE_UP',
+            sourceName: 'Scale Up',
+            targetName: tgt.name,
+            targetTemplateId: tgt.templateId,
+            resultText: '+2/+2 補滿快取',
+          },
+          nextIdRef
+        );
+      }
+    }
+
     if (bossFat.hp <= 0) {
       if (state.mode === 'ENDLESS' && state.endlessRun) {
         const reward = pickEndlessRewards(
@@ -2384,6 +2914,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
         return {
           ...state,
           boss: tempBoss,
+          totalArchitectSlaDamage: nextTotalArchDmgFromFat,
           endlessRun: {
             ...state.endlessRun,
             rewardCards: reward.rewardCards,
@@ -2397,30 +2928,32 @@ export function advanceEnemyPhase(state: GameState): GameState {
           result: 'VICTORY',
           resolutionStep: nextStep,
           pendingEvents: events,
-          battleLog: appendSystemLogs(state.battleLog, state.turn, events, nextIdRef),
+          battleLog: appendSystemLogs(scaleUpLog, state.turn, events, nextIdRef),
           nextId: nextIdRef.value,
         };
       }
       return {
         ...state,
         boss: tempBoss,
+        totalArchitectSlaDamage: nextTotalArchDmgFromFat,
         revealedEnemyCardId: revealedId,
         phase: 'GAME_OVER',
         screen: 'GAME_OVER',
         result: 'VICTORY',
         resolutionStep: nextStep,
         pendingEvents: events,
-        battleLog: appendSystemLogs(state.battleLog, state.turn, events, nextIdRef),
+        battleLog: appendSystemLogs(scaleUpLog, state.turn, events, nextIdRef),
         nextId: nextIdRef.value,
       };
     }
     const nextState: GameState = {
       ...state,
       boss: tempBoss,
+      totalArchitectSlaDamage: nextTotalArchDmgFromFat,
       revealedEnemyCardId: revealedId,
       resolutionStep: nextStep,
       pendingEvents: events,
-      battleLog: appendSystemLogs(state.battleLog, state.turn, events, nextIdRef),
+      battleLog: appendSystemLogs(scaleUpLog, state.turn, events, nextIdRef),
       nextId: nextIdRef.value,
     };
     const cardToPlay = chooseBossCard(nextState);
@@ -2461,7 +2994,9 @@ export function advanceEnemyPhase(state: GameState): GameState {
       };
     }
 
-    const nextBossHand = state.boss.hand.filter((c) => c.instanceId !== card.instanceId);
+    let nextBossHand = state.boss.hand.filter((c) => c.instanceId !== card.instanceId);
+    let nextBossDeck = state.boss.deck;
+    let nextBossHp = state.boss.hp;
     let nextBossBoard: BoardSlot[] = normalizeBoard(state.boss.board);
     let nextPlayerBoard: BoardSlot[] = normalizeBoard(state.board);
     let nextSla = state.sla;
@@ -2469,7 +3004,10 @@ export function advanceEnemyPhase(state: GameState): GameState {
     let nextMatchStats = state.matchStats;
 
     if (card.kind === 'MINION') {
-      const bossSlot = findFirstEmptySlot(nextBossBoard);
+      const bossSlot =
+        state.mode === 'CHAOS_REVERSAL'
+          ? computeArchitectTargetSlot(nextBossBoard, card.templateId)
+          : findFirstEmptySlot(nextBossBoard);
       if (bossSlot !== -1) {
         const unit = cardToUnit(card, 'BOSS', state);
         nextBossBoard[bossSlot] = unit;
@@ -2480,6 +3018,11 @@ export function advanceEnemyPhase(state: GameState): GameState {
           targetId: unit.instanceId,
           text: card.name,
         });
+        if (state.mode === 'CHAOS_REVERSAL' && card.keyword === 'Buffer') {
+          const extra = drawCards(nextBossDeck, nextBossHand, 1);
+          nextBossDeck = extra.deck;
+          nextBossHand = extra.hand;
+        }
       }
 
       // Combo 3: Celebrity Hotkey punishes solo Fanout-on-Write (without Fanout-on-Read!)
@@ -2505,127 +3048,148 @@ export function advanceEnemyPhase(state: GameState): GameState {
         type: 'SPELL_CAST',
         text: card.name,
       });
-      const eff = card.spellEffect;
-      if (eff.type === 'AOE_DAMAGE' || eff.type === 'REHASH_SHUFFLE') {
-        const preLiveCount = liveUnits(nextPlayerBoard).length;
-        const hadRingPair =
-          hasActiveComponent(nextPlayerBoard, state.activeStrategies, 'consistent_hashing') &&
-          hasActiveComponent(nextPlayerBoard, state.activeStrategies, 'virtual_nodes');
-        let dmg = Math.max(1, eff.value - (state.activeSpec?.effects.aoeDamageReduce ?? 0));
-        // Combo 5: Consistent Hashing + Quorum halves Node Rehashing damage
-        if (
-          eff.type === 'REHASH_SHUFFLE' &&
-          isSynergyActive(nextPlayerBoard, 'syn_consistent_quorum', state.activeStrategies)
-        ) {
-          dmg = Math.ceil(dmg / 2);
-          events.push({
-            id: `evt_${nextIdRef.value++}`,
-            phase: 'ENEMY_PLAY_RESOLVE',
-            type: 'SYNERGY_TRIGGERED',
-            text: 'Combo! 強一致多活減傷',
-          });
-        }
+      if (state.mode === 'CHAOS_REVERSAL') {
+        const archRes = resolveArchitectSpell(
+          card,
+          nextBossBoard,
+          nextPlayerBoard,
+          nextBossHp,
+          state.boss.maxHp,
+          nextBossDeck,
+          nextBossHand,
+          events,
+          nextTags,
+          nextIdRef
+        );
+        nextBossBoard = archRes.bossBoard;
+        nextPlayerBoard = archRes.playerBoard;
+        nextBossHp = archRes.bossHp;
+        nextBossDeck = archRes.bossDeck;
+        nextBossHand = archRes.bossHand;
+        nextTags = archRes.tags;
+      } else {
+        const eff = card.spellEffect;
+        if (eff.type === 'AOE_DAMAGE' || eff.type === 'REHASH_SHUFFLE') {
+          const preLiveCount = liveUnits(nextPlayerBoard).length;
+          const hadRingPair =
+            hasActiveComponent(nextPlayerBoard, state.activeStrategies, 'consistent_hashing') &&
+            hasActiveComponent(nextPlayerBoard, state.activeStrategies, 'virtual_nodes');
+          let dmg = Math.max(1, eff.value - (state.activeSpec?.effects.aoeDamageReduce ?? 0));
+          // Combo 5: Consistent Hashing + Quorum halves Node Rehashing damage
+          if (
+            eff.type === 'REHASH_SHUFFLE' &&
+            isSynergyActive(nextPlayerBoard, 'syn_consistent_quorum', state.activeStrategies)
+          ) {
+            dmg = Math.ceil(dmg / 2);
+            events.push({
+              id: `evt_${nextIdRef.value++}`,
+              phase: 'ENEMY_PLAY_RESOLVE',
+              type: 'SYNERGY_TRIGGERED',
+              text: 'Combo! 強一致多活減傷',
+            });
+          }
 
-        nextPlayerBoard = nextPlayerBoard.map((pUnit) => {
-          if (!pUnit || pUnit.isDying) return pUnit;
-          const calc = computeSingleHit(pUnit, dmg);
-          const applied = applyHitCalc(
-            pUnit,
-            calc,
-            events,
-            nextTags,
-            'ENEMY_PLAY_RESOLVE',
-            nextIdRef
-          );
-          nextTags = applied.tags;
-          return applied.unit;
-        });
-
-        const postLiveCount = liveUnits(nextPlayerBoard).length;
-        if (
-          eff.type === 'AOE_DAMAGE' &&
-          preLiveCount >= 2 &&
-          postLiveCount === preLiveCount
-        ) {
-          nextMatchStats = { ...nextMatchStats, survivedThunderingHerd: true };
-        }
-        if (eff.type === 'REHASH_SHUFFLE' && hadRingPair && postLiveCount > 0) {
-          nextMatchStats = { ...nextMatchStats, survivedNodeRehashWithRing: true };
-        }
-        events.push({
-          id: `evt_${nextIdRef.value++}`,
-          phase: 'ENEMY_PLAY_RESOLVE',
-          type: 'SCREEN_SHAKE',
-        });
-      } else if (eff.type === 'SINGLE_DAMAGE_AND_HERO') {
-        const liveIdx = nextPlayerBoard.findIndex((u) => Boolean(u && !u.isDying));
-        if (liveIdx >= 0 && nextPlayerBoard[liveIdx]) {
-          const tgt = nextPlayerBoard[liveIdx]!;
-          const calc = computeSingleHit(tgt, eff.value);
-          const applied = applyHitCalc(
-            tgt,
-            calc,
-            events,
-            nextTags,
-            'ENEMY_PLAY_RESOLVE',
-            nextIdRef
-          );
-          nextTags = applied.tags;
-          nextPlayerBoard[liveIdx] = applied.unit;
-        }
-        const heroDmg = eff.secondaryValue ?? 0;
-        nextSla = Math.max(0, nextSla - heroDmg);
-        if (heroDmg > 0) {
-          events.push({
-            id: `evt_${nextIdRef.value++}`,
-            phase: 'ENEMY_PLAY_RESOLVE',
-            type: 'SLA_DAMAGE',
-            targetId: 'PLAYER_SLA',
-            value: heroDmg,
-            text: `-${heroDmg} SLA`,
+          nextPlayerBoard = nextPlayerBoard.map((pUnit) => {
+            if (!pUnit || pUnit.isDying) return pUnit;
+            const calc = computeSingleHit(pUnit, dmg);
+            const applied = applyHitCalc(
+              pUnit,
+              calc,
+              events,
+              nextTags,
+              'ENEMY_PLAY_RESOLVE',
+              nextIdRef
+            );
+            nextTags = applied.tags;
+            return applied.unit;
           });
+
+          const postLiveCount = liveUnits(nextPlayerBoard).length;
+          if (
+            eff.type === 'AOE_DAMAGE' &&
+            preLiveCount >= 2 &&
+            postLiveCount === preLiveCount
+          ) {
+            nextMatchStats = { ...nextMatchStats, survivedThunderingHerd: true };
+          }
+          if (eff.type === 'REHASH_SHUFFLE' && hadRingPair && postLiveCount > 0) {
+            nextMatchStats = { ...nextMatchStats, survivedNodeRehashWithRing: true };
+          }
           events.push({
             id: `evt_${nextIdRef.value++}`,
             phase: 'ENEMY_PLAY_RESOLVE',
             type: 'SCREEN_SHAKE',
           });
-        }
-      } else if (eff.type === 'NETWORK_PARTITION') {
-        // Combo 4: WebSocket + Heartbeat grants immunity to Network Partition!
-        if (isSynergyActive(nextPlayerBoard, 'syn_ws_keepalive', state.activeStrategies)) {
-          events.push({
-            id: `evt_${nextIdRef.value++}`,
-            phase: 'ENEMY_PLAY_RESOLVE',
-            type: 'SYNERGY_TRIGGERED',
-            text: 'Combo! 長連線免疫隔離',
-          });
-        } else {
-          if (state.activeSpec?.effects.partitionLocksPlay) {
-            nextPartitionLock = true;
+        } else if (eff.type === 'SINGLE_DAMAGE_AND_HERO') {
+          const liveIdx = nextPlayerBoard.findIndex((u) => Boolean(u && !u.isDying));
+          if (liveIdx >= 0 && nextPlayerBoard[liveIdx]) {
+            const tgt = nextPlayerBoard[liveIdx]!;
+            const calc = computeSingleHit(tgt, eff.value);
+            const applied = applyHitCalc(
+              tgt,
+              calc,
+              events,
+              nextTags,
+              'ENEMY_PLAY_RESOLVE',
+              nextIdRef
+            );
+            nextTags = applied.tags;
+            nextPlayerBoard[liveIdx] = applied.unit;
           }
-          let bestIdx = -1;
-          for (let i = 0; i < nextPlayerBoard.length; i++) {
-            const u = nextPlayerBoard[i];
-            if (!u || u.isDying || u.templateId === 'google_spanner') continue;
-            if (bestIdx === -1 || u.atk > (nextPlayerBoard[bestIdx]?.atk ?? -1)) {
-              bestIdx = i;
-            }
-          }
-          if (bestIdx >= 0 && nextPlayerBoard[bestIdx]) {
-            const target = nextPlayerBoard[bestIdx]!;
-            nextPlayerBoard[bestIdx] = {
-              ...target,
-              silencedTurns: eff.value,
-              canAttack: false,
-            };
-            nextTags = addTag(nextTags, 'STAGE6_SURVIVED_PARTITION');
+          const heroDmg = eff.secondaryValue ?? 0;
+          nextSla = Math.max(0, nextSla - heroDmg);
+          if (heroDmg > 0) {
             events.push({
               id: `evt_${nextIdRef.value++}`,
               phase: 'ENEMY_PLAY_RESOLVE',
-              type: 'UNIT_PARTITIONED',
-              targetId: target.instanceId,
-              text: '網路分區隔離!',
+              type: 'SLA_DAMAGE',
+              targetId: 'PLAYER_SLA',
+              value: heroDmg,
+              text: `-${heroDmg} SLA`,
             });
+            events.push({
+              id: `evt_${nextIdRef.value++}`,
+              phase: 'ENEMY_PLAY_RESOLVE',
+              type: 'SCREEN_SHAKE',
+            });
+          }
+        } else if (eff.type === 'NETWORK_PARTITION') {
+          // Combo 4: WebSocket + Heartbeat grants immunity to Network Partition!
+          if (isSynergyActive(nextPlayerBoard, 'syn_ws_keepalive', state.activeStrategies)) {
+            events.push({
+              id: `evt_${nextIdRef.value++}`,
+              phase: 'ENEMY_PLAY_RESOLVE',
+              type: 'SYNERGY_TRIGGERED',
+              text: 'Combo! 長連線免疫隔離',
+            });
+          } else {
+            if (state.activeSpec?.effects.partitionLocksPlay) {
+              nextPartitionLock = true;
+            }
+            let bestIdx = -1;
+            for (let i = 0; i < nextPlayerBoard.length; i++) {
+              const u = nextPlayerBoard[i];
+              if (!u || u.isDying || u.templateId === 'google_spanner') continue;
+              if (bestIdx === -1 || u.atk > (nextPlayerBoard[bestIdx]?.atk ?? -1)) {
+                bestIdx = i;
+              }
+            }
+            if (bestIdx >= 0 && nextPlayerBoard[bestIdx]) {
+              const target = nextPlayerBoard[bestIdx]!;
+              nextPlayerBoard[bestIdx] = {
+                ...target,
+                silencedTurns: eff.value,
+                canAttack: false,
+              };
+              nextTags = addTag(nextTags, 'STAGE6_SURVIVED_PARTITION');
+              events.push({
+                id: `evt_${nextIdRef.value++}`,
+                phase: 'ENEMY_PLAY_RESOLVE',
+                type: 'UNIT_PARTITIONED',
+                targetId: target.instanceId,
+                text: '網路分區隔離!',
+              });
+            }
           }
         }
       }
@@ -2691,12 +3255,16 @@ export function advanceEnemyPhase(state: GameState): GameState {
         board: nextPlayerBoard,
         boss: {
           ...state.boss,
+          hp: nextBossHp,
+          deck: nextBossDeck,
           mana: Math.max(0, state.boss.mana - card.cost),
           hand: nextBossHand,
           board: nextBossBoard,
           revealedCard: null,
           playsThisTurn: state.boss.playsThisTurn + 1,
         },
+        chaosDefeatReason:
+          state.mode === 'CHAOS_REVERSAL' ? 'PRESSURE_DEPLETED' : null,
         phase: 'GAME_OVER',
         screen: 'GAME_OVER',
         result: 'DEFEAT',
@@ -2725,6 +3293,8 @@ export function advanceEnemyPhase(state: GameState): GameState {
       board: nextPlayerBoard,
       boss: {
         ...state.boss,
+        hp: nextBossHp,
+        deck: nextBossDeck,
         mana: Math.max(0, state.boss.mana - card.cost),
         hand: nextBossHand,
         board: nextBossBoard,
@@ -2817,8 +3387,16 @@ export function advanceEnemyPhase(state: GameState): GameState {
     let nextSla = state.sla;
     let nextMatchStats = state.matchStats;
 
-    // Calculate incoming damage with Combo & ZERO_DB Archetype mitigations
-    let incomingAtk = attacker.atk;
+    // Calculate incoming damage with enemy Architect chain (capped ×1.5) & mitigations
+    const enemyChainInfo =
+      state.mode === 'CHAOS_REVERSAL'
+        ? getEnemyChainAttackInfo(nextBossBoard, attacker)
+        : { damage: attacker.atk, multiplier: 1.0, inChain: false };
+    let incomingAtk = enemyChainInfo.damage;
+    const enemyChainTag =
+      enemyChainInfo.multiplier > 1
+        ? ` (架構鏈 ×${enemyChainInfo.multiplier.toFixed(1)})`
+        : '';
     let nextZeroDbMitigated = state.zeroDbMitigatedThisTurn;
     if (!nextZeroDbMitigated && isZeroDbResonanceActive(nextPlayerBoard)) {
       incomingAtk = Math.max(0, incomingAtk - 2);
@@ -2893,6 +3471,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
     const bypassWithoutTaunt =
       state.mode === 'DAILY' ||
       state.mode === 'ENDLESS' ||
+      state.mode === 'CHAOS_REVERSAL' ||
       (state.mode === 'CAMPAIGN' && state.stage >= 3);
 
     let targetPlayerIdx = -1;
@@ -2906,9 +3485,12 @@ export function advanceEnemyPhase(state: GameState): GameState {
       if (killEntry) targetPlayerIdx = killEntry.i;
     }
 
-    let bossAtkTargetName = 'SLA';
+    let bossAtkTargetName = state.mode === 'CHAOS_REVERSAL' ? '混亂壓力' : 'SLA';
     let bossAtkTargetTemplateId: string | undefined;
-    let bossAtkResult = `SLA -${incomingAtk}`;
+    let bossAtkResult =
+      state.mode === 'CHAOS_REVERSAL'
+        ? `SLA -${incomingAtk}${enemyChainTag}`
+        : `SLA -${incomingAtk}`;
 
     if (targetPlayerIdx >= 0 && nextPlayerBoard[targetPlayerIdx]) {
       const defender = nextPlayerBoard[targetPlayerIdx]!;
@@ -3055,6 +3637,8 @@ export function advanceEnemyPhase(state: GameState): GameState {
         fatigueCount: cb.fatigueCount,
         board: nextPlayerBoard,
         boss: { ...state.boss, board: nextBossBoard },
+        chaosDefeatReason:
+          state.mode === 'CHAOS_REVERSAL' ? 'PRESSURE_DEPLETED' : null,
         phase: 'GAME_OVER',
         screen: 'GAME_OVER',
         result: 'DEFEAT',
@@ -3094,6 +3678,19 @@ export function advanceEnemyPhase(state: GameState): GameState {
 
   if (state.phase === 'NEXT_TURN') {
     const nextTurn = state.turn + 1;
+    const chaosLimit = state.chaosMaxTurns ?? GAME_CONFIG.CHAOS_MAX_TURNS;
+    if (state.mode === 'CHAOS_REVERSAL' && nextTurn > chaosLimit) {
+      return {
+        ...state,
+        phase: 'GAME_OVER',
+        screen: 'GAME_OVER',
+        result: 'DEFEAT',
+        chaosDefeatReason: 'TURN_LIMIT',
+        resolutionStep: nextStep,
+        pendingEvents: events,
+        nextId: nextIdRef.value,
+      };
+    }
     const cap = getEffectiveMaxManaCap(state);
     const nextMaxMana = Math.min(cap, state.maxMana + 1);
     const penalty = state.slaPenaltyPending ? -1 : 0;
@@ -3237,6 +3834,8 @@ export function advanceEnemyPhase(state: GameState): GameState {
         ...state,
         sla: 0,
         fatigueCount: cb.fatigueCount,
+        chaosDefeatReason:
+          state.mode === 'CHAOS_REVERSAL' ? 'PRESSURE_DEPLETED' : null,
         phase: 'GAME_OVER',
         screen: 'GAME_OVER',
         result: 'DEFEAT',
@@ -3277,6 +3876,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
         board: refreshUnits(state.boss.board, false),
         revealedCard: null,
         playsThisTurn: 0,
+        scaleUpUsedThisTurn: false,
       },
       enemyAttackCursor: 0,
       pendingEnemyPlayCardId: null,
@@ -3565,6 +4165,82 @@ export function createDailyIncidentState(
       signatureThreat: `${daily.modifier.name}：${daily.modifier.description}`,
       fatigueCount: 0,
       taunts: daily.taunts,
+    },
+    nextId,
+  };
+}
+
+/**
+ * Starts a Chaos Reversal (Red Team) duel for Stage 8..16 using BOTH sides' fixed 20-card decks.
+ * Strictly ignores player custom decks & gacha collection ownership.
+ */
+export function createChaosReversalState(
+  stage: StageNumber,
+  seed: number = Date.now()
+): GameState {
+  if (!isChaosEligibleStage(stage)) {
+    throw new Error(`Chaos Reversal mode is only available for Stage 8–16 (got ${stage})`);
+  }
+  const cfg = CHAOS_REVERSAL_CONFIGS[stage];
+  const base = createInitialState(stage, seed, true);
+  const rng = createRng(seed);
+  let nextId = base.nextId;
+
+  const rawChaosDeck = cfg.chaosDeck.map((tpl) =>
+    makeCardInstance(BOSS_CARD_CATALOG, tpl, nextId++)
+  );
+  const shuffledChaos = shuffle(rawChaosDeck, rng);
+  const pDraw = drawCards(shuffledChaos, [], GAME_CONFIG.INITIAL_HAND_SIZE);
+
+  const rawArchDeck = cfg.architectDeck.map((tpl) =>
+    makeCardInstance(PLAYER_CARD_CATALOG, tpl, nextId++)
+  );
+  const shuffledArch = shuffle(rawArchDeck, rng);
+  const bDraw = drawCards(shuffledArch, [], GAME_CONFIG.INITIAL_BOSS_HAND_SIZE);
+
+  return {
+    ...base,
+    mode: 'CHAOS_REVERSAL',
+    screen: 'COMBAT',
+    archChainEnabled: false,
+    chaosMaxTurns: GAME_CONFIG.CHAOS_MAX_TURNS,
+    totalArchitectSlaDamage: 0,
+    chaosDefeatReason: null,
+    sla: cfg.chaosHp,
+    maxSla: cfg.chaosHp,
+    circuitBreakerTriggered: false,
+    slaPledgeSigned: false,
+    mana: GAME_CONFIG.INITIAL_MANA,
+    maxMana: GAME_CONFIG.INITIAL_MANA,
+    deck: pDraw.deck,
+    hand: pDraw.hand,
+    board: createEmptyBoard(),
+    hasEventDrivenCard: false,
+    boss: {
+      ...base.boss,
+      id: `chaos_arch_${stage}`,
+      archetype: 'engineer',
+      chapter: `Ch. ${stage}`,
+      name: `Ch. ${stage} 系統架構師`,
+      title: `Chaos Reversal · Ch. ${stage}`,
+      hp: cfg.architectSla,
+      maxHp: cfg.architectSla,
+      mana: GAME_CONFIG.INITIAL_MANA,
+      maxMana: GAME_CONFIG.INITIAL_MANA,
+      deck: bDraw.deck,
+      hand: bDraw.hand,
+      board: createEmptyBoard(),
+      revealedCard: null,
+      playsThisTurn: 0,
+      hotfixPoints: GAME_CONFIG.INITIAL_HOTFIX_POINTS,
+      scaleUpUsedThisTurn: false,
+      signatureThreat: 'T1→T5 架構鏈防衛 · 上限 ×1.5',
+      fatigueCount: 0,
+      taunts: [
+        '我的架構鏈準備好了，放馬過來！',
+        '12 回合內打不穿，這個週五就準時上線！',
+        '限流、快取、多活全開，穩如磐石！',
+      ],
     },
     nextId,
   };

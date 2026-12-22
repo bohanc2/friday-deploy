@@ -1,4 +1,4 @@
-import { BoardSlot, BoardUnit } from '../types/game';
+import { BoardSlot, BoardUnit, GAME_CONFIG } from '../types/game';
 
 export type ArchTier = 1 | 2 | 3 | 4 | 5;
 
@@ -119,7 +119,7 @@ export interface ArchitectureChainInfo {
 export function computeArchitectureChain(board: readonly BoardSlot[]): ArchitectureChainInfo {
   const liveWithTier: Array<{ unit: BoardUnit; tier: ArchTier }> = [];
   for (const unit of board) {
-    if (!unit || unit.isDying) continue;
+    if (!unit || unit.isDying || unit.silencedTurns > 0) continue;
     const tier = getUnitArchTier(unit.templateId);
     if (tier !== null) {
       liveWithTier.push({ unit, tier });
@@ -193,4 +193,45 @@ export function getUnitChainAttackInfo(
     chain,
     inChain,
   };
+}
+
+/**
+ * Enemy AI Architect chain attack info — strictly capped at ENEMY_CHAIN_MAX_MULT (×1.5).
+ * Silenced/partitioned units are already excluded by computeArchitectureChain().
+ */
+export function getEnemyChainAttackInfo(
+  board: readonly BoardSlot[],
+  unit: BoardUnit
+): { damage: number; multiplier: number; chain: ArchitectureChainInfo; inChain: boolean } {
+  const chain = computeArchitectureChain(board);
+  const inChain = chain.length >= 2 && chain.unitIds.includes(unit.instanceId);
+  const multiplier = inChain
+    ? Math.min(GAME_CONFIG.ENEMY_CHAIN_MAX_MULT, chain.multiplier)
+    : 1.0;
+  return {
+    damage: Math.round(unit.atk * multiplier),
+    multiplier,
+    chain,
+    inChain,
+  };
+}
+
+/**
+ * Chooses the preferred fixed slot (0..4) for AI Architect deploying a T1..T5 node.
+ * Maps T1 -> 0, T2 -> 1, T3 -> 2, T4 -> 3, T5 -> 4; falls back to the nearest empty slot.
+ */
+export function computeArchitectTargetSlot(
+  board: readonly BoardSlot[],
+  templateId: string
+): number {
+  const tier = getUnitArchTier(templateId);
+  const preferred = tier ? Math.max(0, Math.min(4, tier - 1)) : 2;
+  if (board[preferred] === null) return preferred;
+  for (let dist = 1; dist < board.length; dist++) {
+    const right = preferred + dist;
+    if (right < board.length && board[right] === null) return right;
+    const left = preferred - dist;
+    if (left >= 0 && board[left] === null) return left;
+  }
+  return -1;
 }
