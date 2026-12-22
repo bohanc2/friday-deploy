@@ -180,7 +180,7 @@ describe('Balatro Architecture Chain & Marvel Snap 99.999% SLA Mechanics', () =>
     const pledgedLate = signSlaPledge(postCb);
     expect(pledgedLate.slaPledgeSigned).toBe(true);
     expect(pledgedLate.slaPledgeBossBuffed).toBe(true);
-    expect(pledgedLate.boss.board[0].atk).toBe(3);
+    expect(pledgedLate.boss.board[0]!.atk).toBe(3);
   });
 
   it('tracks first-time 99.999% SLA bonus (+30), deduplication, and defeat penalty (-60 clamped to 0)', () => {

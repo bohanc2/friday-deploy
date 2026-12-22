@@ -70,9 +70,9 @@ describe('Progressive feature unlocking (getUnlockedFeatures)', () => {
     expect(state.matchStats.maxChainLength).toBe(2);
 
     // Enable attacks manually and verify multiplier stays 1.0x when archChainEnabled === false
-    const lbReady = { ...state.board[0], canAttack: true, attacksLeft: 1 };
-    const redisReady = { ...state.board[1], canAttack: true, attacksLeft: 1 };
-    state = { ...state, board: [lbReady, redisReady] };
+    const lbReady = { ...state.board[0]!, canAttack: true, attacksLeft: 1 };
+    const redisReady = { ...state.board[1]!, canAttack: true, attacksLeft: 1 };
+    state = { ...state, board: [lbReady, redisReady, null, null, null] };
 
     const preview = previewCombat(redisReady, 'BOSS', state.board, state);
     expect(preview.chainMultiplier).toBe(1.0);

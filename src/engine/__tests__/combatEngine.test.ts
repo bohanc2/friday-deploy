@@ -156,13 +156,15 @@ describe('Friday Deploy 16-Stage Engine & Deadlock Regression Tests', () => {
     const prevStep = state.resolutionStep;
     const afterFirstClash = advanceEnemyPhase(state);
     // Delayed death removal: first enemy is marked isDying: true (still on board for 280ms shatter!)
-    expect(afterFirstClash.boss.board[0].instanceId).toBe('e_die_first');
-    expect(afterFirstClash.boss.board[0].isDying).toBe(true);
+    expect(afterFirstClash.boss.board[0]!.instanceId).toBe('e_die_first');
+    expect(afterFirstClash.boss.board[0]!.isDying).toBe(true);
     expect(afterFirstClash.resolutionStep).toBe(prevStep + 1);
 
     const purgedAfterFirst = purgeDeadUnits(afterFirstClash);
-    expect(purgedAfterFirst.boss.board.length).toBe(1);
-    expect(purgedAfterFirst.boss.board[0].instanceId).toBe('e_second');
+    // Fixed 5-slot board: Slot 0 becomes null and Slot 1 does NOT shift left!
+    expect(purgedAfterFirst.boss.board.length).toBe(5);
+    expect(purgedAfterFirst.boss.board[0]).toBeNull();
+    expect(purgedAfterFirst.boss.board[1]!.instanceId).toBe('e_second');
 
     const backToPlayer = resolveFullEnemyTurn({
       ...purgedAfterFirst,
@@ -170,7 +172,7 @@ describe('Friday Deploy 16-Stage Engine & Deadlock Regression Tests', () => {
       enemyAttackCursor: 0,
     });
     expect(backToPlayer.phase).toBe('PLAYER_TURN');
-    expect(backToPlayer.boss.board.length).toBe(0);
+    expect(backToPlayer.boss.board.filter(Boolean).length).toBe(0);
   });
 
   it('applies Step-1 Spec Decisions across Ch. 1, Ch. 6 (CP), and Ch. 8 (302 reveal)', () => {
@@ -227,8 +229,8 @@ describe('Friday Deploy 16-Stage Engine & Deadlock Regression Tests', () => {
       hand: [{ ...PLAYER_CARD_CATALOG.redis, instanceId: 'r_cp' }],
     };
     s6 = playCard(s6, 'r_cp');
-    expect(s6.board[0].shield).toBe(2);
-    expect(s6.board[0].maxShield).toBe(2);
+    expect(s6.board[0]!.shield).toBe(2);
+    expect(s6.board[0]!.maxShield).toBe(2);
 
     // Ch. 8 302 Temporary Redirect: reveals an enemy hand card!
     const s8 = applySpecDecision(openSpecSelect(createInitialState(8, 42)), 'CH8_302');
@@ -295,20 +297,24 @@ describe('Friday Deploy 16-Stage Engine & Deadlock Regression Tests', () => {
     expect(getEffectiveCardCost(withCombo, autoCard)).toBe(3);
 
     // Combo 4: WebSocket + Heartbeat -> +2 SLA at end of turn (capped at maxSla 50)
+    const comboUnit = withCombo.board[0]!;
     const wsState: GameState = {
       ...s1,
       sla: 40,
       board: [
         {
-          ...withCombo.board[0],
+          ...comboUnit,
           instanceId: 'ws1',
           templateId: 'websocket_gw',
         },
         {
-          ...withCombo.board[0],
+          ...comboUnit,
           instanceId: 'hb1',
           templateId: 'heartbeat_mgr',
         },
+        null,
+        null,
+        null,
       ],
     };
     const afterEnd = startEndTurn(wsState);
@@ -346,6 +352,7 @@ describe('Friday Deploy 16-Stage Engine & Deadlock Regression Tests', () => {
 
         // Attack with any ready unit
         for (const u of [...state.board]) {
+          if (!u) continue;
           if (state.result) break;
           const targets = getValidTargets(state, u.instanceId);
           if (targets.length > 0) {
@@ -384,11 +391,11 @@ describe('Friday Deploy 16-Stage Engine & Deadlock Regression Tests', () => {
       ],
     };
     state = playCard(state, 'p_cdn');
-    expect(state.board[0].canAttack).toBe(false);
+    expect(state.board[0]!.canAttack).toBe(false);
     expect(selectAttacker(state, 'p_cdn').selectedAttackerId).toBeNull();
 
     const attacker = {
-      ...state.board[0],
+      ...state.board[0]!,
       instanceId: 'a1',
       templateId: 'token_bucket',
       baseAtk: 4,
@@ -426,7 +433,7 @@ describe('Friday Deploy 16-Stage Engine & Deadlock Regression Tests', () => {
     expect(preview.attackerDamageTaken).toBe(5);
     expect(preview.attackerAfterDef).toBe(2);
     const clash = executeUnitAttack(state, 'a1', 'e_taunt');
-    expect(clash.board[0].def).toBe(2);
+    expect(clash.board[0]!.def).toBe(2);
   });
 
   it('unlocks Hotfix on Turn 4 and rewards Auto-Scaling for unspent mana', () => {
@@ -465,16 +472,16 @@ describe('Friday Deploy 16-Stage Engine & Deadlock Regression Tests', () => {
     expect(canApplyHotfix(state, 'u_scale')).toBe(false);
 
     const endTurned = startEndTurn(state);
-    expect(endTurned.board[0].atk).toBe(5);
-    expect(endTurned.board[0].def).toBe(7);
-    expect(endTurned.board[0].shield).toBe(1);
+    expect(endTurned.board[0]!.atk).toBe(5);
+    expect(endTurned.board[0]!.def).toBe(7);
+    expect(endTurned.board[0]!.shield).toBe(1);
 
     const t4 = { ...state, turn: 4 };
     expect(canApplyHotfix(t4, 'u_scale')).toBe(true);
     const hotfixed = applyHotfix(t4, 'u_scale');
-    expect(hotfixed.board[0].atk).toBe(6);
-    expect(hotfixed.board[0].def).toBe(8);
-    expect(hotfixed.board[0].shield).toBe(1);
+    expect(hotfixed.board[0]!.atk).toBe(6);
+    expect(hotfixed.board[0]!.def).toBe(8);
+    expect(hotfixed.board[0]!.shield).toBe(1);
   });
 
   it('generates accurate Alex Xu Stage 4 review terminology for Sliding Window Log vs Token Bucket', () => {
@@ -644,7 +651,7 @@ describe('Friday Deploy 16-Stage Engine & Deadlock Regression Tests', () => {
 
     expect(canPlayCard(state, 's_hpa')).toBe(true);
     const after = playCard(state, 's_hpa');
-    expect(after.board.every((u) => u.atk === 5 && u.def === 4)).toBe(true);
+    expect(after.board.every((u) => !u || (u.atk === 5 && u.def === 4))).toBe(true);
   });
 
   it('has unique, real-world CardKnowledge for every single player and boss card with zero generic fallbacks', () => {
@@ -751,7 +758,7 @@ describe('Friday Deploy 16-Stage Engine & Deadlock Regression Tests', () => {
     // Make unit ready and attack Boss
     state = {
       ...state,
-      board: state.board.map((u) => ({ ...u, canAttack: true, attacksLeft: 1 })),
+      board: state.board.map((u) => (u ? { ...u, canAttack: true, attacksLeft: 1 } : null)),
     };
     state = executeUnitAttack(state, 'lb_log', 'BOSS');
     // Rebalanced Nginx LB base ATK 1 + Scale Up +2 = 3

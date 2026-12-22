@@ -139,7 +139,7 @@ describe('Archetype Resonance Engine', () => {
 
   it('EVENT_DRIVEN triggers once per turn on the 3rd card played, drawing 1 and dealing 2 piercing damage', () => {
     const base = createInitialState(1, 2, true);
-    let state = {
+    let state: GameState = {
       ...base,
       mana: 20,
       maxMana: 20,
@@ -177,8 +177,8 @@ describe('Archetype Resonance Engine', () => {
     expect(state.eventDrivenTriggeredThisTurn).toBe(true);
     expect(state.activeArchetype).toBe('EVENT_DRIVEN');
     expect(state.hand.length).toBe(handBefore3rd);
-    expect(state.boss.board[0].def).toBe(3); // 5 - 2 piercing
-    expect(state.boss.board[0].shield).toBe(1); // shield bypassed!
+    expect(state.boss.board[0]!.def).toBe(3); // 5 - 2 piercing
+    expect(state.boss.board[0]!.shield).toBe(1); // shield bypassed!
     expect(state.battleLog.some((l) => l.resultText.includes('非同步削峰'))).toBe(true);
 
     // 4th card in same turn MUST NOT re-trigger
@@ -186,7 +186,7 @@ describe('Archetype Resonance Engine', () => {
     state = playCard(state, 'h4');
     expect(state.cardsPlayedThisTurn).toBe(4);
     expect(state.deck.length).toBe(deckAfter3rd);
-    expect(state.boss.board[0].def).toBe(3);
+    expect(state.boss.board[0]!.def).toBe(3);
   });
 
   it('RESILIENCE heals +2 SLA and buffs all living nodes +1 ATK on SLA damage, capped at 2 triggers per turn', () => {
@@ -223,31 +223,31 @@ describe('Archetype Resonance Engine', () => {
         makePlayerUnit('sharded_mysql', 'r2'),
       ],
     };
-    const atk1Start = state.board[0].atk;
+    const atk1Start = state.board[0]!.atk;
 
     // 1st SLA hit: -5 + 2 = -3 net (40 -> 37), ATK +1
     state = advanceEnemyPhase(state);
     expect(state.sla).toBe(37);
-    expect(state.board[0].atk).toBe(atk1Start + 1);
+    expect(state.board[0]!.atk).toBe(atk1Start + 1);
     expect(state.resilienceTriggersThisTurn).toBe(1);
 
     // 2nd SLA hit: -5 + 2 = -3 net (37 -> 34), ATK +1
     state = advanceEnemyPhase(state);
     expect(state.sla).toBe(34);
-    expect(state.board[0].atk).toBe(atk1Start + 2);
+    expect(state.board[0]!.atk).toBe(atk1Start + 2);
     expect(state.resilienceTriggersThisTurn).toBe(2);
 
     // 3rd SLA hit in same turn: capped! Full -5 (34 -> 29), ATK unchanged
     state = advanceEnemyPhase(state);
     expect(state.sla).toBe(29);
-    expect(state.board[0].atk).toBe(atk1Start + 2);
+    expect(state.board[0]!.atk).toBe(atk1Start + 2);
     expect(state.resilienceTriggersThisTurn).toBe(2);
 
     // Verify battleLog captured RESILIENCE resonance
     expect(state.battleLog.some((l) => l.resultText.includes('高可用多活'))).toBe(true);
 
     // Also verify Debt triggers RESILIENCE cleanly via startEndTurn
-    let debtState = {
+    let debtState: GameState = {
       ...createInitialState(1, 9, true),
       sla: 40,
       maxSla: 50,

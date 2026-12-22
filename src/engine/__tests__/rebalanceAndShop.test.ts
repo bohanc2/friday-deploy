@@ -78,7 +78,7 @@ describe('50 SLA Rebalance, Dynamic SLA Contract & Trophy Lab Shop', () => {
     // Solo (not in >=2 chain) suffers -2 armor reduction on Stage 10: 5 - 2 = 3 damage (8 -> 5)
     expect(previewCombat(soloUnit, tankBoss, s10.board, s10).defenderDamageTaken).toBe(3);
     const afterSolo = executeUnitAttack(s10, 'p1', 'e1');
-    expect(afterSolo.boss.board[0].def).toBe(5);
+    expect(afterSolo.boss.board[0]!.def).toBe(5);
 
     // Adding T2 Nginx LB to the left creates a 2-chain (LB -> DB, x1.2) => bypasses armor reduction!
     const lbUnit = { ...soloUnit, instanceId: 'lb1', templateId: 'nginx_lb', atk: 1, def: 4 };
@@ -134,8 +134,8 @@ describe('50 SLA Rebalance, Dynamic SLA Contract & Trophy Lab Shop', () => {
     expect(state.slaContractRewardsCount).toBe(1);
     expect(state.slaCleanTurnsStreak).toBe(0);
     expect(state.mana).toBe(expectedBaseMana + 2);
-    expect(state.board[0].atk).toBe(2);
-    expect(state.board[0].def).toBe(9);
+    expect(state.board[0]!.atk).toBe(2);
+    expect(state.board[0]!.def).toBe(9);
 
     // Direct SLA breach via enemy attack -> triggers penalty (-1 Budget next turn!)
     state = {
@@ -268,7 +268,7 @@ describe('50 SLA Rebalance, Dynamic SLA Contract & Trophy Lab Shop', () => {
       },
     };
     s = playCard(s, 'env_1');
-    expect(s.board[0].shield).toBe(1);
+    expect(s.board[0]!.shield).toBe(1);
 
     // Google Spanner immunizes board from Debt
     s = { ...s, mana: 10 };
@@ -287,13 +287,13 @@ describe('50 SLA Rebalance, Dynamic SLA Contract & Trophy Lab Shop', () => {
       cardsPlayedThisTurn: 0,
       boss: {
         ...s.boss,
-        board: [{ ...s.boss.board[0], atk: 6, def: 5, maxDef: 5, shield: 1, maxShield: 1 }],
+        board: [{ ...s.boss.board[0]!, atk: 6, def: 5, maxDef: 5, shield: 1, maxShield: 1 }],
       },
     };
     const afterEbpf = playCard(beforeDispel, 'eb_1');
-    expect(afterEbpf.boss.board[0].atk).toBe(3); // stripped back to baseAtk
-    expect(afterEbpf.boss.board[0].shield).toBe(0);
-    expect(afterEbpf.boss.board[0].def).toBe(1); // 5 - 4 piercing
+    expect(afterEbpf.boss.board[0]!.atk).toBe(3); // stripped back to baseAtk
+    expect(afterEbpf.boss.board[0]!.shield).toBe(0);
+    expect(afterEbpf.boss.board[0]!.def).toBe(1); // 5 - 4 piercing
     expect(BOSS_CARD_CATALOG.single_server_spike).toBeDefined();
   });
 });

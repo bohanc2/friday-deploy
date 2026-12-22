@@ -202,7 +202,7 @@ describe('20-Card Custom Deck Builder Rules', () => {
       hand: [{ ...PLAYER_CARD_CATALOG.consistent_hashing, instanceId: 'ch_1' }],
     };
     state = playCard(state, 'ch_1');
-    expect(state.board.length).toBe(0);
+    expect(state.board.filter(Boolean).length).toBe(0);
     expect(state.activeStrategies).toContain('consistent_hashing');
   });
 });

@@ -3,6 +3,7 @@ import { PLAYER_CARD_CATALOG } from '../../data/cards';
 import { STAGE_SPEC_DECISIONS } from '../../data/learning';
 import { STAGE_SPEC_DECISIONS_EN } from '../../i18n/data/learningEn';
 import { computeArchitectureChain } from '../architectureChain';
+import { createEmptyBoard } from '../boardSlots';
 import {
   advanceEnemyPhase,
   applyHotfix,
@@ -10,6 +11,7 @@ import {
   canScaleUp,
   createInitialState,
   playCard,
+  purgeDeadUnits,
   startEndTurn,
 } from '../combatEngine';
 import type { CardInstance, GameState, StageNumber } from '../../types/game';
@@ -30,12 +32,12 @@ function advanceToNextPlayerTurn(state: GameState): GameState {
 }
 
 describe('Board placement, Scale Up turn limit, and Step 1 blind 3-choice specs', () => {
-  it('inserts nodes at targetIndex to assemble a full T1->T2->T3->T4->T5 five-chain', () => {
+  it('places nodes into fixed slots 0..4 (leaving gaps) and preserves chain LIS order', () => {
     let state: GameState = {
       ...createInitialState(2, 42, true),
       mana: 10,
       maxMana: 10,
-      board: [],
+      board: createEmptyBoard(),
       hand: [
         makeHandCard('cdn', 'c_t1'),          // T1 Edge
         makeHandCard('nginx_lb', 'c_t2'),     // T2 LB
@@ -45,14 +47,35 @@ describe('Board placement, Scale Up turn limit, and Step 1 blind 3-choice specs'
       ],
     };
 
-    // Intentionally deploy out of order and insert into exact ascending slots!
-    state = playCard({ ...state, mana: 10 }, 'c_t5', 0); // [T5]
-    state = playCard({ ...state, mana: 10 }, 'c_t1', 0); // [T1, T5]
-    state = playCard({ ...state, mana: 10 }, 'c_t3', 1); // [T1, T3, T5]
-    state = playCard({ ...state, mana: 10 }, 'c_t2', 1); // [T1, T2, T3, T5]
-    state = playCard({ ...state, mana: 10 }, 'c_t4', 3); // [T1, T2, T3, T4, T5]
+    // Place T1 at Slot 0 and T5 at Slot 4 with Slots 1, 2, 3 left empty (null)!
+    state = playCard({ ...state, mana: 10 }, 'c_t1', 0);
+    state = playCard({ ...state, mana: 10 }, 'c_t5', 4);
+    expect(state.board.length).toBe(5);
+    expect(state.board.map((u) => u?.templateId ?? null)).toEqual([
+      'cdn',
+      null,
+      null,
+      null,
+      'postgres_sql',
+    ]);
 
-    expect(state.board.map((u) => u.templateId)).toEqual([
+    // Chain LIS still links Slot 0 (T1) -> Slot 4 (T5) across empty slots!
+    const partialChain = computeArchitectureChain(state.board);
+    expect(partialChain.length).toBe(2);
+    expect(partialChain.tiers).toEqual([1, 5]);
+    expect(partialChain.multiplier).toBeCloseTo(1.2, 5);
+
+    // Attempting to overwrite occupied Slot 0 is blocked cleanly
+    const overwriteAttempt = playCard({ ...state, mana: 10 }, 'c_t2', 0);
+    expect(overwriteAttempt.board[0]?.templateId).toBe('cdn');
+    expect(overwriteAttempt.hand.some((c) => c.instanceId === 'c_t2')).toBe(true);
+
+    // Fill remaining empty slots 1, 2, 3 to reach 5-chain
+    state = playCard({ ...state, mana: 10 }, 'c_t2', 1);
+    state = playCard({ ...state, mana: 10 }, 'c_t3', 2);
+    state = playCard({ ...state, mana: 10 }, 'c_t4', 3);
+
+    expect(state.board.map((u) => u?.templateId ?? null)).toEqual([
       'cdn',
       'nginx_lb',
       'redis',
@@ -60,10 +83,29 @@ describe('Board placement, Scale Up turn limit, and Step 1 blind 3-choice specs'
       'postgres_sql',
     ]);
 
-    const chain = computeArchitectureChain(state.board);
-    expect(chain.length).toBe(5);
-    expect(chain.isComplete).toBe(true);
-    expect(chain.multiplier).toBeCloseTo(2.5, 5);
+    const fullChain = computeArchitectureChain(state.board);
+    expect(fullChain.length).toBe(5);
+    expect(fullChain.isComplete).toBe(true);
+    expect(fullChain.multiplier).toBeCloseTo(2.5, 5);
+
+    // Killing Slot 2 replaces it with null WITHOUT shifting Slots 3 and 4!
+    const withDying = {
+      ...state,
+      board: state.board.map((u, i) => (i === 2 && u ? { ...u, isDying: true } : u)),
+    };
+    const purged = purgeDeadUnits(withDying);
+    expect(purged.board.length).toBe(5);
+    expect(purged.board.map((u) => u?.templateId ?? null)).toEqual([
+      'cdn',
+      'nginx_lb',
+      null,
+      'kafka',
+      'postgres_sql',
+    ]);
+    const postDeathChain = computeArchitectureChain(purged.board);
+    expect(postDeathChain.length).toBe(4);
+    expect(postDeathChain.tiers).toEqual([1, 2, 4, 5]);
+    expect(postDeathChain.multiplier).toBeCloseTo(2.0, 5);
   });
 
   it('limits Scale Up to once per player turn and resets cleanly on the next turn', () => {
@@ -74,18 +116,18 @@ describe('Board placement, Scale Up turn limit, and Step 1 blind 3-choice specs'
       maxMana: 10,
       hotfixPoints: 2,
       scaleUpUsedThisTurn: false,
-      board: [],
+      board: createEmptyBoard(),
       hand: [makeHandCard('nginx_lb', 'lb_1')],
       boss: {
         ...createInitialState(1, 99, true).boss,
         hand: [],
         deck: [],
-        board: [],
+        board: createEmptyBoard(),
       },
     };
 
     state = playCard(state, 'lb_1', 0);
-    const unitId = state.board[0].instanceId;
+    const unitId = state.board[0]!.instanceId;
 
     expect(canScaleUp(state)).toBe(true);
     expect(canApplyHotfix(state, unitId)).toBe(true);

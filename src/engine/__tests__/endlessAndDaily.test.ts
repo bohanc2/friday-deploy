@@ -129,8 +129,8 @@ describe('Endless IPO & Daily P0 Incident Modes', () => {
     };
     relicTest = playCard(relicTest, 'pg_rel');
     relicTest = playCard(relicTest, 'rr_rel');
-    expect(relicTest.board[0].def).toBe(PLAYER_CARD_CATALOG.postgres_sql.def + 2);
-    expect(relicTest.board[1].def).toBe(PLAYER_CARD_CATALOG.read_replica.def + 2);
+    expect(relicTest.board[0]!.def).toBe(PLAYER_CARD_CATALOG.postgres_sql.def + 2);
+    expect(relicTest.board[1]!.def).toBe(PLAYER_CARD_CATALOG.read_replica.def + 2);
     const afterEnd = startEndTurn(relicTest);
     // Debt normally deals 3, reduced by 2 via pagerduty_alerts -> 1!
     expect(afterEnd.sla).toBe(39);
