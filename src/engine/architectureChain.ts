@@ -1,4 +1,4 @@
-import { BoardUnit } from '../types/game';
+import { BoardSlot, BoardUnit } from '../types/game';
 
 export type ArchTier = 1 | 2 | 3 | 4 | 5;
 
@@ -116,10 +116,10 @@ export interface ArchitectureChainInfo {
  * Computes the longest strictly increasing architecture-tier subsequence
  * across living player units scanned left-to-right (Balatro-style chain).
  */
-export function computeArchitectureChain(board: BoardUnit[]): ArchitectureChainInfo {
+export function computeArchitectureChain(board: readonly BoardSlot[]): ArchitectureChainInfo {
   const liveWithTier: Array<{ unit: BoardUnit; tier: ArchTier }> = [];
   for (const unit of board) {
-    if (unit.isDying) continue;
+    if (!unit || unit.isDying) continue;
     const tier = getUnitArchTier(unit.templateId);
     if (tier !== null) {
       liveWithTier.push({ unit, tier });
@@ -181,7 +181,7 @@ export function computeArchitectureChain(board: BoardUnit[]): ArchitectureChainI
  * Computes effective attack damage for a player unit considering its active Architecture Chain.
  */
 export function getUnitChainAttackInfo(
-  board: BoardUnit[],
+  board: readonly BoardSlot[],
   unit: BoardUnit
 ): { damage: number; multiplier: number; chain: ArchitectureChainInfo; inChain: boolean } {
   const chain = computeArchitectureChain(board);

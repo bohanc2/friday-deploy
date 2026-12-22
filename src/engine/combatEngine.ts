@@ -22,8 +22,18 @@ import {
   getUnitChainAttackInfo,
 } from './architectureChain';
 import {
+  createEmptyBoard,
+  findFirstEmptySlot,
+  findSlotByUnitId,
+  findUnitById,
+  getLiveUnits,
+  isValidEmptySlot,
+  normalizeBoard,
+} from './boardSlots';
+import {
   BattleActionTag,
   BattleLogEntry,
+  BoardSlot,
   BoardUnit,
   CardDef,
   CardInstance,
@@ -152,16 +162,16 @@ function formatHitSummary(name: string, calc: SingleHitCalc): string {
   return `${name} -${calc.damageTaken}`;
 }
 
-function liveUnits(units: BoardUnit[]): BoardUnit[] {
-  return units.filter((u) => !u.isDying);
+function liveUnits(units: readonly BoardSlot[]): BoardUnit[] {
+  return getLiveUnits(units);
 }
 
-export function hasBoardTemplate(units: BoardUnit[], templateId: string): boolean {
-  return units.some((u) => !u.isDying && u.templateId === templateId);
+export function hasBoardTemplate(units: readonly BoardSlot[], templateId: string): boolean {
+  return units.some((u) => u && !u.isDying && u.templateId === templateId);
 }
 
 export function hasActiveComponent(
-  board: BoardUnit[],
+  board: readonly BoardSlot[],
   activeStrategies: string[],
   templateId: string
 ): boolean {
@@ -169,7 +179,7 @@ export function hasActiveComponent(
 }
 
 export function isSynergyActive(
-  units: BoardUnit[],
+  units: readonly BoardSlot[],
   synergyId: string,
   activeStrategies: string[] = []
 ): boolean {
@@ -501,14 +511,14 @@ function applyHitCalc(
 /**
  * Removes all units marked `isDying: true` after their 280ms shatter/fade animation finishes.
  */
-export function isZeroDbResonanceActive(board: BoardUnit[]): boolean {
+export function isZeroDbResonanceActive(board: readonly BoardSlot[]): boolean {
   const zeroUnits = liveUnits(board).filter(
     (u) => PLAYER_CARD_CATALOG[u.templateId]?.archetype === 'ZERO_DB'
   );
   return zeroUnits.length >= 2 && zeroUnits.every((u) => u.shield > 0);
 }
 
-export function isResilienceResonanceActive(board: BoardUnit[]): boolean {
+export function isResilienceResonanceActive(board: readonly BoardSlot[]): boolean {
   return (
     liveUnits(board).filter(
       (u) => PLAYER_CARD_CATALOG[u.templateId]?.archetype === 'RESILIENCE'
@@ -517,7 +527,7 @@ export function isResilienceResonanceActive(board: BoardUnit[]): boolean {
 }
 
 export function computeActiveArchetype(
-  board: BoardUnit[],
+  board: readonly BoardSlot[],
   eventDrivenTriggeredThisTurn = false
 ): DeckArchetype | null {
   if (eventDrivenTriggeredThisTurn) return 'EVENT_DRIVEN';
@@ -530,12 +540,12 @@ function applyResilienceOnSlaDamage(
   prevSla: number,
   nextSla: number,
   maxSla: number,
-  board: BoardUnit[],
+  board: BoardSlot[],
   triggersUsed: number,
   events: CombatEvent[],
   phase: GameState['phase'],
   nextIdRef: { value: number }
-): { sla: number; board: BoardUnit[]; triggersUsed: number } {
+): { sla: number; board: BoardSlot[]; triggersUsed: number } {
   if (
     nextSla >= prevSla ||
     nextSla <= 0 ||
@@ -545,8 +555,8 @@ function applyResilienceOnSlaDamage(
     return { sla: nextSla, board, triggersUsed };
   }
   const healedSla = Math.min(maxSla, nextSla + 2);
-  const buffedBoard = board.map((u) =>
-    u.isDying ? u : { ...u, atk: u.atk + 1 }
+  const buffedBoard: BoardSlot[] = normalizeBoard(board).map((u) =>
+    !u || u.isDying ? u : { ...u, atk: u.atk + 1 }
   );
   events.push({
     id: `evt_${nextIdRef.value++}`,
@@ -563,11 +573,17 @@ function applyResilienceOnSlaDamage(
 }
 
 export function purgeDeadUnits(state: GameState): GameState {
-  const hasDeadPlayer = state.board.some((u) => u.isDying);
-  const hasDeadBoss = state.boss.board.some((u) => u.isDying);
+  const hasDeadPlayer = state.board.some((u) => Boolean(u?.isDying));
+  const hasDeadBoss = state.boss.board.some((u) => Boolean(u?.isDying));
   if (!hasDeadPlayer && !hasDeadBoss) return state;
 
-  const nextBoard = state.board.filter((u) => !u.isDying);
+  // Replace dying units with null IN PLACE — never compress or shift neighboring slots!
+  const nextBoard: BoardSlot[] = normalizeBoard(state.board).map((u) =>
+    u && u.isDying ? null : u
+  );
+  const nextBossBoard: BoardSlot[] = normalizeBoard(state.boss.board).map((u) =>
+    u && u.isDying ? null : u
+  );
   return {
     ...state,
     board: nextBoard,
@@ -577,7 +593,7 @@ export function purgeDeadUnits(state: GameState): GameState {
     ),
     boss: {
       ...state.boss,
-      board: state.boss.board.filter((u) => !u.isDying),
+      board: nextBossBoard,
     },
     resolutionStep: state.resolutionStep + 1,
   };
@@ -585,7 +601,8 @@ export function purgeDeadUnits(state: GameState): GameState {
 
 export function hasDyingUnits(state: GameState): boolean {
   return (
-    state.board.some((u) => u.isDying) || state.boss.board.some((u) => u.isDying)
+    state.board.some((u) => Boolean(u?.isDying)) ||
+    state.boss.board.some((u) => Boolean(u?.isDying))
   );
 }
 
@@ -781,7 +798,7 @@ export function createInitialState(
     scaleUpUsedThisTurn: false,
     deck: pDraw.deck,
     hand: pDraw.hand,
-    board: [],
+    board: createEmptyBoard(),
     fatigueCount: 0,
     boss: {
       id: bossDef.id,
@@ -796,7 +813,7 @@ export function createInitialState(
       maxMana: 1,
       deck: bDraw.deck,
       hand: bDraw.hand,
-      board: [],
+      board: createEmptyBoard(),
       revealedCard: null,
       playsThisTurn: 0,
       signatureThreat: bossDef.signatureThreat,
@@ -910,7 +927,7 @@ export function canPlayCard(state: GameState, cardInstanceId: string): boolean {
 export function playCard(
   state: GameState,
   cardInstanceId: string,
-  targetIndex?: number
+  targetSlot?: number
 ): GameState {
   if (!canPlayCard(state, cardInstanceId)) return state;
 
@@ -920,8 +937,8 @@ export function playCard(
   const nextHand = state.hand.filter((_, i) => i !== idx);
   let nextDeck = state.deck;
   let finalHand = nextHand;
-  let nextBoard = [...state.board];
-  let nextBossBoard = [...state.boss.board];
+  let nextBoard: BoardSlot[] = normalizeBoard(state.board);
+  let nextBossBoard: BoardSlot[] = normalizeBoard(state.boss.board);
   let nextSla = state.sla;
   let nextFatigueCount = state.fatigueCount;
   let nextTags = state.actionTags;
@@ -934,12 +951,12 @@ export function playCard(
   if (mappedTag) nextTags = addTag(nextTags, mappedTag);
 
   if (card.kind === 'MINION') {
+    const slot =
+      typeof targetSlot === 'number' ? targetSlot : findFirstEmptySlot(nextBoard);
+    if (!isValidEmptySlot(nextBoard, slot)) return state;
+
     const unit = cardToUnit(card, 'PLAYER', state);
-    const insertIdx =
-      typeof targetIndex === 'number' && Number.isFinite(targetIndex)
-        ? Math.max(0, Math.min(nextBoard.length, Math.floor(targetIndex)))
-        : nextBoard.length;
-    nextBoard.splice(insertIdx, 0, unit);
+    nextBoard[slot] = unit;
     events.push({
       id: `evt_${nextIdRef.value++}`,
       phase: 'PLAYER_TURN',
@@ -948,13 +965,12 @@ export function playCard(
       text: card.name,
     });
 
-    // Trophy Lab Legendary: Envoy Proxy grants cache shield to adjacent neighbors!
+    // Trophy Lab Legendary: Envoy Proxy grants cache shield to adjacent occupied slots!
     if (card.templateId === 'envoy_proxy') {
-      const deployedIdx = insertIdx;
       const defaultShieldMax = state.activeSpec?.effects.doubleCacheShield ? 2 : 1;
-      [deployedIdx - 1, deployedIdx + 1].forEach((nIdx) => {
-        if (nIdx >= 0 && nIdx < nextBoard.length && !nextBoard[nIdx].isDying) {
-          const neighbor = nextBoard[nIdx];
+      [slot - 1, slot + 1].forEach((nIdx) => {
+        const neighbor = nIdx >= 0 && nIdx < nextBoard.length ? nextBoard[nIdx] : null;
+        if (neighbor && !neighbor.isDying) {
           const nextMax = Math.max(neighbor.maxShield, defaultShieldMax);
           nextBoard[nIdx] = { ...neighbor, maxShield: nextMax, shield: nextMax };
           events.push({
@@ -973,13 +989,15 @@ export function playCard(
       card.templateId === 'base62_encoder' &&
       hasBoardTemplate(nextBoard, 'redis')
     ) {
-      const i = nextBoard.findIndex((u) => u.instanceId === unit.instanceId);
-      nextBoard[i] = {
-        ...nextBoard[i],
-        atk: nextBoard[i].atk + 1,
-        def: nextBoard[i].def + 2,
-        maxDef: nextBoard[i].maxDef + 2,
-      };
+      const base = nextBoard[slot];
+      if (base) {
+        nextBoard[slot] = {
+          ...base,
+          atk: base.atk + 1,
+          def: base.def + 2,
+          maxDef: base.maxDef + 2,
+        };
+      }
       events.push({
         id: `evt_${nextIdRef.value++}`,
         phase: 'PLAYER_TURN',
@@ -996,7 +1014,7 @@ export function playCard(
     ) {
       nextTriggered.push('syn_hybrid_fanout');
       nextBoard = nextBoard.map((u) =>
-        u.isDying
+        !u || u.isDying
           ? u
           : { ...u, atk: u.atk + 1, def: u.def + 1, maxDef: u.maxDef + 1 }
       );
@@ -1109,7 +1127,7 @@ export function playCard(
     if (eff.type === 'SCALE_OUT_BUFF') {
       const buff = eff.value;
       nextBoard = nextBoard.map((u) => {
-        if (u.isDying) return u;
+        if (!u || u.isDying) return u;
         events.push({
           id: `evt_${nextIdRef.value++}`,
           phase: 'PLAYER_TURN',
@@ -1123,7 +1141,7 @@ export function playCard(
       const dmg = eff.value;
       const atkDrop = eff.secondaryValue ?? 0;
       nextBossBoard = nextBossBoard.map((eUnit) => {
-        if (eUnit.isDying) return eUnit;
+        if (!eUnit || eUnit.isDying) return eUnit;
         const calc = computeSingleHit(eUnit, dmg);
         const applied = applyHitCalc(
           eUnit,
@@ -1142,7 +1160,7 @@ export function playCard(
     } else if (eff.type === 'GRANT_SHIELD_ALL') {
       const defBuff = eff.value;
       nextBoard = nextBoard.map((u) => {
-        if (u.isDying) return u;
+        if (!u || u.isDying) return u;
         const newMaxShield = Math.max(u.maxShield, shieldMax);
         events.push({
           id: `evt_${nextIdRef.value++}`,
@@ -1163,7 +1181,7 @@ export function playCard(
       const atkBuff = eff.value;
       const defBuff = eff.secondaryValue ?? eff.value;
       nextBoard = nextBoard.map((u) => {
-        if (u.isDying) return u;
+        if (!u || u.isDying) return u;
         const newMaxShield = Math.max(u.maxShield, shieldMax);
         events.push({
           id: `evt_${nextIdRef.value++}`,
@@ -1185,7 +1203,7 @@ export function playCard(
       const heal = eff.value;
       nextSla = Math.min(state.maxSla, nextSla + heal);
       nextBoard = nextBoard.map((u) =>
-        u.isDying ? u : { ...u, silencedTurns: 0, canAttack: u.attacksLeft > 0 }
+        !u || u.isDying ? u : { ...u, silencedTurns: 0, canAttack: u.attacksLeft > 0 }
       );
       events.push({
         id: `evt_${nextIdRef.value++}`,
@@ -1198,7 +1216,7 @@ export function playCard(
       const drawCount = eff.value;
       const atkDrop = eff.secondaryValue ?? 1;
       nextBossBoard = nextBossBoard.map((eUnit) =>
-        eUnit.isDying ? eUnit : { ...eUnit, atk: Math.max(1, eUnit.atk - atkDrop) }
+        !eUnit || eUnit.isDying ? eUnit : { ...eUnit, atk: Math.max(1, eUnit.atk - atkDrop) }
       );
       doDraw(drawCount);
     } else if (eff.type === 'SNIPE_HIGHEST_ENEMY') {
@@ -1207,15 +1225,16 @@ export function playCard(
       let targetIdx = -1;
       let maxAtk = -1;
       nextBossBoard.forEach((u, i) => {
-        if (!u.isDying && u.atk > maxAtk) {
+        if (u && !u.isDying && u.atk > maxAtk) {
           maxAtk = u.atk;
           targetIdx = i;
         }
       });
-      if (targetIdx >= 0) {
-        const calc = computeSingleHit(nextBossBoard[targetIdx], dmg);
+      if (targetIdx >= 0 && nextBossBoard[targetIdx]) {
+        const tgt = nextBossBoard[targetIdx]!;
+        const calc = computeSingleHit(tgt, dmg);
         const applied = applyHitCalc(
-          nextBossBoard[targetIdx],
+          tgt,
           calc,
           events,
           nextTags,
@@ -1242,7 +1261,7 @@ export function playCard(
       const dmg = eff.value;
       const defBuff = eff.secondaryValue ?? 0;
       nextBossBoard = nextBossBoard.map((eUnit) => {
-        if (eUnit.isDying) return eUnit;
+        if (!eUnit || eUnit.isDying) return eUnit;
         const calc = computeSingleHit(eUnit, dmg);
         const applied = applyHitCalc(
           eUnit,
@@ -1257,7 +1276,7 @@ export function playCard(
       });
       if (defBuff > 0) {
         nextBoard = nextBoard.map((u) =>
-          u.isDying
+          !u || u.isDying
             ? u
             : { ...u, def: u.def + defBuff, maxDef: u.maxDef + defBuff }
         );
@@ -1266,7 +1285,7 @@ export function playCard(
       const atkBuff = eff.value;
       const drawCount = eff.secondaryValue ?? 0;
       nextBoard = nextBoard.map((u) => {
-        if (u.isDying) return u;
+        if (!u || u.isDying) return u;
         events.push({
           id: `evt_${nextIdRef.value++}`,
           phase: 'PLAYER_TURN',
@@ -1293,7 +1312,7 @@ export function playCard(
       // Trophy Lab Legendary: eBPF / Cilium strips all enemy ATK buffs & pierces shields!
       const pierceDmg = eff.value;
       nextBossBoard = nextBossBoard.map((eUnit) => {
-        if (eUnit.isDying) return eUnit;
+        if (!eUnit || eUnit.isDying) return eUnit;
         const stripped = {
           ...eUnit,
           atk: Math.min(eUnit.atk, eUnit.baseAtk),
@@ -1320,7 +1339,7 @@ export function playCard(
     ) {
       nextTriggered.push('syn_hybrid_fanout');
       nextBoard = nextBoard.map((u) =>
-        u.isDying
+        !u || u.isDying
           ? u
           : { ...u, atk: u.atk + 1, def: u.def + 1, maxDef: u.maxDef + 1 }
       );
@@ -1357,7 +1376,7 @@ export function playCard(
     state.hasEventDrivenCard ||
     card.archetype === 'EVENT_DRIVEN' ||
     nextBoard.some(
-      (u) => !u.isDying && PLAYER_CARD_CATALOG[u.templateId]?.archetype === 'EVENT_DRIVEN'
+      (u) => u && !u.isDying && PLAYER_CARD_CATALOG[u.templateId]?.archetype === 'EVENT_DRIVEN'
     );
   let nextEventDrivenTriggered = state.eventDrivenTriggeredThisTurn;
   let nextBossHpAfterPlay = state.boss.hp;
@@ -1372,8 +1391,8 @@ export function playCard(
     finalHand = bonusDraw.hand;
 
     const liveEnemies = nextBossBoard
-      .map((u, i) => ({ u, i }))
-      .filter(({ u }) => !u.isDying);
+      .map((u, i) => (u && !u.isDying ? { u, i } : null))
+      .filter((x): x is { u: BoardUnit; i: number } => x !== null);
     if (liveEnemies.length > 0) {
       const pick =
         liveEnemies[
@@ -1580,7 +1599,7 @@ export function signSlaPledge(state: GameState): GameState {
   const nextIdRef = { value: state.nextId };
   const buffBoss = state.circuitBreakerTriggered;
   const nextBossBoard = buffBoss
-    ? state.boss.board.map((u) => (u.isDying ? u : { ...u, atk: u.atk + 1 }))
+    ? normalizeBoard(state.boss.board).map((u) => (!u || u.isDying ? u : { ...u, atk: u.atk + 1 }))
     : state.boss.board;
 
   const events: CombatEvent[] = [
@@ -1628,12 +1647,12 @@ export function canScaleUp(state: GameState): boolean {
   if (state.phase !== 'PLAYER_TURN' || state.result !== null) return false;
   if (!isHotfixUnlocked(state) || state.hotfixPoints <= 0) return false;
   if (state.scaleUpUsedThisTurn) return false;
-  return state.board.some((u) => !u.isDying);
+  return state.board.some((u) => Boolean(u && !u.isDying));
 }
 
 export function canApplyHotfix(state: GameState, unitInstanceId: string): boolean {
   if (!canScaleUp(state)) return false;
-  return state.board.some((u) => u.instanceId === unitInstanceId && !u.isDying);
+  return state.board.some((u) => Boolean(u && u.instanceId === unitInstanceId && !u.isDying));
 }
 
 export function applyHotfix(state: GameState, unitInstanceId: string): GameState {
@@ -1642,8 +1661,8 @@ export function applyHotfix(state: GameState, unitInstanceId: string): GameState
   const events: CombatEvent[] = [];
   const defaultShieldMax = state.activeSpec?.effects.doubleCacheShield ? 2 : 1;
 
-  const nextBoard = state.board.map((u) => {
-    if (u.instanceId !== unitInstanceId) return u;
+  const nextBoard: BoardSlot[] = normalizeBoard(state.board).map((u) => {
+    if (!u || u.instanceId !== unitInstanceId) return u;
     const newMaxShield = Math.max(u.maxShield, defaultShieldMax);
     events.push({
       id: `evt_${nextIdRef.value++}`,
@@ -1663,7 +1682,7 @@ export function applyHotfix(state: GameState, unitInstanceId: string): GameState
     };
   });
 
-  const scaledUnit = nextBoard.find((u) => u.instanceId === unitInstanceId);
+  const scaledUnit = findUnitById(nextBoard, unitInstanceId);
   const nextBattleLog = appendLog(
     state.battleLog,
     {
@@ -1699,7 +1718,7 @@ export function selectAttacker(state: GameState, unitInstanceId: string | null):
   if (unitInstanceId === null || state.selectedAttackerId === unitInstanceId) {
     return { ...state, selectedAttackerId: null, hoveredTargetId: null };
   }
-  const unit = state.board.find((u) => u.instanceId === unitInstanceId && !u.isDying);
+  const unit = state.board.find((u) => u && u.instanceId === unitInstanceId && !u.isDying);
   if (!unit || !unit.canAttack || unit.attacksLeft <= 0 || unit.silencedTurns > 0) {
     return state;
   }
@@ -1717,7 +1736,7 @@ export function setHoveredTarget(state: GameState, targetId: string | null): Gam
 }
 
 export function getValidTargets(state: GameState, attackerId: string): string[] {
-  const attacker = state.board.find((u) => u.instanceId === attackerId && !u.isDying);
+  const attacker = state.board.find((u) => u && u.instanceId === attackerId && !u.isDying);
   if (!attacker || !attacker.canAttack || attacker.attacksLeft <= 0 || attacker.silencedTurns > 0) {
     return [];
   }
@@ -1755,7 +1774,7 @@ function getBossChainArmorReduction(
 export function previewCombat(
   attacker: BoardUnit,
   defender: BoardUnit | 'BOSS',
-  playerBoard?: BoardUnit[],
+  playerBoard?: readonly BoardSlot[],
   state?: GameState
 ): CombatPreview {
   const chainInfo =
@@ -1827,8 +1846,9 @@ export function executeUnitAttack(
     return { ...state, pendingEvents: events, nextId: nextIdRef.value };
   }
 
-  const attackerIdx = state.board.findIndex((u) => u.instanceId === attackerId);
+  const attackerIdx = findSlotByUnitId(state.board, attackerId);
   const attacker = state.board[attackerIdx];
+  if (attackerIdx === -1 || !attacker) return state;
   const chainInfo =
     state.archChainEnabled !== false
       ? getUnitChainAttackInfo(state.board, attacker)
@@ -1836,8 +1856,8 @@ export function executeUnitAttack(
   const scaledAtk = chainInfo.damage;
   const chainTag =
     chainInfo.multiplier > 1 ? ` (架構鏈 ×${chainInfo.multiplier.toFixed(1)})` : '';
-  let nextBoard = [...state.board];
-  let nextBossBoard = [...state.boss.board];
+  let nextBoard: BoardSlot[] = normalizeBoard(state.board);
+  let nextBossBoard: BoardSlot[] = normalizeBoard(state.boss.board);
   let nextDeck = state.deck;
   let nextHand = state.hand;
   let nextBossHp = state.boss.hp;
@@ -1863,7 +1883,7 @@ export function executeUnitAttack(
     });
 
     if (nextBossHp <= 0) {
-      if (nextBoard.some((u) => !u.isDying && u.keyword === 'Debt')) {
+      if (nextBoard.some((u) => u && !u.isDying && u.keyword === 'Debt')) {
         nextTags = addTag(nextTags, 'DEBT_FINISH');
       }
       const winLog = appendLog(
@@ -1950,8 +1970,9 @@ export function executeUnitAttack(
     };
   }
 
-  const defenderIdx = nextBossBoard.findIndex((u) => u.instanceId === targetId);
+  const defenderIdx = findSlotByUnitId(nextBossBoard, targetId);
   const defender = nextBossBoard[defenderIdx];
+  if (defenderIdx === -1 || !defender) return state;
   const armorReduce = getBossChainArmorReduction(state, defender, chainInfo.inChain);
   const unitClashDmg = Math.max(1, scaledAtk - armorReduce);
   const defCalc = computeSingleHit(defender, unitClashDmg);
@@ -2111,7 +2132,7 @@ export function startEndTurn(state: GameState): GameState {
   if (unspentMana >= GAME_CONFIG.AUTO_SCALING_MANA_THRESHOLD) {
     let triggered = false;
     nextBoard = nextBoard.map((u) => {
-      if (u.isDying || !u.hasAutoScaling) return u;
+      if (!u || u.isDying || !u.hasAutoScaling) return u;
       triggered = true;
       autoScaleAdded += 1;
       const newMaxShield = Math.max(u.maxShield, clean.activeSpec?.effects.doubleCacheShield ? 2 : 1);
@@ -2152,7 +2173,7 @@ export function startEndTurn(state: GameState): GameState {
   let debtDamage = 0;
   if (!hasSpanner) {
     for (const unit of nextBoard) {
-      if (!unit.isDying && unit.keyword === 'Debt') {
+      if (unit && !unit.isDying && unit.keyword === 'Debt') {
         const dmg = Math.max(0, GAME_CONFIG.DEBT_SLA_PENALTY - pagerDutyReduce);
         debtDamage += dmg;
         events.push({
@@ -2287,6 +2308,7 @@ export function peekNextEnemyAttack(
   while (cursor < state.boss.board.length) {
     const candidate = state.boss.board[cursor];
     if (
+      candidate &&
       !candidate.isDying &&
       candidate.canAttack &&
       candidate.attacksLeft > 0 &&
@@ -2299,10 +2321,11 @@ export function peekNextEnemyAttack(
   }
   if (attackerIdx === -1) return null;
   const attacker = state.boss.board[attackerIdx];
+  if (!attacker) return null;
 
   const liveP = state.board
-    .map((u, i) => ({ u, i }))
-    .filter(({ u }) => !u.isDying);
+    .map((u, i) => (u && !u.isDying ? { u, i } : null))
+    .filter((x): x is { u: BoardUnit; i: number } => x !== null);
   const taunts = liveP.filter(({ u }) => u.keyword === 'Taunt');
   if (taunts.length > 0) {
     return { sourceId: attacker.instanceId, targetId: taunts[0].u.instanceId };
@@ -2439,22 +2462,25 @@ export function advanceEnemyPhase(state: GameState): GameState {
     }
 
     const nextBossHand = state.boss.hand.filter((c) => c.instanceId !== card.instanceId);
-    let nextBossBoard = [...state.boss.board];
-    let nextPlayerBoard = [...state.board];
+    let nextBossBoard: BoardSlot[] = normalizeBoard(state.boss.board);
+    let nextPlayerBoard: BoardSlot[] = normalizeBoard(state.board);
     let nextSla = state.sla;
     let nextPartitionLock = state.partitionLockActive;
     let nextMatchStats = state.matchStats;
 
     if (card.kind === 'MINION') {
-      const unit = cardToUnit(card, 'BOSS', state);
-      nextBossBoard.push(unit);
-      events.push({
-        id: `evt_${nextIdRef.value++}`,
-        phase: 'ENEMY_PLAY_RESOLVE',
-        type: 'CARD_DEPLOYED',
-        targetId: unit.instanceId,
-        text: card.name,
-      });
+      const bossSlot = findFirstEmptySlot(nextBossBoard);
+      if (bossSlot !== -1) {
+        const unit = cardToUnit(card, 'BOSS', state);
+        nextBossBoard[bossSlot] = unit;
+        events.push({
+          id: `evt_${nextIdRef.value++}`,
+          phase: 'ENEMY_PLAY_RESOLVE',
+          type: 'CARD_DEPLOYED',
+          targetId: unit.instanceId,
+          text: card.name,
+        });
+      }
 
       // Combo 3: Celebrity Hotkey punishes solo Fanout-on-Write (without Fanout-on-Read!)
       if (
@@ -2501,7 +2527,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
         }
 
         nextPlayerBoard = nextPlayerBoard.map((pUnit) => {
-          if (pUnit.isDying) return pUnit;
+          if (!pUnit || pUnit.isDying) return pUnit;
           const calc = computeSingleHit(pUnit, dmg);
           const applied = applyHitCalc(
             pUnit,
@@ -2532,11 +2558,12 @@ export function advanceEnemyPhase(state: GameState): GameState {
           type: 'SCREEN_SHAKE',
         });
       } else if (eff.type === 'SINGLE_DAMAGE_AND_HERO') {
-        const liveIdx = nextPlayerBoard.findIndex((u) => !u.isDying);
-        if (liveIdx >= 0) {
-          const calc = computeSingleHit(nextPlayerBoard[liveIdx], eff.value);
+        const liveIdx = nextPlayerBoard.findIndex((u) => Boolean(u && !u.isDying));
+        if (liveIdx >= 0 && nextPlayerBoard[liveIdx]) {
+          const tgt = nextPlayerBoard[liveIdx]!;
+          const calc = computeSingleHit(tgt, eff.value);
           const applied = applyHitCalc(
-            nextPlayerBoard[liveIdx],
+            tgt,
             calc,
             events,
             nextTags,
@@ -2579,13 +2606,13 @@ export function advanceEnemyPhase(state: GameState): GameState {
           let bestIdx = -1;
           for (let i = 0; i < nextPlayerBoard.length; i++) {
             const u = nextPlayerBoard[i];
-            if (u.isDying || u.templateId === 'google_spanner') continue;
-            if (bestIdx === -1 || u.atk > nextPlayerBoard[bestIdx].atk) {
+            if (!u || u.isDying || u.templateId === 'google_spanner') continue;
+            if (bestIdx === -1 || u.atk > (nextPlayerBoard[bestIdx]?.atk ?? -1)) {
               bestIdx = i;
             }
           }
-          if (bestIdx >= 0) {
-            const target = nextPlayerBoard[bestIdx];
+          if (bestIdx >= 0 && nextPlayerBoard[bestIdx]) {
+            const target = nextPlayerBoard[bestIdx]!;
             nextPlayerBoard[bestIdx] = {
               ...target,
               silencedTurns: eff.value,
@@ -2752,6 +2779,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
     while (cursor < state.boss.board.length) {
       const candidate = state.boss.board[cursor];
       if (
+        candidate &&
         !candidate.isDying &&
         candidate.canAttack &&
         candidate.attacksLeft > 0 &&
@@ -2773,8 +2801,16 @@ export function advanceEnemyPhase(state: GameState): GameState {
     }
 
     const attacker = state.boss.board[attackerIdx];
-    let nextBossBoard = [...state.boss.board];
-    let nextPlayerBoard = [...state.board];
+    if (!attacker) {
+      return {
+        ...state,
+        phase: 'NEXT_TURN',
+        resolutionStep: nextStep,
+        pendingEvents: [],
+      };
+    }
+    let nextBossBoard: BoardSlot[] = normalizeBoard(state.boss.board);
+    let nextPlayerBoard: BoardSlot[] = normalizeBoard(state.board);
     let nextDeck = state.deck;
     let nextHand = state.hand;
     let nextBonusMana = state.pendingBonusMana;
@@ -2850,8 +2886,8 @@ export function advanceEnemyPhase(state: GameState): GameState {
     }
 
     const livePlayer = nextPlayerBoard
-      .map((u, i) => ({ u, i }))
-      .filter(({ u }) => !u.isDying);
+      .map((u, i) => (u && !u.isDying ? { u, i } : null))
+      .filter((x): x is { u: BoardUnit; i: number } => x !== null);
     const tauntEntries = livePlayer.filter(({ u }) => u.keyword === 'Taunt');
 
     const bypassWithoutTaunt =
@@ -2874,8 +2910,8 @@ export function advanceEnemyPhase(state: GameState): GameState {
     let bossAtkTargetTemplateId: string | undefined;
     let bossAtkResult = `SLA -${incomingAtk}`;
 
-    if (targetPlayerIdx >= 0) {
-      const defender = nextPlayerBoard[targetPlayerIdx];
+    if (targetPlayerIdx >= 0 && nextPlayerBoard[targetPlayerIdx]) {
+      const defender = nextPlayerBoard[targetPlayerIdx]!;
       bossAtkTargetName = defender.name;
       bossAtkTargetTemplateId = defender.templateId;
       const defCalc = computeSingleHit(defender, incomingAtk);
@@ -3128,7 +3164,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
     ) {
       let maxAtk = -1;
       state.board.forEach((u, i) => {
-        if (!u.isDying && u.templateId !== 'google_spanner' && u.atk > maxAtk) {
+        if (u && !u.isDying && u.templateId !== 'google_spanner' && u.atk > maxAtk) {
           maxAtk = u.atk;
           forcedPartitionIdx = i;
         }
@@ -3140,11 +3176,10 @@ export function advanceEnemyPhase(state: GameState): GameState {
       'syn_s3_delta',
       state.activeStrategies
     );
-    const refreshUnits = (units: BoardUnit[], isPlayer: boolean) =>
-      units
-        .filter((u) => !u.isDying)
-        .map((u, idx) => {
-          const hitFlaky = isPlayer && idx === forcedPartitionIdx;
+    const refreshUnits = (units: readonly BoardSlot[], isPlayer: boolean): BoardSlot[] =>
+      normalizeBoard(units).map((u, idx) => {
+        if (!u || u.isDying) return null;
+        const hitFlaky = isPlayer && idx === forcedPartitionIdx;
           const nextSilenced = hitFlaky ? 1 : Math.max(0, u.silencedTurns - 1);
           if (hitFlaky) {
             events.push({
@@ -3381,7 +3416,7 @@ export function advanceEndlessToNextWave(
     scaleUpUsedThisTurn: false,
     deck: pDraw.deck,
     hand: pDraw.hand,
-    board: [],
+    board: createEmptyBoard(),
     fatigueCount: 0,
     endlessRun: {
       ...state.endlessRun,
@@ -3406,7 +3441,7 @@ export function advanceEndlessToNextWave(
       maxMana: 1,
       deck: bDraw.deck,
       hand: bDraw.hand,
-      board: [],
+      board: createEmptyBoard(),
       revealedCard: null,
       playsThisTurn: 0,
       signatureThreat: bossCfg.signatureThreat,

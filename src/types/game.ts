@@ -241,6 +241,9 @@ export interface BoardUnit {
   isDying?: boolean;
 }
 
+/** Fixed 5-slot battlefield cell: either an occupying unit or null (empty slot). */
+export type BoardSlot = BoardUnit | null;
+
 export interface BossState {
   id: string;
   stage: StageNumber;
@@ -254,7 +257,8 @@ export interface BossState {
   maxMana: number;
   deck: CardInstance[];
   hand: CardInstance[];
-  board: BoardUnit[];
+  /** Always fixed-length 5 slots (0..4); dead units become null without shifting neighbors */
+  board: BoardSlot[];
   revealedCard: CardInstance | null;
   playsThisTurn: number;
   signatureThreat: string;
@@ -647,7 +651,8 @@ export interface GameState {
   scaleUpUsedThisTurn: boolean;
   deck: CardInstance[];
   hand: CardInstance[];
-  board: BoardUnit[];
+  /** Always fixed-length 5 slots (0..4); dead units become null without shifting neighbors */
+  board: BoardSlot[];
   /** Escalating fatigue draw counter (5, 10, 15, 20...) when Player deck is empty */
   fatigueCount: number;
   boss: BossState;
