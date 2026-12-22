@@ -37,6 +37,13 @@ export const GAME_CONFIG = {
   FATIGUE_STEP_DAMAGE: 3,
   ENDLESS_WAVE_HEAL: 15,
   AUTO_SCALING_MANA_THRESHOLD: 2,
+  CHAOS_MAX_TURNS: 12,
+  CHAOS_UNLOCK_MIN_STAGE: 8,
+  CHAOS_ARCHITECT_SLA: 50,
+  CHAOS_BONUS_FIRST_CLEAR: 600,
+  CHAOS_BONUS_REPEAT_CLEAR: 150,
+  ENEMY_CHAIN_MAX_MULT: 1.5,
+  AI_SCALE_UP_MANA_COST: 2,
   /** Hold Boss revealed card & speech bubble for 1.8s so players can clearly read both */
   ENEMY_PLAY_REVEAL_MS: 1800,
   ENEMY_MAX_PLAYS_PER_TURN: 2,
@@ -322,11 +329,17 @@ export interface BossState {
   signatureThreat: string;
   /** Escalating fatigue draw counter (5, 10, 15, 20...) when Boss deck is empty */
   fatigueCount: number;
+  /** Optional Scale Up charges used by AI Architect in CHAOS_REVERSAL */
+  hotfixPoints?: number;
+  /** Limits AI Architect Scale Up to once per turn */
+  scaleUpUsedThisTurn?: boolean;
   avatarUrl?: string;
   taunts: string[];
 }
 
-export type GameMode = 'CAMPAIGN' | 'ENDLESS' | 'DAILY';
+export type GameMode = 'CAMPAIGN' | 'ENDLESS' | 'DAILY' | 'CHAOS_REVERSAL';
+
+export type ChaosDefeatReason = 'PRESSURE_DEPLETED' | 'TURN_LIMIT';
 
 export type GameScreen =
   | 'BRIEFING'
@@ -670,6 +683,12 @@ export interface GameState {
   endlessRun: EndlessRunState | null;
   /** Present when mode === 'DAILY' */
   dailyChallenge: DailyChallengeConfig | null;
+  /** Max turns allowed in CHAOS_REVERSAL before Architect wins (default 12) */
+  chaosMaxTurns?: number;
+  /** Cumulative direct damage dealt to Architect SLA in CHAOS_REVERSAL */
+  totalArchitectSlaDamage?: number;
+  /** Specific defeat reason in CHAOS_REVERSAL */
+  chaosDefeatReason?: ChaosDefeatReason | null;
   turn: number;
   phase: TurnPhase;
   result: GameResult;

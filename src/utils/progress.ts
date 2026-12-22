@@ -71,6 +71,10 @@ export interface CampaignProgress {
   fiveNinesStages?: StageNumber[];
   /** Highest architecture grade achieved per stage */
   bestGrades?: Partial<Record<StageNumber, ArchitectureGrade>>;
+  /** Stage 8..16 cleared in Chaos Reversal (Red Team) mode */
+  clearedChaosStages?: StageNumber[];
+  /** Fastest victory turn count achieved per Chaos Reversal stage */
+  bestChaosTurns?: Partial<Record<StageNumber, number>>;
 }
 
 export function getDefaultProgress(): CampaignProgress {
@@ -82,6 +86,8 @@ export function getDefaultProgress(): CampaignProgress {
     bonusMigrated: true,
     fiveNinesStages: [],
     bestGrades: {},
+    clearedChaosStages: [],
+    bestChaosTurns: {},
   };
 }
 
@@ -168,6 +174,33 @@ export function loadProgress(): CampaignProgress {
         }
       }
     }
+    const clearedChaos = Array.isArray(parsed.clearedChaosStages)
+      ? Array.from(
+          new Set(
+            parsed.clearedChaosStages.filter(
+              (n): n is StageNumber =>
+                typeof n === 'number' &&
+                n >= GAME_CONFIG.CHAOS_UNLOCK_MIN_STAGE &&
+                n <= 16
+            )
+          )
+        )
+      : [];
+    const bestChaosTurns: Partial<Record<StageNumber, number>> = {};
+    if (parsed.bestChaosTurns && typeof parsed.bestChaosTurns === 'object') {
+      for (const [k, v] of Object.entries(parsed.bestChaosTurns)) {
+        const s = Number(k);
+        if (
+          s >= GAME_CONFIG.CHAOS_UNLOCK_MIN_STAGE &&
+          s <= 16 &&
+          typeof v === 'number' &&
+          Number.isFinite(v) &&
+          v >= 1
+        ) {
+          bestChaosTurns[s as StageNumber] = Math.floor(v);
+        }
+      }
+    }
     const loaded: CampaignProgress = {
       unlockedStage: unlocked,
       clearedStages: cleared,
@@ -176,6 +209,8 @@ export function loadProgress(): CampaignProgress {
       bonusMigrated: true,
       fiveNinesStages: fiveNines,
       bestGrades,
+      clearedChaosStages: clearedChaos,
+      bestChaosTurns,
     };
     if (!hasBonus && legacyTrophies > 0) {
       saveProgress(loaded);
@@ -212,11 +247,14 @@ export function markStageCleared(
     Math.max(current.unlockedStage, stage + 1)
   ) as StageNumber;
   const updated: CampaignProgress = {
+    ...current,
     unlockedStage: nextUnlocked,
     clearedStages: nextCleared,
     trophyDelta: current.trophyDelta ?? 0,
     fiveNinesStages: current.fiveNinesStages ?? [],
     bestGrades: current.bestGrades ?? {},
+    clearedChaosStages: current.clearedChaosStages ?? [],
+    bestChaosTurns: current.bestChaosTurns ?? {},
   };
   saveProgress(updated);
   return updated;
@@ -287,6 +325,7 @@ export function recordBattleOutcome(
     const bonusChange = multipliedStageBonus + sBonus;
 
     const updated: CampaignProgress = {
+      ...current,
       unlockedStage: nextUnlocked,
       clearedStages: nextCleared,
       trophyDelta: nextDelta,
@@ -294,6 +333,8 @@ export function recordBattleOutcome(
       bonusMigrated: true,
       fiveNinesStages: nextFiveNines,
       bestGrades: nextGrades,
+      clearedChaosStages: current.clearedChaosStages ?? [],
+      bestChaosTurns: current.bestChaosTurns ?? {},
     };
     saveProgress(updated);
     return {
@@ -335,6 +376,8 @@ export function recordBattleOutcome(
     bonusMigrated: true,
     fiveNinesStages: prevFiveNines,
     bestGrades: prevGrades,
+    clearedChaosStages: current.clearedChaosStages ?? [],
+    bestChaosTurns: current.bestChaosTurns ?? {},
   };
   saveProgress(updated);
   return {
@@ -344,5 +387,68 @@ export function recordBattleOutcome(
     overtimePay: false,
     earnedFiveNinesBadge: false,
     earnedSGradeBonus: false,
+  };
+}
+
+export interface ChaosOutcomeDelta {
+  progress: CampaignProgress;
+  bonusChange: number;
+  isFirstChaosClear: boolean;
+  newBestTurn: boolean;
+}
+
+/**
+ * Records Chaos Reversal (Red Team) outcomes without modifying campaign clearedStages,
+ * unlockedStage, or S/A/B grades:
+ * - First clear on a stage: +$600 Bonus
+ * - Repeat clear on a stage: +$150 Bonus
+ * - Defeat: $0 Bonus
+ */
+export function recordChaosOutcome(
+  current: CampaignProgress,
+  stage: StageNumber,
+  result: 'VICTORY' | 'DEFEAT',
+  turnsUsed: number
+): ChaosOutcomeDelta {
+  if (result === 'DEFEAT') {
+    return {
+      progress: current,
+      bonusChange: 0,
+      isFirstChaosClear: false,
+      newBestTurn: false,
+    };
+  }
+  const prevClearedChaos = current.clearedChaosStages ?? [];
+  const prevBestTurns = current.bestChaosTurns ?? {};
+  const isFirstChaosClear = !prevClearedChaos.includes(stage);
+  const nextClearedChaos = isFirstChaosClear
+    ? ([...prevClearedChaos, stage].sort((a, b) => a - b) as StageNumber[])
+    : prevClearedChaos;
+
+  const cleanTurns = Math.max(1, Math.floor(turnsUsed));
+  const existingBest = prevBestTurns[stage];
+  const newBestTurn = existingBest === undefined || cleanTurns < existingBest;
+  const nextBestTurns: Partial<Record<StageNumber, number>> = {
+    ...prevBestTurns,
+    ...(newBestTurn ? { [stage]: cleanTurns } : {}),
+  };
+
+  const bonusChange = isFirstChaosClear
+    ? GAME_CONFIG.CHAOS_BONUS_FIRST_CLEAR
+    : GAME_CONFIG.CHAOS_BONUS_REPEAT_CLEAR;
+
+  const updated: CampaignProgress = {
+    ...current,
+    bonusBalance: getBonusBalance(current) + bonusChange,
+    bonusMigrated: true,
+    clearedChaosStages: nextClearedChaos,
+    bestChaosTurns: nextBestTurns,
+  };
+  saveProgress(updated);
+  return {
+    progress: updated,
+    bonusChange,
+    isFirstChaosClear,
+    newBestTurn,
   };
 }
