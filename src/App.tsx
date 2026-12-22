@@ -42,6 +42,7 @@ import {
   applySpecDecision,
   canApplyHotfix,
   canPlayCard,
+  canScaleUp,
   canSignSlaPledge,
   createDailyIncidentState,
   createEndlessRunState,
@@ -259,6 +260,7 @@ export function App() {
     createInitialState(loadProgress().unlockedStage)
   );
   const [hotfixMode, setHotfixMode] = useState(false);
+  const [selectedDeployCardId, setSelectedDeployCardId] = useState<string | null>(null);
   const [hoveredHandIdx, setHoveredHandIdx] = useState<number | null>(null);
   const muted = audioSettings.muted;
   const [shaking, setShaking] = useState(false);
@@ -744,6 +746,7 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setState((prev) => selectAttacker(prev, null));
+        setSelectedDeployCardId(null);
       }
     };
     window.addEventListener('mousemove', onMove);
@@ -753,6 +756,15 @@ export function App() {
       window.removeEventListener('keydown', onKey);
     };
   }, [state.selectedAttackerId]);
+
+  useEffect(() => {
+    if (!selectedDeployCardId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedDeployCardId(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedDeployCardId]);
 
   const validTargets = useMemo(
     () =>
@@ -877,6 +889,7 @@ export function App() {
     tab: 'BATTLE' | 'INTEL' | 'STAGES' | 'ENDLESS' = 'BATTLE'
   ) => {
     setHotfixMode(false);
+    setSelectedDeployCardId(null);
     setHoveredHandIdx(null);
     setBossBubbleText(null);
     setIsPlayerAttacking(false);
@@ -894,6 +907,7 @@ export function App() {
 
   const handleStartEndless = () => {
     setHotfixMode(false);
+    setSelectedDeployCardId(null);
     setHoveredHandIdx(null);
     setBossBubbleText(null);
     setIsPlayerAttacking(false);
@@ -906,6 +920,7 @@ export function App() {
 
   const handleStartDaily = () => {
     setHotfixMode(false);
+    setSelectedDeployCardId(null);
     setHoveredHandIdx(null);
     setBossBubbleText(null);
     setIsPlayerAttacking(false);
@@ -954,6 +969,7 @@ export function App() {
     setSlaBannerText(null);
     setStage2UnlockBanner(false);
     setHotfixMode(false);
+    setSelectedDeployCardId(null);
     setShowTutorial(false);
     setShowSettings(false);
     setLobbyTab('BATTLE');
@@ -1012,7 +1028,7 @@ export function App() {
     setState((prev) => applySpecDecision(prev, optionId));
   };
 
-  const handlePlayCard = (instanceId: string) => {
+  const deployCardAt = (instanceId: string, targetIndex?: number) => {
     if (isPlayerAttacking || !canPlayCard(state, instanceId)) return;
     const card = state.hand.find((c) => c.instanceId === instanceId);
     pendingSlamFromRef.current =
@@ -1021,8 +1037,24 @@ export function App() {
     if (card?.kind === 'SPELL') sfx.playSpell();
     else sfx.playDeploy();
     setHotfixMode(false);
+    setSelectedDeployCardId(null);
     setHoveredHandIdx(null);
-    setState((prev) => playCard(prev, instanceId));
+    setState((prev) => playCard(prev, instanceId, targetIndex));
+  };
+
+  const handlePlayCard = (instanceId: string) => {
+    if (isPlayerAttacking || !canPlayCard(state, instanceId)) return;
+    const card = state.hand.find((c) => c.instanceId === instanceId);
+    if (!card) return;
+    // Spells and empty-board deploys fire instantly; when minions exist, let player pick insertion spot!
+    const livingCount = state.board.filter((u) => !u.isDying).length;
+    if (card.kind === 'MINION' && livingCount > 0 && livingCount < GAME_CONFIG.MAX_BOARD_SIZE) {
+      setHotfixMode(false);
+      setState((prev) => selectAttacker(prev, null));
+      setSelectedDeployCardId((cur) => (cur === instanceId ? null : instanceId));
+      return;
+    }
+    deployCardAt(instanceId);
   };
 
   const handlePlayerUnitClick = (unitId: string) => {
@@ -1101,6 +1133,7 @@ export function App() {
   const handleEndTurn = () => {
     if (state.phase !== 'PLAYER_TURN' || isPlayerAttacking || dyingNow) return;
     setHotfixMode(false);
+    setSelectedDeployCardId(null);
     setHoveredHandIdx(null);
     setState((prev) => startEndTurn(prev));
   };
@@ -1196,6 +1229,41 @@ export function App() {
   }
 
   const hotfixUnlocked = isHotfixUnlocked(state);
+  const scaleUpAvailable = canScaleUp(state);
+  const selectedDeployCard =
+    selectedDeployCardId && state.phase === 'PLAYER_TURN'
+      ? state.hand.find((c) => c.instanceId === selectedDeployCardId) ?? null
+      : null;
+  const previewChainAt = (insertIdx: number) => {
+    if (!selectedDeployCard || state.archChainEnabled === false) return null;
+    const fakeUnit: BoardUnit = {
+      instanceId: '__preview__',
+      templateId: selectedDeployCard.templateId,
+      owner: 'PLAYER',
+      name: selectedDeployCard.name,
+      cost: selectedDeployCard.cost,
+      atk: selectedDeployCard.atk,
+      baseAtk: selectedDeployCard.atk,
+      def: selectedDeployCard.def,
+      baseDef: selectedDeployCard.def,
+      maxDef: selectedDeployCard.def,
+      shortHint: selectedDeployCard.shortHint,
+      shield: 0,
+      maxShield: 0,
+      rebornUsed: false,
+      hotfixed: false,
+      canAttack: false,
+      attacksLeft: 0,
+      silencedTurns: 0,
+      hasAutoScaling: false,
+    };
+    const next = [...state.board];
+    next.splice(insertIdx, 0, fakeUnit);
+    const simulated = computeArchitectureChain(next);
+    return simulated.length >= 2 && simulated.length > activeChain.length
+      ? simulated
+      : null;
+  };
   const bossHpPct = Math.max(0, (state.boss.hp / state.boss.maxHp) * 100);
   const isResolving =
     state.phase !== 'PLAYER_TURN' && state.phase !== 'GAME_OVER';
@@ -1254,9 +1322,10 @@ export function App() {
     <div
       className={`arena ${shaking ? 'screen-shake' : ''}`}
       onContextMenu={(e) => {
-        if (state.selectedAttackerId) {
+        if (state.selectedAttackerId || selectedDeployCardId) {
           e.preventDefault();
           setState((prev) => selectAttacker(prev, null));
+          setSelectedDeployCardId(null);
         }
       }}
     >
@@ -1317,13 +1386,15 @@ export function App() {
           <span className="phase-hint-pill">
             {state.partitionLockActive
               ? t('combat.cpLockedHint')
-              : state.phase === 'PLAYER_TURN'
-                ? state.selectedAttackerId
-                  ? t('combat.selectTargetHint')
-                  : t('combat.selectAttackerHint')
-                : state.phase === 'ENEMY_PLAY_REVEAL'
-                  ? t('combat.enemyPlayingHint')
-                  : t('combat.enemyActingHint')}
+              : selectedDeployCard
+                ? t('combat.placeHint')
+                : state.phase === 'PLAYER_TURN'
+                  ? state.selectedAttackerId
+                    ? t('combat.selectTargetHint')
+                    : t('combat.selectAttackerHint')
+                  : state.phase === 'ENEMY_PLAY_REVEAL'
+                    ? t('combat.enemyPlayingHint')
+                    : t('combat.enemyActingHint')}
           </span>
         </div>
         <div className="top-controls">
@@ -1778,16 +1849,42 @@ export function App() {
 
                 {Array.from({ length: GAME_CONFIG.MAX_BOARD_SIZE }).map((_, idx) => {
               const unit = state.board[idx];
+              const isPlacing = Boolean(selectedDeployCard);
               if (!unit) {
+                const isFirstEmpty = idx === state.board.length;
+                const chainBoost = isPlacing && isFirstEmpty ? previewChainAt(idx) : null;
                 return (
-                  <div key={`p_empty_${idx}`} className="pedestal-empty">
-                    <span>{t('combat.slotLabel', { n: idx + 1 })}</span>
-                    {idx === 0 && state.archChainEnabled !== false && (
+                  <div
+                    key={`p_empty_${idx}`}
+                    className={`pedestal-empty ${
+                      isPlacing && isFirstEmpty ? 'placement-drop-slot' : ''
+                    }`}
+                    onClick={() => {
+                      if (selectedDeployCard && isFirstEmpty) {
+                        deployCardAt(selectedDeployCard.instanceId, idx);
+                      }
+                    }}
+                  >
+                    {chainBoost && (
+                      <span className="placement-chain-chip">
+                        {t('combat.placeChainPreview', {
+                          count: chainBoost.length,
+                          mult: chainBoost.multiplier.toFixed(1),
+                        })}
+                      </span>
+                    )}
+                    <span>
+                      {isPlacing && isFirstEmpty
+                        ? t('combat.placeHere')
+                        : t('combat.slotLabel', { n: idx + 1 })}
+                    </span>
+                    {idx === 0 && !isPlacing && state.archChainEnabled !== false && (
                       <small className="pedestal-hint">{t('combat.slotHint')}</small>
                     )}
                   </div>
                 );
               }
+              const gapBoost = isPlacing ? previewChainAt(idx) : null;
               const unitTierBadge = getArchTierBadge(unit.templateId);
               const ready =
                 state.phase === 'PLAYER_TURN' &&
@@ -1818,7 +1915,7 @@ export function App() {
                   onClick={() => handlePlayerUnitClick(unit.instanceId)}
                   className={`minion-token ${
                     unit.keyword === 'Taunt' ? 'taunt-unit' : ''
-                  } ${ready && !hotfixMode ? 'ready-attack' : ''} ${
+                  } ${ready && !hotfixMode && !isPlacing ? 'ready-attack' : ''} ${
                     isSelected ? 'selected-attacker' : ''
                   } ${isHotfixTarget ? 'hotfix-target' : ''} ${
                     chainGlowIds[unit.instanceId] ? 'chain-highlight' : ''
@@ -1832,6 +1929,28 @@ export function App() {
                       : ''
                   }`}
                 >
+                  {isPlacing && (
+                    <button
+                      type="button"
+                      className="placement-drop-gap"
+                      title={t('combat.placeHere')}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (selectedDeployCard) {
+                          deployCardAt(selectedDeployCard.instanceId, idx);
+                        }
+                      }}
+                    >
+                      {gapBoost && (
+                        <span className="placement-chain-chip">
+                          {t('combat.placeChainPreview', {
+                            count: gapBoost.length,
+                            mult: gapBoost.multiplier.toFixed(1),
+                          })}
+                        </span>
+                      )}
+                    </button>
+                  )}
                   <div className="phys-tooltip">
                     {getLocalizedCardHint(unit, locale)}
                   </div>
@@ -2052,25 +2171,25 @@ export function App() {
 
           <div className="scale-up-wrap">
             <div className="scale-up-tooltip">
-              {t('combat.scaleUpTooltip')}
+              {state.scaleUpUsedThisTurn
+                ? t('combat.scaleUpUsedTitle')
+                : t('combat.scaleUpTooltip')}
             </div>
             <button
               className={`cr-btn hotfix-btn ${hotfixMode ? 'active' : ''}`}
-              disabled={
-                isResolving ||
-                !hotfixUnlocked ||
-                state.hotfixPoints <= 0 ||
-                state.board.length === 0
-              }
+              disabled={isResolving || !scaleUpAvailable}
               onClick={() => {
+                setSelectedDeployCardId(null);
                 setState((prev) => selectAttacker(prev, null));
                 setHotfixMode((m) => !m);
               }}
             >
               <Wrench size={15} />
-              {hotfixUnlocked
-                ? t('combat.scaleUpBtn', { pts: state.hotfixPoints })
-                : t('combat.scaleUpLocked')}
+              {!hotfixUnlocked
+                ? t('combat.scaleUpLocked')
+                : state.scaleUpUsedThisTurn
+                  ? t('combat.scaleUpUsed')
+                  : t('combat.scaleUpBtn', { pts: state.hotfixPoints })}
             </button>
           </div>
 
@@ -2127,12 +2246,19 @@ export function App() {
                 onMouseEnter={() => setHoveredHandIdx(idx)}
                 onMouseLeave={() => setHoveredHandIdx(null)}
               >
-                <PhysicalCard
-                  card={displayCard}
-                  playable={playable}
-                  isHovered={isHovered}
-                  onClick={() => handlePlayCard(card.instanceId)}
-                />
+                <div
+                  className={`fan-card-wrap ${
+                    selectedDeployCardId === card.instanceId ? 'selected-for-deploy' : ''
+                  }`}
+                  onDoubleClick={() => deployCardAt(card.instanceId)}
+                >
+                  <PhysicalCard
+                    card={displayCard}
+                    playable={playable}
+                    isHovered={isHovered || selectedDeployCardId === card.instanceId}
+                    onClick={() => handlePlayCard(card.instanceId)}
+                  />
+                </div>
               </div>
             );
           })}

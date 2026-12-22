@@ -4,8 +4,6 @@ import {
   ArrowRight,
   FastForward,
   Network,
-  Pause,
-  Play,
   RotateCcw,
   X,
 } from 'lucide-react';
@@ -13,7 +11,6 @@ import { sfx } from '../audio/sfx';
 import { getLocalizedBlueprint } from '../i18n/localize';
 import { useI18n } from '../i18n/useI18n';
 import { BlueprintNode, IncidentVisualType, StageNumber } from '../types/game';
-import { computeStoryStepDwellMs } from '../utils/tutorial';
 
 interface Props {
   stage: StageNumber;
@@ -256,9 +253,6 @@ export const BlueprintViewer: React.FC<Props> = ({ stage, onClose }) => {
   }, [story, t]);
 
   const [slideIdx, setSlideIdx] = useState(0);
-  // Default MANUAL-FIRST reading pace — auto-play is opt-in!
-  const [autoPlay, setAutoPlay] = useState(false);
-  const [slideProgressPct, setSlideProgressPct] = useState(0);
   const [selectedNodeId, setSelectedNodeId] = useState<string>(
     blueprint.nodes[0]?.id ?? ''
   );
@@ -272,50 +266,13 @@ export const BlueprintViewer: React.FC<Props> = ({ stage, onClose }) => {
   const currentStep =
     act === 'ACT2' && stepIdx >= 0 ? story?.resolutionSteps[stepIdx] ?? null : null;
 
-  const activeTextForDwell = useMemo(() => {
-    if (!story) return '';
-    if (act === 'ACT1') return `${story.incident.title}${story.incident.narration}${story.incident.realWorldCase}`;
-    if (act === 'ACT2' && currentStep) return `${currentStep.title}${currentStep.narration}`;
-    if (act === 'ACT3') return `${story.aftermath.statusLabel}${story.aftermath.narration}${story.aftermath.industryResult}`;
-    return '';
-  }, [act, story, currentStep]);
-
-  const dwellMs = useMemo(
-    () => computeStoryStepDwellMs(activeTextForDwell),
-    [activeTextForDwell]
-  );
-
   const goNext = () => {
-    setSlideProgressPct(0);
     setSlideIdx((i) => Math.min(slides.length - 1, i + 1));
   };
 
   const goPrev = () => {
-    setSlideProgressPct(0);
     setSlideIdx((i) => Math.max(0, i - 1));
   };
-
-  // Optional Auto-Play mode with generous dynamic dwell (6.5s - 9.5s per slide)
-  useEffect(() => {
-    if (!autoPlay || interactive || !story) {
-      setSlideProgressPct(0);
-      return;
-    }
-    const startAt = Date.now();
-    const timer = window.setInterval(() => {
-      const elapsed = Date.now() - startAt;
-      const pct = Math.min(100, (elapsed / dwellMs) * 100);
-      setSlideProgressPct(pct);
-      if (elapsed >= dwellMs) {
-        setSlideIdx((i) => {
-          const next = Math.min(slides.length - 1, i + 1);
-          if (slides[next]?.act === 'INTERACTIVE') setAutoPlay(false);
-          return next;
-        });
-      }
-    }, 100);
-    return () => window.clearInterval(timer);
-  }, [autoPlay, slideIdx, dwellMs, interactive, story, slides]);
 
   // Keyboard shortcuts: Space / ArrowRight => Next, ArrowLeft => Prev, Esc => Close
   useEffect(() => {
@@ -389,20 +346,16 @@ export const BlueprintViewer: React.FC<Props> = ({ stage, onClose }) => {
   const jumpToAct = (target: 'ACT1' | 'ACT2' | 'ACT3') => {
     const idx = slides.findIndex((s) => s.act === target);
     if (idx >= 0) {
-      setSlideProgressPct(0);
       setSlideIdx(idx);
     }
   };
 
   const handleReplay = () => {
     lastCueRef.current = '';
-    setSlideProgressPct(0);
     setSlideIdx(0);
   };
 
   const handleSkip = () => {
-    setAutoPlay(false);
-    setSlideProgressPct(0);
     setSlideIdx(slides.length - 1);
   };
 
@@ -663,7 +616,7 @@ export const BlueprintViewer: React.FC<Props> = ({ stage, onClose }) => {
           )}
         </div>
 
-        {/* Manual-First Player Controls + Optional Auto-Play */}
+        {/* Clean Manual Navigation Controls */}
         {story && (
           <div className="story-controls-bar">
             <button
@@ -679,25 +632,10 @@ export const BlueprintViewer: React.FC<Props> = ({ stage, onClose }) => {
                 className="story-progress-fill"
                 style={{ width: `${overallPct}%` }}
               />
-              {autoPlay && !interactive && (
-                <div
-                  className="story-dwell-bar"
-                  style={{ width: `${slideProgressPct}%` }}
-                />
-              )}
             </div>
 
             {!interactive ? (
               <>
-                <button
-                  className={`cr-btn story-ctrl-btn ${autoPlay ? 'autoplay-on' : ''}`}
-                  onClick={() => setAutoPlay((v) => !v)}
-                >
-                  {autoPlay ? <Pause size={13} /> : <Play size={13} />}
-                  <span>
-                    {autoPlay ? t('blueprint.autoPlaying') : t('blueprint.autoPlay')}
-                  </span>
-                </button>
                 <button
                   className="cr-btn story-next-btn"
                   onClick={goNext}
