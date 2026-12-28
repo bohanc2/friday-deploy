@@ -1,4 +1,8 @@
 import { CardDef, CardTierRarity, StageNumber } from '../types/game';
+import {
+  BOSS_CARD_PROBLEM_TAGS,
+  PLAYER_CARD_PROBLEM_TAGS,
+} from './problemTags';
 
 /**
  * Full System Design Card Pool across 6 categories:
@@ -1306,10 +1310,24 @@ export const PLAYER_CARD_TIER_RARITY: Record<string, CardTierRarity> = {
   multi_dc: 'APEX',
 };
 
-// Hydrate tierRarity directly onto PLAYER_CARD_CATALOG so every card carries its confirmed tier
+// Hydrate tierRarity & bidirectional problem tags onto catalogs so every card carries confirmed metadata
 for (const [id, tier] of Object.entries(PLAYER_CARD_TIER_RARITY)) {
   if (PLAYER_CARD_CATALOG[id]) {
     PLAYER_CARD_CATALOG[id].tierRarity = tier;
+  }
+}
+for (const [id, info] of Object.entries(PLAYER_CARD_PROBLEM_TAGS)) {
+  if (PLAYER_CARD_CATALOG[id]) {
+    PLAYER_CARD_CATALOG[id].solvesTags = [...info.tags];
+    PLAYER_CARD_CATALOG[id].solvesReason = { ...info.reason };
+  }
+}
+for (const [id, info] of Object.entries(BOSS_CARD_PROBLEM_TAGS)) {
+  if (BOSS_CARD_CATALOG[id]) {
+    BOSS_CARD_CATALOG[id].threatTags = [...info.tags];
+    if (info.hardCounterRequired) {
+      BOSS_CARD_CATALOG[id].hardCounterRequired = true;
+    }
   }
 }
 

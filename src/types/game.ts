@@ -44,6 +44,13 @@ export const GAME_CONFIG = {
   CHAOS_BONUS_REPEAT_CLEAR: 150,
   ENEMY_CHAIN_MAX_MULT: 1.5,
   AI_SCALE_UP_MANA_COST: 2,
+  /** Hard counter & problem tag tuning */
+  COUNTER_DAMAGE_MULT: 1.5,
+  COUNTER_TAKEN_MULT: 0.7,
+  HARD_LOCK_DAMAGE_CAP: 1,
+  MANUAL_HOTFIX_BUDGET_COST: 3,
+  MANUAL_HOTFIX_SLA_COST: 5,
+  THUNDERING_HERD_SHIELD_VALUE: 2,
   /** Hold Boss revealed card & speech bubble for 1.8s so players can clearly read both */
   ENEMY_PLAY_REVEAL_MS: 1800,
   ENEMY_MAX_PLAYS_PER_TURN: 2,
@@ -170,6 +177,20 @@ export type DeckArchetype =
   | 'MULTI_DC_HA'
   | 'SHARDED_STORAGE';
 
+export type ProblemTag =
+  | 'EDGE_ABUSE'
+  | 'TRAFFIC_SPIKE'
+  | 'HOT_READ'
+  | 'WRITE_SCALE'
+  | 'DIST_FAULT'
+  | 'CONN_STORM';
+
+export interface ActiveHardIncident {
+  templateId: 'network_partition' | 'thundering_herd';
+  threatTags: ProblemTag[];
+  createdTurn: number;
+}
+
 export type CardTierRarity = 'BASIC' | 'PLUS' | 'PRIME' | 'APEX';
 
 export interface CardTierRarityMeta {
@@ -244,6 +265,14 @@ export interface CardDef {
   rarity?: 'GOLD' | 'BLUE' | 'PURPLE' | 'BOSS';
   /** Dramatic comic declaration spoken by Boss when playing this card */
   tauntLine?: string;
+  /** Problem types this player card counters (1-2 tags) */
+  solvesTags?: ProblemTag[];
+  /** Concise bilingual cause-effect explanation for why this card counters its tags */
+  solvesReason?: { en: string; zhTW: string };
+  /** Problem types this enemy card/incident represents */
+  threatTags?: ProblemTag[];
+  /** True for representative hard incidents that lock non-countering attacks */
+  hardCounterRequired?: boolean;
 }
 
 export interface CardInstance extends CardDef {
