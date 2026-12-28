@@ -20,7 +20,7 @@ export const TargetingOverlay: React.FC<Props> = ({
   preview,
   isValidTarget,
 }) => {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   if (!start || !end) return null;
 
   const formatOutcome = (
@@ -38,7 +38,15 @@ export const TargetingOverlay: React.FC<Props> = ({
   const midX = (start.x + end.x) / 2;
   const midY = (start.y + end.y) / 2 - 42;
   const pathD = `M ${start.x} ${start.y} Q ${midX} ${midY} ${end.x} ${end.y}`;
-  const strokeColor = preview ? (isValidTarget ? '#38bdf8' : '#ef4444') : '#fbbf24';
+  const strokeColor = preview
+    ? isValidTarget
+      ? preview.requiresHardCounter
+        ? '#f59e0b'
+        : preview.isCounter
+          ? '#34d399'
+          : '#38bdf8'
+      : '#ef4444'
+    : '#fbbf24';
 
   const labelX = (start.x + 2 * midX + end.x) / 4;
   const labelY = (start.y + 2 * midY + end.y) / 4;
@@ -75,6 +83,20 @@ export const TargetingOverlay: React.FC<Props> = ({
           className="targeting-preview-pill"
           style={{ left: `${labelX}px`, top: `${labelY}px` }}
         >
+          {preview.requiresHardCounter && (
+            <div className="pv-warn-line">
+              ⚠ {t('problemTags.reqCounterShort')}
+            </div>
+          )}
+          {preview.isCounter && !preview.requiresHardCounter && (
+            <div className="pv-counter-line">
+              ⚡ {t('problemTags.counterBadge')} {t('problemTags.counterDmgHint')}
+              {preview.counterReason
+                ? ` · ${locale === 'zh-TW' ? preview.counterReason.zhTW : preview.counterReason.en}`
+                : ''}
+            </div>
+          )}
+          <div className="pv-main-row">
           {preview.isBossTarget ? (
             <span className="pv-boss">
               {t('combat.pvDirectBoss', { dmg: preview.defenderDamageTaken })}
@@ -111,6 +133,7 @@ export const TargetingOverlay: React.FC<Props> = ({
               </span>
             </>
           )}
+          </div>
         </div>
       )}
     </div>

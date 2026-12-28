@@ -3,10 +3,16 @@ import { Shield, Sparkles, Swords } from 'lucide-react';
 import { CardInstance } from '../types/game';
 import { getArchTierBadge } from '../engine/architectureChain';
 import { getCardTierRarity } from '../data/cards';
+import {
+  getCardSolvesReason,
+  getCardSolvesTags,
+  getCardThreatTags,
+} from '../data/problemTags';
 import { getLocalizedCardHint, getLocalizedCardName } from '../i18n/localize';
 import { useI18n } from '../i18n/useI18n';
 import { CardArt } from './CardArt';
 import { KeywordBadge } from './KeywordBadge';
+import { ProblemTagBadge } from './ProblemTagBadge';
 
 export function getCardRarityClass(card: CardInstance): string {
   if (card.faction === 'BOSS' || card.rarity === 'BOSS') return 'rarity-boss';
@@ -48,6 +54,19 @@ export const PhysicalCard: React.FC<Props> = ({
       : null;
   const cardTierRarity =
     card.faction === 'PLAYER' ? getCardTierRarity(card.templateId) : null;
+  const problemTags =
+    card.faction === 'PLAYER'
+      ? card.solvesTags ?? getCardSolvesTags(card.templateId)
+      : card.threatTags ?? getCardThreatTags(card.templateId);
+  const solvesReasonObj =
+    card.faction === 'PLAYER'
+      ? card.solvesReason ?? getCardSolvesReason(card.templateId)
+      : undefined;
+  const solvesReasonText = solvesReasonObj
+    ? locale === 'zh-TW'
+      ? solvesReasonObj.zhTW
+      : solvesReasonObj.en
+    : undefined;
   const nameSizeClass =
     displayName.length >= 15 ? 'name-xs' : displayName.length >= 11 ? 'name-sm' : '';
 
@@ -63,7 +82,14 @@ export const PhysicalCard: React.FC<Props> = ({
         isHovered ? 'hovered' : ''
       } ${className}`}
     >
-      {showTooltip && <div className="phys-tooltip">{displayHint}</div>}
+      {showTooltip && (
+        <div className="phys-tooltip">
+          <div>{displayHint}</div>
+          {solvesReasonText && (
+            <div className="phys-tooltip-reason">{solvesReasonText}</div>
+          )}
+        </div>
+      )}
 
       {/* Top-Left 3D Gold Budget Coin Cost Badge */}
       <div className="budget-coin-gem">
@@ -104,9 +130,23 @@ export const PhysicalCard: React.FC<Props> = ({
         )}
       </div>
 
-      {/* Keyword Badge */}
+      {/* Keyword & Problem Tag Badges */}
       <div className="phys-badge-row">
-        {card.keyword ? <KeywordBadge keyword={card.keyword} /> : <span className="phys-spacer" />}
+        {card.keyword ? <KeywordBadge keyword={card.keyword} /> : null}
+        {problemTags.length > 0 && (
+          <div className="phys-ptags-inline">
+            {problemTags.slice(0, 2).map((tag) => (
+              <ProblemTagBadge
+                key={tag}
+                tag={tag}
+                mode={card.faction === 'BOSS' ? 'threat' : 'solve'}
+                compact
+                reason={solvesReasonText}
+              />
+            ))}
+          </div>
+        )}
+        {!card.keyword && problemTags.length === 0 && <span className="phys-spacer" />}
       </div>
 
       {/* Bottom Corner ATK / DEF Badges */}

@@ -25,7 +25,7 @@ import { GachaPullResult } from '../engine/gacha';
 import { localizeDeckWarning, localizePlayerName } from '../i18n/combatText';
 import { getLocalizedBoss, getLocalizedBriefing, getLocalizedCardName } from '../i18n/localize';
 import { useI18n } from '../i18n/useI18n';
-import { GAME_CONFIG, StageNumber } from '../types/game';
+import { GAME_CONFIG, ProblemTag, StageNumber } from '../types/game';
 import { PlayerCollection } from '../utils/collection';
 import { DailyProgress, isDailyCompletedOn } from '../utils/dailyProgress';
 import { CustomDeckSlot, DeckSlotId } from '../utils/decks';
@@ -63,6 +63,8 @@ interface Props {
   onTabChange?: (tab: LobbyTab) => void;
   onMainTabTransition?: (next: 'BATTLE' | 'STAGES' | 'ENDLESS') => void;
   onAutoBlueprintConsumed?: () => void;
+  initialSolvesFilter?: 'ALL' | ProblemTag | null;
+  onInitialSolvesConsumed?: () => void;
   onSelectSlot: (slotId: DeckSlotId) => void;
   onAddCard: (templateId: string) => void;
   onRemoveCard: (templateId: string) => void;
@@ -104,6 +106,8 @@ export const StageBriefing: React.FC<Props> = ({
   onTabChange,
   onMainTabTransition,
   onAutoBlueprintConsumed,
+  initialSolvesFilter = null,
+  onInitialSolvesConsumed,
   onSelectSlot,
   onAddCard,
   onRemoveCard,
@@ -478,6 +482,8 @@ export const StageBriefing: React.FC<Props> = ({
                 onDisenchantAllExcess={onDisenchantAllExcess}
                 onApplyRecommended={onApplyRecommended}
                 onClearDeck={onClearDeck}
+                initialSolvesFilter={initialSolvesFilter}
+                onInitialSolvesConsumed={onInitialSolvesConsumed}
               />
             </div>
           )}

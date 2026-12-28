@@ -41,8 +41,10 @@ import {
   CardInstance,
   DeckArchetype,
   GAME_CONFIG,
+  ProblemTag,
   StageNumber,
 } from '../types/game';
+import { ALL_PROBLEM_TAGS, PROBLEM_TAG_META, getCardSolvesTags } from '../data/problemTags';
 import {
   CustomDeckSlot,
   DeckSlotId,
@@ -60,6 +62,7 @@ import {
 import { CardArt } from './CardArt';
 import { KeywordBadge } from './KeywordBadge';
 import { PhysicalCard } from './PhysicalCard';
+import { ProblemTagBadge } from './ProblemTagBadge';
 
 const CATEGORY_IDS: Array<'ALL' | CardCategory> = [
   'ALL',
@@ -93,6 +96,8 @@ interface Props {
   onDisenchantAllExcess: () => void;
   onApplyRecommended: () => void;
   onClearDeck: () => void;
+  initialSolvesFilter?: 'ALL' | ProblemTag | null;
+  onInitialSolvesConsumed?: () => void;
 }
 
 interface GroupedEntry {
@@ -139,11 +144,22 @@ export const DeckBuilderPanel: React.FC<Props> = ({
   onDisenchantAllExcess,
   onApplyRecommended,
   onClearDeck,
+  initialSolvesFilter = null,
+  onInitialSolvesConsumed,
 }) => {
   const { locale, t } = useI18n();
   const [category, setCategory] = useState<'ALL' | CardCategory>('ALL');
   const [archetypeFilter, setArchetypeFilter] = useState<'ALL' | DeckArchetype>('ALL');
+  const [solvesFilter, setSolvesFilter] = useState<'ALL' | ProblemTag>('ALL');
   const [viewBossIntel, setViewBossIntel] = useState(false);
+
+  useEffect(() => {
+    if (initialSolvesFilter) {
+      setSolvesFilter(initialSolvesFilter);
+      setViewBossIntel(false);
+      onInitialSolvesConsumed?.();
+    }
+  }, [initialSolvesFilter, onInitialSolvesConsumed]);
   const [flippedIds, setFlippedIds] = useState<Record<string, boolean>>({});
   const [inspectedCardId, setInspectedCardId] = useState<string | null>(null);
   const [wallFeedback, setWallFeedback] = useState<{
@@ -185,8 +201,14 @@ export const DeckBuilderPanel: React.FC<Props> = ({
       archetypeFilter === 'ALL'
         ? byCat
         : byCat.filter((c) => ARCHETYPE_MAP[archetypeFilter].cards.includes(c.templateId));
-    return byArch.sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name));
-  }, [category, archetypeFilter]);
+    const bySolves =
+      solvesFilter === 'ALL'
+        ? byArch
+        : byArch.filter((c) =>
+            (c.solvesTags ?? getCardSolvesTags(c.templateId)).includes(solvesFilter)
+          );
+    return bySolves.sort((a, b) => a.cost - b.cost || a.name.localeCompare(b.name));
+  }, [category, archetypeFilter, solvesFilter]);
 
   const archEval = useMemo(
     () => evaluateDeckArchetypes(deckCards, 'CAMPAIGN'),
@@ -300,6 +322,40 @@ export const DeckBuilderPanel: React.FC<Props> = ({
             </span>
           </button>
         </div>
+
+        {!viewBossIntel && (
+          <div className="db-solves-filter-row">
+            <span className="db-solves-lbl">{t('problemTags.solvesFilterLabel')}</span>
+            <button
+              className={`cr-btn db-solve-chip ${solvesFilter === 'ALL' ? 'is-active' : 'tab-idle'}`}
+              onClick={() => setSolvesFilter('ALL')}
+            >
+              {t('problemTags.all')}
+            </button>
+            {ALL_PROBLEM_TAGS.map((tag) => {
+              const meta = PROBLEM_TAG_META[tag];
+              const active = solvesFilter === tag;
+              return (
+                <button
+                  key={tag}
+                  className={`cr-btn db-solve-chip ${active ? 'is-active' : 'tab-idle'}`}
+                  style={
+                    active
+                      ? {
+                          borderColor: meta.color,
+                          color: meta.color,
+                          backgroundColor: meta.bg,
+                        }
+                      : undefined
+                  }
+                  onClick={() => setSolvesFilter(tag)}
+                >
+                  {locale === 'zh-TW' ? meta.labelZh : meta.shortEn}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {!viewBossIntel && (
           <div className="db-arch-section">
@@ -785,6 +841,20 @@ export const DeckBuilderPanel: React.FC<Props> = ({
                     >
                       {ARCHETYPE_MAP[aid].icon} {t(`archetypes.${aid}`)}
                     </span>
+                  ))}
+                  {(inspectedCard.solvesTags ?? getCardSolvesTags(inspectedCard.templateId)).map((tag) => (
+                    <ProblemTagBadge
+                      key={tag}
+                      tag={tag}
+                      mode="solve"
+                      reason={
+                        inspectedCard.solvesReason
+                          ? locale === 'zh-TW'
+                            ? inspectedCard.solvesReason.zhTW
+                            : inspectedCard.solvesReason.en
+                          : undefined
+                      }
+                    />
                   ))}
                   <span className="hs-meta-chip owned-chip">
                     {t('deckBuilder.ownedCountLabel', { count: owned })}

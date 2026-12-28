@@ -524,6 +524,27 @@ export const en = {
     fatigueNext: 'Next draw: -{dmg} SLA',
   },
   stage2Hint: 'New Mechanic Unlocked: Chain T1→T5 nodes left-to-right for damage multipliers!',
+  problemTags: {
+    solvesFilterLabel: 'Solves:',
+    all: 'All',
+    counterBadge: 'COUNTER!',
+    counterDmgHint: '×1.5 dmg',
+    reqCounterBadge: 'REQ. COUNTER',
+    reqCounterShort: 'Requires Counter',
+    hardIncidentTitle: 'Active Hard Incident',
+    hardIncidentPartition: 'Network Partition (non-Fault dmg = 1)',
+    hardIncidentHerd: 'Thundering Herd (shields refresh)',
+    manualHotfixBtn: 'Manual Hotfix',
+    manualHotfixBudget: '-{cost} Budget',
+    manualHotfixSla: '-{cost} SLA',
+    manualHotfixUsed: 'Hotfix Used',
+    manualHotfixDisabledLow: 'Low SLA / Budget',
+    manualHotfixTitle: 'Clear 1 active hard incident (once per turn)',
+    rcaTitle: 'RCA — Top Threat Tags',
+    rcaCountersLabel: 'Try these counters:',
+    rcaOpenDeckBtn: 'Open Deck Builder',
+    countersStat: 'Counters: {count}',
+  },
 };
 
 export type TranslationSchema = typeof en;

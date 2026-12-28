@@ -26,6 +26,7 @@ import { KeywordBadge } from './components/KeywordBadge';
 import { P0IncidentModal } from './components/P0IncidentModal';
 import { TutorialRewardModal } from './components/Phase2TutorialOverlay';
 import { PhysicalCard } from './components/PhysicalCard';
+import { ProblemTagBadge } from './components/ProblemTagBadge';
 import { SpecSelectModal } from './components/SpecSelectModal';
 import { StageBriefing } from './components/StageBriefing';
 import { TargetingOverlay } from './components/TargetingOverlay';
@@ -42,6 +43,7 @@ import {
   abortDeployment,
   advanceEnemyPhase,
   applyHotfix,
+  applyManualHotfix,
   applySpecDecision,
   canApplyHotfix,
   canPlayCard,
@@ -75,9 +77,22 @@ import {
   CombatEvent,
   GAME_CONFIG,
   GameState,
+  ProblemTag,
   StageNumber,
 } from './types/game';
 import { ARCHETYPE_MAP } from './data/archetypes';
+import {
+  findMatchingProblemTags,
+  getCardSolvesReason,
+  getCardSolvesTags,
+  getCardThreatTags,
+} from './data/problemTags';
+import {
+  canUseManualHotfix,
+  evaluateUnitCounter,
+  getRecommendedCounterCards,
+  getTopThreatTags,
+} from './engine/problemCounters';
 import { LoadingQuote, getNextLoadingQuote } from './data/loadingQuotes';
 import {
   ACHIEVEMENT_MAP,
@@ -89,7 +104,7 @@ import {
   loadUnlockedAchievements,
   mergeUnlockedAchievements,
 } from './utils/achievements';
-import { getCardsUnlockedAtStage } from './data/cards';
+import { PLAYER_CARD_CATALOG, getCardsUnlockedAtStage } from './data/cards';
 import { getTodayDateString } from './data/daily';
 import { RELIC_CATALOG } from './data/endless';
 import {
@@ -308,6 +323,7 @@ export function App() {
   const [deckWarning, setDeckWarning] = useState<string | null>(null);
   const [newlyUnlockedCardNames, setNewlyUnlockedCardNames] = useState<string[]>([]);
   const [autoOpenBlueprintStage, setAutoOpenBlueprintStage] = useState<StageNumber | null>(null);
+  const [initialSolvesFilter, setInitialSolvesFilter] = useState<'ALL' | ProblemTag | null>(null);
   const [lastOutcomeDelta, setLastOutcomeDelta] = useState<{
     trophyChange: number;
     bonusChange: number;
@@ -1536,6 +1552,8 @@ export function App() {
             runTransition(() => setLobbyTab(next))
           }
           onAutoBlueprintConsumed={() => setAutoOpenBlueprintStage(null)}
+          initialSolvesFilter={initialSolvesFilter}
+          onInitialSolvesConsumed={() => setInitialSolvesFilter(null)}
           onSelectSlot={handleSelectSlot}
           onAddCard={handleAddCard}
           onRemoveCard={handleRemoveCard}
@@ -2021,6 +2039,53 @@ export function App() {
       <main className="battlefield-wrap">
         <div className="battlefield-inner">
           <section className="board-section enemy-board">
+            {state.mode !== 'CHAOS_REVERSAL' &&
+              (() => {
+                const hotfixAvail = canUseManualHotfix(state);
+                const hasAnyHard =
+                  state.activeHardIncidents.length > 0 ||
+                  state.boss.board.some((u) => Boolean(u && !u.isDying && u.hardCounterRequired));
+                if (!hasAnyHard) return null;
+                return (
+                  <div className="hard-incident-strip" role="status">
+                    <div className="hard-incident-pills">
+                      {state.activeHardIncidents.map((inc) => (
+                        <span key={inc.templateId} className="hard-incident-pill">
+                          ⚠{' '}
+                          {inc.templateId === 'network_partition'
+                            ? t('problemTags.hardIncidentPartition')
+                            : t('problemTags.hardIncidentHerd')}
+                        </span>
+                      ))}
+                    </div>
+                    <button
+                      className={`cr-btn manual-hotfix-btn ${hotfixAvail.allowed ? '' : 'is-disabled'}`}
+                      disabled={!hotfixAvail.allowed}
+                      title={t('problemTags.manualHotfixTitle')}
+                      onClick={() => {
+                        sfx.playHotfix();
+                        setState((prev) => applyManualHotfix(prev));
+                      }}
+                    >
+                      <Wrench size={12} />
+                      <span>{t('problemTags.manualHotfixBtn')}</span>
+                      <span className="mh-cost">
+                        {hotfixAvail.reason === 'ALREADY_USED'
+                          ? t('problemTags.manualHotfixUsed')
+                          : hotfixAvail.costMode === 'BUDGET'
+                            ? t('problemTags.manualHotfixBudget', {
+                                cost: GAME_CONFIG.MANUAL_HOTFIX_BUDGET_COST,
+                              })
+                            : hotfixAvail.costMode === 'SLA'
+                              ? t('problemTags.manualHotfixSla', {
+                                  cost: GAME_CONFIG.MANUAL_HOTFIX_SLA_COST,
+                                })
+                              : t('problemTags.manualHotfixDisabledLow')}
+                      </span>
+                    </button>
+                  </div>
+                );
+              })()}
             {Array.from({ length: GAME_CONFIG.MAX_BOARD_SIZE }).map((_, idx) => {
               const unit = state.boss.board[idx];
               if (!unit) {
@@ -2034,6 +2099,35 @@ export function App() {
                 Boolean(state.selectedAttackerId) &&
                 validTargets.includes(unit.instanceId);
               const pop = popups[unit.instanceId];
+              const enemyThreats = unit.threatTags ?? getCardThreatTags(unit.templateId);
+              const selAttacker = state.selectedAttackerId
+                ? state.board.find((u) => u?.instanceId === state.selectedAttackerId) ?? null
+                : null;
+              const selSpell =
+                !selAttacker && hoveredHandIdx !== null
+                  ? state.hand[hoveredHandIdx] ?? null
+                  : selectedDeployCard;
+              const unitCounterEval =
+                state.mode !== 'CHAOS_REVERSAL' && selAttacker
+                  ? evaluateUnitCounter(
+                      selAttacker,
+                      unit,
+                      state.activeHardIncidents,
+                      false
+                    )
+                  : null;
+              const spellMatchesUnit =
+                state.mode !== 'CHAOS_REVERSAL' &&
+                Boolean(
+                  selSpell &&
+                    findMatchingProblemTags(
+                      selSpell.solvesTags ?? getCardSolvesTags(selSpell.templateId),
+                      enemyThreats
+                    ).length > 0
+                );
+              const showCounterBadge =
+                Boolean(unitCounterEval?.isCounter) || spellMatchesUnit;
+              const showReqCounterBadge = Boolean(unitCounterEval?.requiresHardCounter);
 
               return (
                 <div
@@ -2054,7 +2148,11 @@ export function App() {
                   }}
                   className={`minion-token enemy-token ${
                     unit.keyword === 'Taunt' ? 'taunt-unit' : ''
-                  } ${isTarget ? 'valid-target' : ''} ${
+                  } ${unit.hardCounterRequired ? 'hard-incident-unit' : ''} ${
+                    showCounterBadge ? 'is-counter-target' : ''
+                  } ${showReqCounterBadge ? 'is-locked-target' : ''} ${
+                    isTarget ? 'valid-target' : ''
+                  } ${
                     impactIds[unit.instanceId] ? 'impact-shake' : ''
                   } ${unit.isDying ? 'dying-shatter' : ''} ${
                     lunges.some((l) => l.unitId === unit.instanceId)
@@ -2062,6 +2160,16 @@ export function App() {
                       : ''
                   }`}
                 >
+                  {showCounterBadge && (
+                    <div className="token-counter-badge">
+                      ⚡ {t('problemTags.counterBadge')}
+                    </div>
+                  )}
+                  {showReqCounterBadge && !showCounterBadge && (
+                    <div className="token-req-counter-badge">
+                      ⚠ {t('problemTags.reqCounterBadge')}
+                    </div>
+                  )}
                   <div className="phys-tooltip">
                     {getLocalizedCardHint(unit, locale)}
                   </div>
@@ -2097,6 +2205,13 @@ export function App() {
                   <div className="token-name">
                     {getLocalizedCardName(unit, locale)}
                   </div>
+                  {enemyThreats.length > 0 && (
+                    <div className="token-ptag-row">
+                      {enemyThreats.slice(0, 2).map((tag) => (
+                        <ProblemTagBadge key={tag} tag={tag} mode="threat" compact />
+                      ))}
+                    </div>
+                  )}
                   <div className="token-stats-bar">
                     <div
                       className={`stat-gem atk-gem ${
@@ -2293,7 +2408,15 @@ export function App() {
                   }`}
                 >
                   <div className="phys-tooltip">
-                    {getLocalizedCardHint(unit, locale)}
+                    <div>{getLocalizedCardHint(unit, locale)}</div>
+                    {(() => {
+                      const r = unit.solvesReason ?? getCardSolvesReason(unit.templateId);
+                      return r ? (
+                        <div className="phys-tooltip-reason">
+                          {locale === 'zh-TW' ? r.zhTW : r.en}
+                        </div>
+                      ) : null;
+                    })()}
                   </div>
                   {chainGlowIds[unit.instanceId] && (
                     <div className="chain-mult-pop">
@@ -3014,6 +3137,57 @@ export function App() {
               <div className="review-summary">
                 {generatePostBattleReview(state, locale)}
               </div>
+              {state.countersTriggeredCount > 0 && (
+                <div className="rca-counter-stat">
+                  ⚡ {t('problemTags.countersStat', { count: state.countersTriggeredCount })}
+                </div>
+              )}
+              {state.result === 'DEFEAT' &&
+                state.mode !== 'CHAOS_REVERSAL' &&
+                (() => {
+                  const topTags = getTopThreatTags(state.topThreatTagsTaken, 2);
+                  if (topTags.length === 0) return null;
+                  const recs = getRecommendedCounterCards(
+                    topTags.map((x) => x.tag),
+                    PLAYER_CARD_CATALOG,
+                    collection.ownedCounts,
+                    3
+                  );
+                  return (
+                    <div className="rca-hint-box">
+                      <div className="rca-head">
+                        <span className="rca-title">{t('problemTags.rcaTitle')}</span>
+                        <div className="rca-tags">
+                          {topTags.map(({ tag, damage }) => (
+                            <span key={tag} className="rca-tag-item">
+                              <ProblemTagBadge tag={tag} mode="threat" compact />
+                              <small>-{damage}</small>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="rca-bottom">
+                        <span className="rca-rec-label">{t('problemTags.rcaCountersLabel')}</span>
+                        <div className="rca-rec-cards">
+                          {recs.map((c) => (
+                            <span key={c.templateId} className="rca-rec-chip">
+                              {getLocalizedCardName(c, locale)}
+                            </span>
+                          ))}
+                        </div>
+                        <button
+                          className="cr-btn rca-jump-btn"
+                          onClick={() => {
+                            setInitialSolvesFilter(topTags[0].tag);
+                            runTransition(() => handleSelectStage(state.stage, 'INTEL'));
+                          }}
+                        >
+                          {t('problemTags.rcaOpenDeckBtn')}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
               {state.result === 'VICTORY' && newlyUnlockedCardNames.length > 0 && (
                 <div className="unlock-cards-banner">
                   🎉 {t('victory.newCardsUnlocked', {
