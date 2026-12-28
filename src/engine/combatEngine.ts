@@ -22,6 +22,20 @@ import {
   isChaosEligibleStage,
 } from '../data/chaosReversal';
 import {
+  createEmptyThreatTagStats,
+  findMatchingProblemTags,
+  getCardSolvesReason,
+  getCardSolvesTags,
+  getCardThreatTags,
+  isHardIncidentCard,
+} from '../data/problemTags';
+import {
+  addThreatDamage,
+  canUseManualHotfix,
+  evaluateUnitCounter,
+  upsertHardIncident,
+} from './problemCounters';
+import {
   computeArchitectureChain,
   computeArchitectTargetSlot,
   getEnemyChainAttackInfo,
@@ -354,6 +368,23 @@ function cardToUnit(
     silencedTurns: 0,
     hasAutoScaling: Boolean(card.hasAutoScaling),
     isDying: false,
+    solvesTags: card.solvesTags
+      ? [...card.solvesTags]
+      : owner === 'PLAYER'
+        ? getCardSolvesTags(card.templateId)
+        : undefined,
+    solvesReason: card.solvesReason
+      ? { ...card.solvesReason }
+      : owner === 'PLAYER'
+        ? getCardSolvesReason(card.templateId)
+        : undefined,
+    threatTags: card.threatTags
+      ? [...card.threatTags]
+      : owner === 'BOSS'
+        ? getCardThreatTags(card.templateId)
+        : undefined,
+    hardCounterRequired:
+      card.hardCounterRequired ?? (owner === 'BOSS' ? isHardIncidentCard(card.templateId) : false),
   };
 }
 
@@ -851,6 +882,10 @@ export function createInitialState(
       maxChainLength: 0,
       bestChainNames: [],
     },
+    activeHardIncidents: [],
+    manualHotfixUsedThisTurn: false,
+    countersTriggeredCount: 0,
+    topThreatTagsTaken: createEmptyThreatTagStats(),
     battleLog: [],
     nextId,
   };
@@ -954,6 +989,10 @@ export function playCard(
   let nextAsyncSpellDrawUsed = state.asyncPeakSpellDrawUsedThisTurn;
   let nextCloudRefundUsed = state.cloudNativeRefundUsedThisTurn;
   let cloudNativeRefundMana = 0;
+  let nextActiveHardIncidents = [...state.activeHardIncidents];
+  let nextCountersTriggered = state.countersTriggeredCount;
+  let nextPartitionLock = state.partitionLockActive;
+  let counterBonusMana = 0;
 
   const mappedTag = TEMPLATE_ACTION_TAG[card.templateId];
   if (mappedTag) nextTags = addTag(nextTags, mappedTag);
@@ -1511,6 +1550,129 @@ export function playCard(
       }
     }
 
+    // Soft counter & hard incident resolution for player Strategy cards
+    if (state.mode !== 'CHAOS_REVERSAL') {
+      const cardSolves = card.solvesTags ?? getCardSolvesTags(card.templateId);
+      if (cardSolves.length > 0) {
+        let clearedAnyHard = false;
+        let matchedAnyThreat = false;
+
+        // 1) Clear matching active spell hard incidents (network_partition / thundering_herd)
+        const remainingIncidents = [];
+        for (const inc of nextActiveHardIncidents) {
+          const hit = findMatchingProblemTags(cardSolves, inc.threatTags);
+          if (hit.length > 0) {
+            clearedAnyHard = true;
+            matchedAnyThreat = true;
+            nextCountersTriggered += 1;
+            if (inc.templateId === 'network_partition') {
+              nextPartitionLock = false;
+              nextBoard = nextBoard.map((u) =>
+                !u || u.isDying
+                  ? u
+                  : { ...u, silencedTurns: 0, canAttack: u.attacksLeft > 0 }
+              );
+              events.push({
+                id: `evt_${nextIdRef.value++}`,
+                phase: 'PLAYER_TURN',
+                type: 'HARD_INCIDENT_CLEARED',
+                text: 'Partition Cleared!',
+              });
+            } else if (inc.templateId === 'thundering_herd') {
+              counterBonusMana += 1;
+              nextBossBoard = nextBossBoard.map((u) =>
+                !u || u.isDying ? u : { ...u, shield: 0 }
+              );
+              events.push({
+                id: `evt_${nextIdRef.value++}`,
+                phase: 'PLAYER_TURN',
+                type: 'HARD_INCIDENT_CLEARED',
+                text: 'Herd Shattered! +1 Budget',
+              });
+            }
+          } else {
+            remainingIncidents.push(inc);
+          }
+        }
+        nextActiveHardIncidents = remainingIncidents;
+
+        // 2) Clear matching hard minion incidents on enemy board (spider_trap / clock_skew)
+        nextBossBoard = nextBossBoard.map((eUnit) => {
+          if (!eUnit || eUnit.isDying || !eUnit.hardCounterRequired) return eUnit;
+          const eThreats = eUnit.threatTags ?? getCardThreatTags(eUnit.templateId);
+          if (findMatchingProblemTags(cardSolves, eThreats).length === 0) return eUnit;
+          clearedAnyHard = true;
+          matchedAnyThreat = true;
+          nextCountersTriggered += 1;
+          if (eUnit.templateId === 'spider_trap') {
+            doDraw(1);
+            events.push({
+              id: `evt_${nextIdRef.value++}`,
+              phase: 'PLAYER_TURN',
+              type: 'HARD_INCIDENT_CLEARED',
+              targetId: eUnit.instanceId,
+              text: 'Trap Cleared! +1 Draw',
+            });
+          } else if (eUnit.templateId === 'clock_skew') {
+            nextBoard = nextBoard.map((u) =>
+              !u || u.isDying ? u : { ...u, atk: Math.max(u.atk, u.baseAtk) }
+            );
+            events.push({
+              id: `evt_${nextIdRef.value++}`,
+              phase: 'PLAYER_TURN',
+              type: 'HARD_INCIDENT_CLEARED',
+              targetId: eUnit.instanceId,
+              text: 'Clock Synced!',
+            });
+          }
+          return {
+            ...eUnit,
+            def: 0,
+            shield: 0,
+            isDying: true,
+            canAttack: false,
+            attacksLeft: 0,
+          };
+        });
+
+        // 3) Check soft counter hit against any living enemy minion
+        if (!matchedAnyThreat) {
+          matchedAnyThreat = nextBossBoard.some((eUnit) => {
+            if (!eUnit || eUnit.isDying) return false;
+            const eThreats = eUnit.threatTags ?? getCardThreatTags(eUnit.templateId);
+            return findMatchingProblemTags(cardSolves, eThreats).length > 0;
+          });
+        }
+
+        if (matchedAnyThreat) {
+          if (!clearedAnyHard) nextCountersTriggered += 1;
+          let brokeShield = false;
+          nextBossBoard = nextBossBoard.map((eUnit) => {
+            if (brokeShield || !eUnit || eUnit.isDying || eUnit.shield <= 0) return eUnit;
+            brokeShield = true;
+            return { ...eUnit, shield: Math.max(0, eUnit.shield - 2) };
+          });
+          if (brokeShield) {
+            events.push({
+              id: `evt_${nextIdRef.value++}`,
+              phase: 'PLAYER_TURN',
+              type: 'COUNTER_HIT',
+              text: 'Counter! -2 Enemy Shield',
+            });
+          } else {
+            nextSla = Math.min(state.maxSla, nextSla + 1);
+            events.push({
+              id: `evt_${nextIdRef.value++}`,
+              phase: 'PLAYER_TURN',
+              type: 'COUNTER_HIT',
+              targetId: 'PLAYER_SLA',
+              text: 'Counter! +1 SLA',
+            });
+          }
+        }
+      }
+    }
+
     // Combo 3: Hybrid Fanout announcement when playing Fanout-on-Write / Read Strategy
     if (
       isSynergyActive(nextBoard, 'syn_hybrid_fanout', nextActiveStrategies) &&
@@ -1597,7 +1759,10 @@ export function playCard(
 
   const bossDmgThisPlay = Math.max(0, state.boss.hp - nextBossHpAfterPlay);
   const nextTotalArchDmg = (state.totalArchitectSlaDamage ?? 0) + bossDmgThisPlay;
-  const nextPlayerMana = Math.max(0, state.mana - paidCost + cloudNativeRefundMana);
+  const nextPlayerMana = Math.max(
+    0,
+    Math.min(12, state.mana - paidCost + cloudNativeRefundMana + counterBonusMana)
+  );
 
   if (nextBossHpAfterPlay <= 0) {
     return {
@@ -1611,6 +1776,9 @@ export function playCard(
       boss: { ...state.boss, hp: 0, board: nextBossBoard },
       triggeredSynergies: nextTriggered,
       activeStrategies: nextActiveStrategies,
+      partitionLockActive: nextPartitionLock,
+      activeHardIncidents: nextActiveHardIncidents,
+      countersTriggeredCount: nextCountersTriggered,
       edgeCacheFirstShieldUsed: nextEdgeFirstShieldUsed,
       asyncPeakSpellDrawUsedThisTurn: nextAsyncSpellDrawUsed,
       cloudNativeRefundUsedThisTurn: nextCloudRefundUsed,
@@ -1645,6 +1813,9 @@ export function playCard(
       boss: { ...state.boss, hp: nextBossHpAfterPlay, board: nextBossBoard },
       triggeredSynergies: nextTriggered,
       activeStrategies: nextActiveStrategies,
+      partitionLockActive: nextPartitionLock,
+      activeHardIncidents: nextActiveHardIncidents,
+      countersTriggeredCount: nextCountersTriggered,
       edgeCacheFirstShieldUsed: nextEdgeFirstShieldUsed,
       asyncPeakSpellDrawUsedThisTurn: nextAsyncSpellDrawUsed,
       cloudNativeRefundUsedThisTurn: nextCloudRefundUsed,
@@ -1678,6 +1849,9 @@ export function playCard(
     boss: { ...state.boss, hp: nextBossHpAfterPlay, board: nextBossBoard },
     triggeredSynergies: nextTriggered,
     activeStrategies: nextActiveStrategies,
+    partitionLockActive: nextPartitionLock,
+    activeHardIncidents: nextActiveHardIncidents,
+    countersTriggeredCount: nextCountersTriggered,
     edgeCacheFirstShieldUsed: nextEdgeFirstShieldUsed,
     asyncPeakSpellDrawUsedThisTurn: nextAsyncSpellDrawUsed,
     cloudNativeRefundUsedThisTurn: nextCloudRefundUsed,
@@ -1925,9 +2099,24 @@ export function previewCombat(
       ? getUnitChainAttackInfo(playerBoard, attacker)
       : { damage: attacker.atk, multiplier: 1.0, inChain: false };
   const armorReduce = getBossChainArmorReduction(state, defender, chainInfo.inChain);
-  const finalDmg = Math.max(1, chainInfo.damage - armorReduce);
+  const counterInfo = evaluateUnitCounter(
+    attacker,
+    defender,
+    state?.activeHardIncidents ?? [],
+    state?.mode === 'CHAOS_REVERSAL'
+  );
+
+  let finalDmg = Math.max(1, chainInfo.damage - armorReduce);
+  if (counterInfo.hardIncidentLocked) {
+    finalDmg = GAME_CONFIG.HARD_LOCK_DAMAGE_CAP;
+  } else if (counterInfo.isCounter && defender !== 'BOSS') {
+    finalDmg = Math.min(24, Math.ceil(finalDmg * GAME_CONFIG.COUNTER_DAMAGE_MULT));
+  }
 
   if (defender === 'BOSS') {
+    const bossDmg = counterInfo.hardIncidentLocked
+      ? GAME_CONFIG.HARD_LOCK_DAMAGE_CAP
+      : chainInfo.damage;
     return {
       attackerId: attacker.instanceId,
       targetId: 'BOSS',
@@ -1938,16 +2127,29 @@ export function previewCombat(
       attackerReborns: false,
       attackerShieldBreaks: false,
       chainMultiplier: chainInfo.multiplier,
-      defenderDamageTaken: chainInfo.damage,
+      defenderDamageTaken: bossDmg,
       defenderAfterDef: 0,
       defenderDies: false,
       defenderReborns: false,
       defenderShieldBreaks: false,
+      isCounter: counterInfo.isCounter,
+      matchedTags: counterInfo.matchedTags,
+      requiresHardCounter: counterInfo.requiresHardCounter,
+      hardIncidentLocked: counterInfo.hardIncidentLocked,
+      counterReason:
+        counterInfo.isCounter
+          ? attacker.solvesReason ?? getCardSolvesReason(attacker.templateId)
+          : undefined,
     };
   }
 
+  const incomingCounterDmg =
+    counterInfo.isCounter && defender.atk > 0
+      ? Math.max(1, Math.ceil(defender.atk * GAME_CONFIG.COUNTER_TAKEN_MULT))
+      : defender.atk;
+
   const defHit = computeSingleHit(defender, finalDmg);
-  const atkHit = computeSingleHit(attacker, defender.atk);
+  const atkHit = computeSingleHit(attacker, incomingCounterDmg);
 
   return {
     attackerId: attacker.instanceId,
@@ -1964,6 +2166,14 @@ export function previewCombat(
     defenderDies: defHit.dies,
     defenderReborns: defHit.reborns,
     defenderShieldBreaks: defHit.shieldBreaks,
+    isCounter: counterInfo.isCounter,
+    matchedTags: counterInfo.matchedTags,
+    requiresHardCounter: counterInfo.requiresHardCounter,
+    hardIncidentLocked: counterInfo.hardIncidentLocked,
+    counterReason:
+      counterInfo.isCounter
+        ? attacker.solvesReason ?? getCardSolvesReason(attacker.templateId)
+        : undefined,
   };
 }
 
@@ -2003,11 +2213,59 @@ export function executeUnitAttack(
   let nextBossBoard: BoardSlot[] = normalizeBoard(state.boss.board);
   let nextDeck = state.deck;
   let nextHand = state.hand;
+  let nextMana = state.mana;
   let nextBossHp = state.boss.hp;
   let nextTags = state.actionTags;
+  let nextActiveHardIncidents = [...state.activeHardIncidents];
+  let nextPartitionLock = state.partitionLockActive;
+  let nextCountersTriggered = state.countersTriggeredCount;
+
+  const bossCounterEval = evaluateUnitCounter(
+    attacker,
+    targetId === 'BOSS' ? 'BOSS' : (state.boss.board.find((u) => u?.instanceId === targetId) ?? 'BOSS'),
+    nextActiveHardIncidents,
+    state.mode === 'CHAOS_REVERSAL'
+  );
+
+  // Clear active spell hard incidents when hit by matching unit attack (against minion OR Boss)
+  if (state.mode !== 'CHAOS_REVERSAL' && bossCounterEval.clearsSpellIncidents.length > 0) {
+    const clearSet = new Set(bossCounterEval.clearsSpellIncidents);
+    nextActiveHardIncidents = nextActiveHardIncidents.filter(
+      (inc) => !clearSet.has(inc.templateId)
+    );
+    if (clearSet.has('network_partition')) {
+      nextPartitionLock = false;
+      nextCountersTriggered += 1;
+      nextBoard = nextBoard.map((u) =>
+        !u || u.isDying ? u : { ...u, silencedTurns: 0, canAttack: u.attacksLeft > 0 }
+      );
+      events.push({
+        id: `evt_${nextIdRef.value++}`,
+        phase: 'PLAYER_TURN',
+        type: 'HARD_INCIDENT_CLEARED',
+        text: 'Partition Cleared!',
+      });
+    }
+    if (clearSet.has('thundering_herd')) {
+      nextCountersTriggered += 1;
+      nextMana = Math.min(12, nextMana + 1);
+      nextBossBoard = nextBossBoard.map((u) =>
+        !u || u.isDying ? u : { ...u, shield: 0 }
+      );
+      events.push({
+        id: `evt_${nextIdRef.value++}`,
+        phase: 'PLAYER_TURN',
+        type: 'HARD_INCIDENT_CLEARED',
+        text: 'Herd Shattered! +1 Budget',
+      });
+    }
+  }
 
   if (targetId === 'BOSS') {
-    nextBossHp = Math.max(0, nextBossHp - scaledAtk);
+    const bossHitDmg = bossCounterEval.hardIncidentLocked
+      ? GAME_CONFIG.HARD_LOCK_DAMAGE_CAP
+      : scaledAtk;
+    nextBossHp = Math.max(0, nextBossHp - bossHitDmg);
     nextBoard[attackerIdx] = { ...attacker, canAttack: false, attacksLeft: 0 };
     events.push({
       id: `evt_${nextIdRef.value++}`,
@@ -2015,8 +2273,12 @@ export function executeUnitAttack(
       type: 'BOSS_DAMAGE',
       sourceId: attackerId,
       targetId: 'BOSS',
-      value: scaledAtk,
-      text: chainInfo.multiplier > 1 ? `-${scaledAtk} ×${chainInfo.multiplier.toFixed(1)}` : `-${scaledAtk}`,
+      value: bossHitDmg,
+      text: bossCounterEval.hardIncidentLocked
+        ? `-${bossHitDmg} (Locked)`
+        : chainInfo.multiplier > 1
+          ? `-${bossHitDmg} ×${chainInfo.multiplier.toFixed(1)}`
+          : `-${bossHitDmg}`,
     });
     events.push({
       id: `evt_${nextIdRef.value++}`,
@@ -2040,7 +2302,7 @@ export function executeUnitAttack(
           sourceName: attacker.name,
           sourceTemplateId: attacker.templateId,
           targetName: state.boss.name,
-          resultText: `Boss -${scaledAtk} HP${chainTag}（擊破）`,
+          resultText: `Boss -${bossHitDmg} HP${chainTag}（擊破）`,
         },
         nextIdRef
       );
@@ -2052,8 +2314,12 @@ export function executeUnitAttack(
         );
         return {
           ...state,
+          mana: nextMana,
           board: nextBoard,
-          boss: { ...state.boss, hp: 0 },
+          boss: { ...state.boss, hp: 0, board: nextBossBoard },
+          activeHardIncidents: nextActiveHardIncidents,
+          partitionLockActive: nextPartitionLock,
+          countersTriggeredCount: nextCountersTriggered,
           totalArchitectSlaDamage: nextTotalArchDmg,
           endlessRun: {
             ...state.endlessRun,
@@ -2075,8 +2341,12 @@ export function executeUnitAttack(
       }
       return {
         ...state,
+        mana: nextMana,
         board: nextBoard,
-        boss: { ...state.boss, hp: 0 },
+        boss: { ...state.boss, hp: 0, board: nextBossBoard },
+        activeHardIncidents: nextActiveHardIncidents,
+        partitionLockActive: nextPartitionLock,
+        countersTriggeredCount: nextCountersTriggered,
         totalArchitectSlaDamage: nextTotalArchDmg,
         selectedAttackerId: null,
         hoveredTargetId: null,
@@ -2099,15 +2369,19 @@ export function executeUnitAttack(
         sourceName: attacker.name,
         sourceTemplateId: attacker.templateId,
         targetName: state.boss.name,
-        resultText: `Boss -${scaledAtk} HP${chainTag}`,
+        resultText: `Boss -${bossHitDmg} HP${chainTag}`,
       },
       nextIdRef
     );
 
     return {
       ...state,
+      mana: nextMana,
       board: nextBoard,
-      boss: { ...state.boss, hp: nextBossHp },
+      boss: { ...state.boss, hp: nextBossHp, board: nextBossBoard },
+      activeHardIncidents: nextActiveHardIncidents,
+      partitionLockActive: nextPartitionLock,
+      countersTriggeredCount: nextCountersTriggered,
       totalArchitectSlaDamage: nextTotalArchDmg,
       selectedAttackerId: null,
       hoveredTargetId: null,
@@ -2122,9 +2396,29 @@ export function executeUnitAttack(
   const defender = nextBossBoard[defenderIdx];
   if (defenderIdx === -1 || !defender) return state;
   const armorReduce = getBossChainArmorReduction(state, defender, chainInfo.inChain);
-  const unitClashDmg = Math.max(1, scaledAtk - armorReduce);
+  let unitClashDmg = Math.max(1, scaledAtk - armorReduce);
+  let counterAttackDmg = defender.atk;
+
+  if (bossCounterEval.hardIncidentLocked) {
+    unitClashDmg = GAME_CONFIG.HARD_LOCK_DAMAGE_CAP;
+  } else if (bossCounterEval.isCounter) {
+    unitClashDmg = Math.min(24, Math.ceil(unitClashDmg * GAME_CONFIG.COUNTER_DAMAGE_MULT));
+    if (defender.atk > 0) {
+      counterAttackDmg = Math.max(1, Math.ceil(defender.atk * GAME_CONFIG.COUNTER_TAKEN_MULT));
+    }
+    nextCountersTriggered += 1;
+    events.push({
+      id: `evt_${nextIdRef.value++}`,
+      phase: 'PLAYER_TURN',
+      type: 'COUNTER_HIT',
+      targetId: defender.instanceId,
+      value: unitClashDmg,
+      text: 'COUNTER ×1.5!',
+    });
+  }
+
   const defCalc = computeSingleHit(defender, unitClashDmg);
-  const atkCalc = computeSingleHit(attacker, defender.atk);
+  const atkCalc = computeSingleHit(attacker, counterAttackDmg);
 
   events.push({
     id: `evt_${nextIdRef.value++}`,
@@ -2205,6 +2499,45 @@ export function executeUnitAttack(
     });
   }
 
+  // Hard minion instant resolution when hit by countering unit (spider_trap / clock_skew)
+  if (
+    state.mode !== 'CHAOS_REVERSAL' &&
+    defender.hardCounterRequired &&
+    bossCounterEval.matchedTags.length > 0
+  ) {
+    if (defender.templateId === 'spider_trap') {
+      const drawn = drawCards(nextDeck, nextHand, 1);
+      nextDeck = drawn.deck;
+      nextHand = drawn.hand;
+      events.push({
+        id: `evt_${nextIdRef.value++}`,
+        phase: 'PLAYER_TURN',
+        type: 'HARD_INCIDENT_CLEARED',
+        targetId: defender.instanceId,
+        text: 'Trap Cleared! +1 Draw',
+      });
+    } else if (defender.templateId === 'clock_skew') {
+      nextBoard = nextBoard.map((u) =>
+        !u || u.isDying ? u : { ...u, atk: Math.max(u.atk, u.baseAtk) }
+      );
+      events.push({
+        id: `evt_${nextIdRef.value++}`,
+        phase: 'PLAYER_TURN',
+        type: 'HARD_INCIDENT_CLEARED',
+        targetId: defender.instanceId,
+        text: 'Clock Synced!',
+      });
+    }
+    finalDefUnit = {
+      ...finalDefUnit,
+      def: 0,
+      shield: 0,
+      isDying: true,
+      canAttack: false,
+      attacksLeft: 0,
+    };
+  }
+
   // Keep dying units on board until purgeDeadUnits() runs after 280ms shatter animation!
   nextBossBoard[defenderIdx] = finalDefUnit;
   nextBoard[attackerIdx] = atkApplied.unit;
@@ -2216,7 +2549,12 @@ export function executeUnitAttack(
     hasActiveComponent(nextBoard, state.activeStrategies, 'fanout_write') &&
     hasActiveComponent(nextBoard, state.activeStrategies, 'fanout_read');
 
-  const clashSummary = `${formatHitSummary(defender.name, defCalc)}${chainTag}`;
+  const counterNote = bossCounterEval.isCounter
+    ? ' (COUNTER!)'
+    : bossCounterEval.hardIncidentLocked
+      ? ' (REQ. COUNTER)'
+      : '';
+  const clashSummary = `${formatHitSummary(defender.name, defCalc)}${chainTag}${counterNote}`;
   const atkLog = appendLog(
     state.battleLog,
     {
@@ -2234,10 +2572,14 @@ export function executeUnitAttack(
 
   return {
     ...state,
+    mana: nextMana,
     deck: nextDeck,
     hand: nextHand,
     board: nextBoard,
     boss: { ...state.boss, board: nextBossBoard },
+    activeHardIncidents: nextActiveHardIncidents,
+    partitionLockActive: nextPartitionLock,
+    countersTriggeredCount: nextCountersTriggered,
     matchStats: killedCelebrityWithHybrid
       ? { ...state.matchStats, defeatedCelebrityWithHybrid: true }
       : state.matchStats,
@@ -2246,6 +2588,123 @@ export function executeUnitAttack(
     pendingEvents: events,
     actionTags: nextTags,
     battleLog: appendSystemLogs(atkLog, state.turn, events, nextIdRef),
+    nextId: nextIdRef.value,
+  };
+}
+
+/**
+ * Emergency fallback (Manual Hotfix): once per player turn when a hard incident is active.
+ * Spends 3 Budget (or 5 SLA if Budget < 3 and SLA > 5).
+ * Removes the selected incident, or defaults to spell incidents (oldest first) -> leftmost hard minion.
+ * Hard minions removed via Manual Hotfix clear directly to null without shifting neighboring slots.
+ */
+export function applyManualHotfix(
+  state: GameState,
+  targetId?: string
+): GameState {
+  const avail = canUseManualHotfix(state);
+  if (!avail.allowed || avail.targets.length === 0) return state;
+
+  const picked =
+    (targetId ? avail.targets.find((t) => t.id === targetId) : undefined) ??
+    avail.targets[0];
+
+  const nextIdRef = { value: state.nextId };
+  const events: CombatEvent[] = [];
+  let nextMana = state.mana;
+  let nextSla = state.sla;
+  let nextBoard: BoardSlot[] = normalizeBoard(state.board);
+  let nextBossBoard: BoardSlot[] = normalizeBoard(state.boss.board);
+  let nextActiveHardIncidents = [...state.activeHardIncidents];
+  let nextPartitionLock = state.partitionLockActive;
+
+  if (avail.costMode === 'BUDGET') {
+    nextMana = Math.max(0, nextMana - GAME_CONFIG.MANUAL_HOTFIX_BUDGET_COST);
+  } else if (avail.costMode === 'SLA') {
+    nextSla = Math.max(1, nextSla - GAME_CONFIG.MANUAL_HOTFIX_SLA_COST);
+  }
+
+  let targetName = picked.templateId;
+  if (picked.kind === 'SPELL') {
+    nextActiveHardIncidents = nextActiveHardIncidents.filter(
+      (inc) => inc.templateId !== picked.templateId
+    );
+    if (picked.templateId === 'network_partition') {
+      nextPartitionLock = false;
+      nextBoard = nextBoard.map((u) =>
+        !u || u.isDying ? u : { ...u, silencedTurns: 0, canAttack: u.attacksLeft > 0 }
+      );
+      targetName = 'Network Partition';
+    } else if (picked.templateId === 'thundering_herd') {
+      nextBossBoard = nextBossBoard.map((u) =>
+        !u || u.isDying ? u : { ...u, shield: 0 }
+      );
+      targetName = 'Thundering Herd';
+    }
+  } else {
+    const slot =
+      typeof picked.slot === 'number'
+        ? picked.slot
+        : findSlotByUnitId(nextBossBoard, picked.id);
+    if (slot >= 0 && slot < nextBossBoard.length) {
+      const unit = nextBossBoard[slot];
+      if (unit) targetName = unit.name;
+      // Preserve fixed 5-slot positions: set cleared slot strictly to null (no left-shift!)
+      nextBossBoard[slot] = null;
+      if (picked.templateId === 'clock_skew') {
+        nextBoard = nextBoard.map((u) =>
+          !u || u.isDying ? u : { ...u, atk: Math.max(u.atk, u.baseAtk) }
+        );
+      }
+    }
+  }
+
+  const costLabel =
+    avail.costMode === 'BUDGET'
+      ? `-${GAME_CONFIG.MANUAL_HOTFIX_BUDGET_COST} Budget`
+      : `-${GAME_CONFIG.MANUAL_HOTFIX_SLA_COST} SLA`;
+
+  events.push({
+    id: `evt_${nextIdRef.value++}`,
+    phase: 'PLAYER_TURN',
+    type: 'MANUAL_HOTFIX',
+    targetId: picked.kind === 'MINION' ? picked.id : 'BOSS',
+    text: `Manual Hotfix (${costLabel})`,
+  });
+  events.push({
+    id: `evt_${nextIdRef.value++}`,
+    phase: 'PLAYER_TURN',
+    type: 'HARD_INCIDENT_CLEARED',
+    targetId: picked.kind === 'MINION' ? picked.id : undefined,
+    text: `${targetName} Cleared!`,
+  });
+
+  const hotfixLog = appendLog(
+    state.battleLog,
+    {
+      turn: state.turn,
+      actor: 'PLAYER',
+      actionType: 'MANUAL_HOTFIX',
+      sourceName: 'Manual Hotfix',
+      targetName,
+      resultText: `${costLabel} -> Cleared`,
+    },
+    nextIdRef
+  );
+
+  return {
+    ...state,
+    mana: nextMana,
+    sla: nextSla,
+    board: nextBoard,
+    boss: { ...state.boss, board: nextBossBoard },
+    activeHardIncidents: nextActiveHardIncidents,
+    partitionLockActive: nextPartitionLock,
+    manualHotfixUsedThisTurn: true,
+    selectedAttackerId: null,
+    hoveredTargetId: null,
+    pendingEvents: events,
+    battleLog: appendSystemLogs(hotfixLog, state.turn, events, nextIdRef),
     nextId: nextIdRef.value,
   };
 }
@@ -3030,6 +3489,8 @@ export function advanceEnemyPhase(state: GameState): GameState {
     let nextSla = state.sla;
     let nextPartitionLock = state.partitionLockActive;
     let nextMatchStats = state.matchStats;
+    let nextActiveHardIncidents = [...state.activeHardIncidents];
+    let nextTopThreatTags = state.topThreatTagsTaken;
 
     if (card.kind === 'MINION') {
       const bossSlot =
@@ -3129,6 +3590,13 @@ export function advanceEnemyPhase(state: GameState): GameState {
           nextPlayerBoard = nextPlayerBoard.map((pUnit) => {
             if (!pUnit || pUnit.isDying) return pUnit;
             const calc = computeSingleHit(pUnit, dmg);
+            if (calc.damageTaken > 0) {
+              nextTopThreatTags = addThreatDamage(
+                nextTopThreatTags,
+                card.threatTags ?? getCardThreatTags(card.templateId),
+                calc.damageTaken
+              );
+            }
             const applied = applyHitCalc(
               pUnit,
               calc,
@@ -3140,6 +3608,28 @@ export function advanceEnemyPhase(state: GameState): GameState {
             nextTags = applied.tags;
             return applied.unit;
           });
+
+          // Activate deduplicated hard incident for thundering_herd (grants persistent enemy shields)
+          if (card.templateId === 'thundering_herd') {
+            const up = upsertHardIncident(
+              nextActiveHardIncidents,
+              'thundering_herd',
+              state.turn
+            );
+            nextActiveHardIncidents = up.list;
+            nextBossBoard = nextBossBoard.map((eUnit) => {
+              if (!eUnit || eUnit.isDying) return eUnit;
+              const nextShield = Math.max(
+                eUnit.shield,
+                GAME_CONFIG.THUNDERING_HERD_SHIELD_VALUE
+              );
+              return {
+                ...eUnit,
+                maxShield: Math.max(eUnit.maxShield, nextShield),
+                shield: nextShield,
+              };
+            });
+          }
 
           const postLiveCount = liveUnits(nextPlayerBoard).length;
           if (
@@ -3176,6 +3666,11 @@ export function advanceEnemyPhase(state: GameState): GameState {
           const heroDmg = eff.secondaryValue ?? 0;
           nextSla = Math.max(0, nextSla - heroDmg);
           if (heroDmg > 0) {
+            nextTopThreatTags = addThreatDamage(
+              nextTopThreatTags,
+              card.threatTags ?? getCardThreatTags(card.templateId),
+              heroDmg
+            );
             events.push({
               id: `evt_${nextIdRef.value++}`,
               phase: 'ENEMY_PLAY_RESOLVE',
@@ -3200,6 +3695,14 @@ export function advanceEnemyPhase(state: GameState): GameState {
               text: 'Combo! 長連線免疫隔離',
             });
           } else {
+            if (card.templateId === 'network_partition') {
+              const up = upsertHardIncident(
+                nextActiveHardIncidents,
+                'network_partition',
+                state.turn
+              );
+              nextActiveHardIncidents = up.list;
+            }
             if (state.activeSpec?.effects.partitionLocksPlay) {
               nextPartitionLock = true;
             }
@@ -3289,6 +3792,8 @@ export function advanceEnemyPhase(state: GameState): GameState {
         sla: 0,
         fatigueCount: cb.fatigueCount,
         partitionLockActive: nextPartitionLock,
+        activeHardIncidents: nextActiveHardIncidents,
+        topThreatTagsTaken: nextTopThreatTags,
         board: nextPlayerBoard,
         boss: {
           ...state.boss,
@@ -3318,6 +3823,8 @@ export function advanceEnemyPhase(state: GameState): GameState {
       sla: playRes.sla,
       fatigueCount: cb.fatigueCount,
       partitionLockActive: nextPartitionLock,
+      activeHardIncidents: nextActiveHardIncidents,
+      topThreatTagsTaken: nextTopThreatTags,
       deck: cb.deck,
       hand: cb.hand,
       circuitBreakerTriggered: cb.circuitBreakerTriggered,
@@ -3422,6 +3929,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
     let nextBonusMana = state.pendingBonusMana;
     let nextSla = state.sla;
     let nextMatchStats = state.matchStats;
+    let nextTopThreatTags = state.topThreatTagsTaken;
 
     // Calculate incoming damage with enemy Architect chain (capped ×1.5) & mitigations
     const enemyChainInfo =
@@ -3534,6 +4042,13 @@ export function advanceEnemyPhase(state: GameState): GameState {
       bossAtkTargetTemplateId = defender.templateId;
       const defCalc = computeSingleHit(defender, incomingAtk);
       bossAtkResult = formatHitSummary(defender.name, defCalc);
+      if (defCalc.damageTaken > 0) {
+        nextTopThreatTags = addThreatDamage(
+          nextTopThreatTags,
+          attacker.threatTags ?? getCardThreatTags(attacker.templateId),
+          defCalc.damageTaken
+        );
+      }
       const atkCalc = computeSingleHit(attacker, defender.atk);
 
       events.push({
@@ -3596,6 +4111,11 @@ export function advanceEnemyPhase(state: GameState): GameState {
       cursor = attackerIdx + 1;
     } else {
       nextSla = Math.max(0, nextSla - incomingAtk);
+      nextTopThreatTags = addThreatDamage(
+        nextTopThreatTags,
+        attacker.threatTags ?? getCardThreatTags(attacker.templateId),
+        incomingAtk
+      );
       nextBossBoard[attackerIdx] = { ...attacker, canAttack: false, attacksLeft: 0 };
       cursor = attackerIdx + 1;
       events.push({
@@ -3672,6 +4192,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
         sla: 0,
         fatigueCount: cb.fatigueCount,
         board: nextPlayerBoard,
+        topThreatTagsTaken: nextTopThreatTags,
         boss: { ...state.boss, board: nextBossBoard },
         chaosDefeatReason:
           state.mode === 'CHAOS_REVERSAL' ? 'PRESSURE_DEPLETED' : null,
@@ -3699,6 +4220,7 @@ export function advanceEnemyPhase(state: GameState): GameState {
       zeroDbMitigatedThisTurn: nextZeroDbMitigated,
       multiDcRescueUsed: atkRes.used,
       pendingBonusMana: cb.pendingBonusMana,
+      topThreatTagsTaken: nextTopThreatTags,
       board: nextPlayerBoard,
       boss: { ...state.boss, board: nextBossBoard },
       enemyAttackCursor: cursor,
@@ -3783,10 +4305,53 @@ export function advanceEnemyPhase(state: GameState): GameState {
       }
     }
 
+    const hasSpiderTrap =
+      state.mode !== 'CHAOS_REVERSAL' &&
+      state.boss.board.some((u) => u && !u.isDying && u.templateId === 'spider_trap');
+    const hasClockSkew =
+      state.mode !== 'CHAOS_REVERSAL' &&
+      state.boss.board.some((u) => u && !u.isDying && u.templateId === 'clock_skew');
+    const hasThunderingHerd =
+      state.mode !== 'CHAOS_REVERSAL' &&
+      state.activeHardIncidents.some((inc) => inc.templateId === 'thundering_herd');
+
+    let nextTopThreatTags = state.topThreatTagsTaken;
+    let trapSlaDmg = 0;
+    let trapManaDrain = 0;
+    if (hasSpiderTrap) {
+      if (nextMaxMana + state.pendingBonusMana + penalty + contractBonusMana > 1) {
+        trapManaDrain = 1;
+        events.push({
+          id: `evt_${nextIdRef.value++}`,
+          phase: 'NEXT_TURN',
+          type: 'SLA_CONTRACT_PENALTY',
+          text: 'Spider Trap: -1 Budget',
+        });
+      } else {
+        trapSlaDmg = 2;
+        nextTopThreatTags = addThreatDamage(nextTopThreatTags, ['EDGE_ABUSE'], trapSlaDmg);
+        events.push({
+          id: `evt_${nextIdRef.value++}`,
+          phase: 'NEXT_TURN',
+          type: 'SLA_DAMAGE',
+          targetId: 'PLAYER_SLA',
+          value: trapSlaDmg,
+          text: 'Spider Trap: -2 SLA',
+        });
+      }
+    }
+
     const nextMana = Math.max(
       1,
-      Math.min(12, nextMaxMana + state.pendingBonusMana + penalty + contractBonusMana)
+      Math.min(
+        12,
+        nextMaxMana + state.pendingBonusMana + penalty + contractBonusMana - trapManaDrain
+      )
     );
+
+    const clockSkewTargetIdx = hasClockSkew
+      ? state.board.findIndex((u) => Boolean(u && !u.isDying && u.atk > 1))
+      : -1;
 
     // Daily Modifier: FLAKY_NETWORK forces a 1-turn Network Partition every 3 turns
     let forcedPartitionIdx = -1;
@@ -3834,21 +4399,36 @@ export function advanceEnemyPhase(state: GameState): GameState {
             });
           }
           const buff = isPlayer ? contractBoardBuff : 0;
+          const skewDrop = isPlayer && idx === clockSkewTargetIdx ? 1 : 0;
+          if (skewDrop > 0) {
+            events.push({
+              id: `evt_${nextIdRef.value++}`,
+              phase: 'NEXT_TURN',
+              type: 'UNIT_DAMAGED',
+              targetId: u.instanceId,
+              text: 'Clock Skew: -1 ATK',
+            });
+          }
+          const herdShield =
+            !isPlayer && hasThunderingHerd
+              ? Math.max(u.shield, GAME_CONFIG.THUNDERING_HERD_SHIELD_VALUE)
+              : u.shield;
           return {
             ...u,
-            atk: u.atk + buff,
+            atk: Math.max(1, u.atk + buff - skewDrop),
             def: u.def + buff,
             maxDef: u.maxDef + buff,
+            maxShield: Math.max(u.maxShield, herdShield),
             silencedTurns: nextSilenced,
             canAttack: nextSilenced === 0,
             attacksLeft: nextSilenced === 0 ? 1 : 0,
-            shield: refillDelta ? u.maxShield : u.shield,
+            shield: refillDelta ? u.maxShield : herdShield,
           };
         });
 
     const cb = checkCircuitBreaker(
       {
-        sla: fatRes.sla,
+        sla: Math.max(0, fatRes.sla - trapSlaDmg),
         circuitBreakerTriggered: state.circuitBreakerTriggered,
         slaPledgeSigned: state.slaPledgeSigned,
         deck: drawn.deck,
@@ -3897,6 +4477,8 @@ export function advanceEnemyPhase(state: GameState): GameState {
       maxMana: nextMaxMana,
       mana: nextMana,
       scaleUpUsedThisTurn: false,
+      manualHotfixUsedThisTurn: false,
+      topThreatTagsTaken: nextTopThreatTags,
       pendingBonusMana: cb.pendingBonusMana,
       deck: cb.deck,
       hand: cb.hand,
@@ -4055,6 +4637,10 @@ export function advanceEndlessToNextWave(
     hand: pDraw.hand,
     board: createEmptyBoard(),
     fatigueCount: 0,
+    activeHardIncidents: [],
+    manualHotfixUsedThisTurn: false,
+    countersTriggeredCount: 0,
+    topThreatTagsTaken: createEmptyThreatTagStats(),
     endlessRun: {
       ...state.endlessRun,
       wave: nextWave,

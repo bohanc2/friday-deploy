@@ -271,6 +271,7 @@ export const en = {
     actCombo: 'triggered',
     actFatigue: 'suffered fatigue',
     actCb: 'triggered CB',
+    actManualHotfix: 'Manual Hotfix',
   },
   victory: {
     winTitle: 'Stage {stage} Cleared!',

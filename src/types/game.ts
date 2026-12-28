@@ -302,6 +302,10 @@ export interface BoardUnit {
   hasAutoScaling: boolean;
   /** True while playing death shatter animation before purgeDeadUnits() removes it from board */
   isDying?: boolean;
+  solvesTags?: ProblemTag[];
+  solvesReason?: { en: string; zhTW: string };
+  threatTags?: ProblemTag[];
+  hardCounterRequired?: boolean;
 }
 
 /** Fixed 5-slot battlefield cell: either an occupying unit or null (empty slot). */
@@ -425,6 +429,11 @@ export interface CombatPreview {
   defenderDies: boolean;
   defenderReborns: boolean;
   defenderShieldBreaks: boolean;
+  isCounter?: boolean;
+  matchedTags?: ProblemTag[];
+  requiresHardCounter?: boolean;
+  hardIncidentLocked?: boolean;
+  counterReason?: { en: string; zhTW: string };
 }
 
 export type CombatEventType =
@@ -451,6 +460,9 @@ export type CombatEventType =
   | 'SLA_CONTRACT_REWARD'
   | 'SLA_CONTRACT_PENALTY'
   | 'ARCHETYPE_RESONANCE'
+  | 'COUNTER_HIT'
+  | 'HARD_INCIDENT_CLEARED'
+  | 'MANUAL_HOTFIX'
   | 'INVALID_TARGET'
   | 'SCREEN_SHAKE';
 
@@ -628,6 +640,7 @@ export type BattleLogActionType =
   | 'SPELL'
   | 'SCALE_UP'
   | 'COMBO'
+  | 'MANUAL_HOTFIX'
   | 'FATIGUE'
   | 'CIRCUIT_BREAKER';
 
@@ -762,6 +775,14 @@ export interface GameState {
   hasEventDrivenCard: boolean;
   /** Per-match telemetry for evaluating Hidden Achievements */
   matchStats: MatchStats;
+  /** Active non-minion hard incidents (network_partition, thundering_herd), max 1 per templateId */
+  activeHardIncidents: ActiveHardIncident[];
+  /** Limits Manual Hotfix fallback to once per player turn */
+  manualHotfixUsedThisTurn: boolean;
+  /** Count of soft/hard problem counters triggered by the player this match */
+  countersTriggeredCount: number;
+  /** Cumulative damage taken per ProblemTag for post-match RCA hints */
+  topThreatTagsTaken: Record<ProblemTag, number>;
   /** Turn-by-turn combat history rendered in the left HistoryBar */
   battleLog: BattleLogEntry[];
   nextId: number;

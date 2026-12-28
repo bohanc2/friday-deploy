@@ -61,7 +61,7 @@ describe('50 SLA Rebalance, Dynamic SLA Contract & Trophy Lab Shop', () => {
     const tankBoss = {
       ...soloUnit,
       instanceId: 'e1',
-      templateId: 'db_rw_bottleneck',
+      templateId: 'retry_storm',
       owner: 'BOSS' as const,
       atk: 2,
       def: 8,

@@ -57,7 +57,8 @@ function renderTileVisual(entry: BattleLogEntry) {
   }
   switch (entry.actionType) {
     case 'SCALE_UP':
-      return <Wrench size={16} color="#fef08a" />;
+    case 'MANUAL_HOTFIX':
+      return <Wrench size={16} color={entry.actionType === 'MANUAL_HOTFIX' ? '#fda4af' : '#fef08a'} />;
     case 'COMBO':
       return <Sparkles size={16} color="#fde047" />;
     case 'CIRCUIT_BREAKER':
@@ -89,6 +90,8 @@ export const HistoryBar: React.FC<Props> = ({ entries, isChaosMode = false }) =>
         return t('history.actFatigue');
       case 'CIRCUIT_BREAKER':
         return t('history.actCb');
+      case 'MANUAL_HOTFIX':
+        return t('history.actManualHotfix');
     }
   };
 

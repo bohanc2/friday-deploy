@@ -61,6 +61,16 @@ const EXACT_COMBAT_EN: Record<string, string> = {
   '流派! 雲原生擴縮全體 +1/+1': 'Cloud Native! Scale Up +1/+1 all nodes',
   '流派! 高可用多活 +10 SLA / 全場 +3 護盾': 'Multi-DC HA! +10 SLA / +3 Shield all',
   '流派! 分片儲存 +2 穿透傷害': 'Sharded Storage! +2 piercing dmg',
+  'COUNTER ×1.5!': 'COUNTER ×1.5!',
+  'Counter! -2 Enemy Shield': 'Counter! -2 Enemy Shield',
+  'Counter! +1 SLA': 'Counter! +1 SLA',
+  'Partition Cleared!': 'Partition Cleared!',
+  'Herd Shattered! +1 Budget': 'Herd Shattered! +1 Budget',
+  'Trap Cleared! +1 Draw': 'Trap Cleared! +1 Draw',
+  'Clock Synced!': 'Clock Synced!',
+  'Spider Trap: -1 Budget': 'Spider Trap: -1 Budget',
+  'Spider Trap: -2 SLA': 'Spider Trap: -2 SLA',
+  'Clock Skew: -1 ATK': 'Clock Skew: -1 ATK',
 };
 
 const DAILY_BOSS_TITLES_EN: Record<string, string> = {

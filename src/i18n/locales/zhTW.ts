@@ -273,6 +273,7 @@ export const zhTW: TranslationSchema = {
     actCombo: '觸發',
     actFatigue: '疲勞扣血',
     actCb: '熔斷保護',
+    actManualHotfix: '人工熱修',
   },
   victory: {
     winTitle: 'Stage {stage} 通關！',
